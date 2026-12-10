@@ -1,0 +1,161 @@
+import { z } from 'zod';
+import { agentDraftSchema, agentRoleSchema } from './agents.js';
+import { automationDraftSchema } from './automations.js';
+import { aiChoiceSchema, engineIdSchema } from './engines.js';
+
+/* ---------- Chat (D69) ---------- */
+
+/** What the assistant can suggest turning a conversation into. */
+export const chatProposalSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('goal'),
+    title: z.string().trim().min(1).max(120),
+    prompt: z.string().trim().min(1).max(20_000),
+  }),
+  z.object({
+    kind: z.literal('tasks'),
+    tasks: z
+      .array(
+        z.object({
+          role: agentRoleSchema.exclude(['manager']),
+          /** One of the workspace's own agents (D169), by its key; it does the task. */
+          agent: z.string().trim().max(60).nullable().optional(),
+          title: z.string().trim().min(1).max(120),
+          description: z.string().trim().min(1).max(20_000),
+        }),
+      )
+      .min(1)
+      .max(10),
+  }),
+  /** A reusable agent (D100), only ever created after a person reviews it. */
+  z.object({ kind: z.literal('agent'), agent: agentDraftSchema }),
+  /** An automation (D110), only ever saved after a person reviews it. */
+  z.object({ kind: z.literal('automation'), automation: automationDraftSchema }),
+]);
+export type ChatProposal = z.infer<typeof chatProposalSchema>;
+
+/** A file or image attached to a message (D71). */
+export const attachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  mime: z.string(),
+  size: z.number(),
+});
+export type Attachment = z.infer<typeof attachmentSchema>;
+
+export const ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
+export const attachmentUploadSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  mime: z.string().trim().max(120).default('application/octet-stream'),
+  /** File contents, base64 encoded. */
+  data: z
+    .string()
+    .min(1)
+    .max(Math.ceil((ATTACHMENT_MAX_BYTES * 4) / 3) + 8),
+});
+export type AttachmentUpload = z.input<typeof attachmentUploadSchema>;
+
+export const chatMessageSchema = z.object({
+  id: z.string(),
+  role: z.enum(['user', 'assistant']),
+  kind: z.enum(['text', 'task_created', 'goal_created', 'rework']),
+  content: z.string(),
+  attachments: z.array(attachmentSchema),
+  author: z.object({ id: z.string(), name: z.string() }).nullable(),
+  status: z.enum(['pending', 'done', 'failed']),
+  error: z.string().nullable(),
+  /** The hidden task answering it (assistant replies), or the task it created or reworked. */
+  taskId: z.string().nullable(),
+  proposal: chatProposalSchema.nullable(),
+  /** What was created from the proposal: a goal, or tasks. */
+  proposalResult: z
+    .object({
+      goalId: z.string().nullable(),
+      taskIds: z.array(z.string()),
+      /** The agent made from an agent draft (D100). */
+      agentId: z.string().nullable().optional(),
+      /** The automation made from an automation draft (D110). */
+      automationId: z.string().nullable().optional(),
+      /** Set aside with "Not now" (D166): folded, and can still be used later. */
+      dismissed: z.boolean().optional(),
+    })
+    .nullable(),
+  /** For assistant replies: where and how it ran. */
+  run: z
+    .object({
+      workerName: z.string().nullable(),
+      /** The AI and model that answered (D96). */
+      engine: engineIdSchema.nullable(),
+      model: z.string().nullable(),
+      costUsd: z.number().nullable(),
+      agentState: z.string(),
+    })
+    .nullable(),
+  createdAt: z.string(),
+});
+export type ChatMessage = z.infer<typeof chatMessageSchema>;
+
+export const conversationPurposeSchema = z.enum(['chat', 'agent', 'automation']);
+export type ConversationPurpose = z.infer<typeof conversationPurposeSchema>;
+
+export const conversationSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  taskId: z.string().nullable(),
+  title: z.string(),
+  createdBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+  updatedAt: z.string(),
+  /** True while an answer is being written. */
+  busy: z.boolean(),
+  /** The AI this chat uses (D96); engine null = the workspace's. */
+  ai: aiChoiceSchema,
+  /** "agent": designing a new agent with the AI (D100), kept out of the chat list. */
+  purpose: conversationPurposeSchema,
+});
+export type Conversation = z.infer<typeof conversationSchema>;
+
+export const conversationDetailSchema = z.object({
+  conversation: conversationSchema,
+  messages: z.array(chatMessageSchema),
+});
+export type ConversationDetail = z.infer<typeof conversationDetailSchema>;
+
+export const conversationInputSchema = z.object({
+  projectId: z.string().min(1),
+  taskId: z.string().min(1).nullable().default(null),
+  purpose: conversationPurposeSchema.default('chat'),
+});
+export type ConversationInput = z.input<typeof conversationInputSchema>;
+
+export const sendMessageSchema = z.object({
+  content: z.string().trim().max(20_000).default(''),
+  /**
+   * "ask": an answer from a read-only agent. "change": turn it into work: a new task in a
+   * project chat, or a new attempt with this feedback in a task chat.
+   */
+  mode: z.enum(['ask', 'change']).default('ask'),
+  /**
+   * Who does a change in a project chat: "manager" starts a goal the Manager plans (and you
+   * approve); another role creates one task for that agent.
+   */
+  role: agentRoleSchema.default('manager'),
+  /** A custom agent (D73) to make the change; its role is used. */
+  agentId: z.string().min(1).optional(),
+  /** Uploaded attachments to include (D71). */
+  attachmentIds: z.array(z.string()).max(8).default([]),
+  /** The AI to answer or do it (D96), remembered for the chat; omitted = unchanged. */
+  ai: aiChoiceSchema.optional(),
+});
+export type SendMessageInput = z.input<typeof sendMessageSchema>;
+
+export const conversationUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Give the chat a name').max(120),
+    /** The AI this chat uses (D96). */
+    ai: aiChoiceSchema,
+  })
+  .partial();
+
+export const acceptProposalSchema = z.object({ proposal: chatProposalSchema });
+export type AcceptProposalInput = z.input<typeof acceptProposalSchema>;

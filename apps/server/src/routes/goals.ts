@@ -1,0 +1,137 @@
+import type { FastifyInstance } from 'fastify';
+import type { WorkerHub } from '../live/worker-hub.js';
+import { deleteGoal } from '../services/deletion.js';
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import {
+  approvePlanSchema,
+  goalInputSchema,
+  goalTaskInputSchema,
+  goalTaskUpdateSchema,
+  goalUpdateSchema,
+  regeneratePlanSchema,
+  type Goal,
+  type Task,
+} from '@worklyn/shared';
+import { requireScope } from '../http/auth-plugin.js';
+import { assertNotPlan, getTask } from '../services/tasks.js';
+import { parse } from '../http/errors.js';
+import type { LiveBus } from '../live/bus.js';
+import type { ServerRepos } from '../live/server-repos.js';
+import { acceptTask } from '../services/accept.js';
+import {
+  addGoalTask,
+  removeGoalTask,
+  setGoalAutoMerge,
+  updateGoalTask,
+} from '../services/goal-edits.js';
+import {
+  approvePlan,
+  createGoal,
+  getGoal,
+  listGoals,
+  regeneratePlan,
+  type GoalEffects,
+} from '../services/goals.js';
+
+type IdParams = { Params: { id: string } };
+
+export async function goalRoutes(
+  app: FastifyInstance,
+  {
+    db,
+    bus,
+    fx,
+    repos,
+    hub,
+  }: {
+    db: Kysely<Database>;
+    bus: LiveBus;
+    fx: GoalEffects;
+    repos: ServerRepos;
+    hub: Pick<WorkerHub, 'cancel'>;
+  },
+) {
+  // Delete a goal made by mistake, with its plan and tasks (D74).
+  app.delete<{ Params: { id: string } }>('/api/goals/:id', async (request, reply) => {
+    const scope = requireScope(request, db);
+    await deleteGoal(scope, (id) => hub.cancel(id), request.params.id);
+    bus.publish(scope.orgId, { type: 'goal.updated', goalId: request.params.id });
+    return reply.code(204).send();
+  });
+
+  app.get('/api/goals', async (request): Promise<Goal[]> => listGoals(requireScope(request, db)));
+
+  app.post('/api/goals', async (request, reply): Promise<Goal> => {
+    const scope = requireScope(request, db);
+    const goal = await createGoal(scope, parse(goalInputSchema, request.body));
+    fx.publish(scope.orgId, goal.id);
+    fx.dispatch();
+    reply.code(201);
+    return goal;
+  });
+
+  app.get<IdParams>('/api/goals/:id', async (request): Promise<Goal> =>
+    getGoal(requireScope(request, db), request.params.id),
+  );
+
+  app.post<IdParams>('/api/goals/:id/approve', async (request): Promise<Goal> => {
+    const scope = requireScope(request, db);
+    const { plan, autoMerge } = parse(approvePlanSchema, request.body ?? {});
+    return approvePlan(scope, fx, request.params.id, plan, autoMerge);
+  });
+
+  app.post<IdParams>('/api/goals/:id/regenerate', async (request): Promise<Goal> => {
+    const scope = requireScope(request, db);
+    const { feedback } = parse(regeneratePlanSchema, request.body ?? {});
+    return regeneratePlan(scope, fx, request.params.id, feedback);
+  });
+
+  /* Changing a goal while it runs (D102): only work that has not started changes. */
+  type GoalTaskParams = { Params: { id: string; taskId: string } };
+
+  app.patch<IdParams>('/api/goals/:id', async (request): Promise<Goal> => {
+    const { autoMerge } = parse(goalUpdateSchema, request.body);
+    return setGoalAutoMerge(requireScope(request, db), fx, request.params.id, autoMerge);
+  });
+
+  app.post<IdParams>('/api/goals/:id/tasks', async (request, reply): Promise<Goal> => {
+    const goal = await addGoalTask(
+      requireScope(request, db),
+      fx,
+      request.params.id,
+      parse(goalTaskInputSchema, request.body),
+    );
+    reply.code(201);
+    return goal;
+  });
+
+  app.patch<GoalTaskParams>('/api/goals/:id/tasks/:taskId', async (request): Promise<Goal> =>
+    updateGoalTask(
+      requireScope(request, db),
+      fx,
+      request.params.id,
+      request.params.taskId,
+      parse(goalTaskUpdateSchema, request.body),
+    ),
+  );
+
+  app.delete<GoalTaskParams>('/api/goals/:id/tasks/:taskId', async (request): Promise<Goal> =>
+    removeGoalTask(
+      requireScope(request, db),
+      fx,
+      (id) => hub.cancel(id),
+      request.params.id,
+      request.params.taskId,
+    ),
+  );
+
+  /**
+   * Human accepts a task's result (D17). Goal tasks are merged into the goal branch
+   * (never the default branch), which unlocks their dependents.
+   */
+  app.post<IdParams>('/api/tasks/:id/accept', async (request): Promise<Task> => {
+    assertNotPlan(await getTask(requireScope(request, db), request.params.id));
+    return acceptTask({ db, bus, fx, repos }, requireScope(request, db), request.params.id);
+  });
+}

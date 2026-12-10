@@ -1,0 +1,139 @@
+import type { FastifyInstance } from 'fastify';
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import {
+  workerInputSchema,
+  workerUpdateSchema,
+  type EnrolledWorker,
+  type Worker,
+} from '@worklyn/shared';
+import { requireScope, requireOwner } from '../http/auth-plugin.js';
+import type { LiveBus } from '../live/bus.js';
+import type { HubSocket, WorkerHub } from '../live/worker-hub.js';
+import { audit } from '../services/context.js';
+import { taskAudience } from '../services/tasks.js';
+import {
+  createRemoteWorker,
+  listWorkers,
+  revokeWorker,
+  updateWorker,
+} from '../services/workers.js';
+import { HttpError, notFound, parse } from '../http/errors.js';
+
+export async function liveRoutes(
+  app: FastifyInstance,
+  { db, hub, bus }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus },
+) {
+  // Who may see each task's live activity; settled answers are kept (they never change).
+  const audiences = new Map<string, Awaited<ReturnType<typeof taskAudience>>>();
+  const audienceOf = async (taskId: string) => {
+    const known = audiences.get(taskId);
+    if (known) return known;
+    const audience = await taskAudience(db, taskId);
+    if (audience.kind !== 'unknown') {
+      if (audiences.size > 5_000) audiences.clear();
+      audiences.set(taskId, audience);
+    }
+    return audience;
+  };
+
+  /** Server-sent events for the UI (one-way, cookie-authenticated, auto-reconnecting). */
+  app.get('/api/events', async (request, reply) => {
+    const scope = requireScope(request, db);
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    res.write('retry: 3000\n\n');
+    // A private chat's answer and activity only go to the person who asked (D76, D95).
+    // Events are written in order, each after its visibility check.
+    const me = scope.actor.id;
+    let queue = Promise.resolve();
+    const unsubscribe = bus.subscribe(scope.orgId, (event) => {
+      // A browser that reads slowly: skip live text (the next one carries all of it) rather
+      // than buffer it without limit.
+      if (event.type === 'execution.partial' && res.writableLength > 256 * 1024) return;
+      queue = queue
+        .then(async () => {
+          if (event.type === 'execution.event' || event.type === 'execution.partial') {
+            const audience = await audienceOf(event.taskId);
+            if (audience.kind === 'unknown') return;
+            if (audience.kind === 'only' && audience.userId !== me) return;
+          }
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        })
+        .catch(() => undefined);
+    });
+    const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    request.raw.on('close', () => {
+      clearInterval(ping);
+      unsubscribe();
+    });
+  });
+
+  app.get('/api/workers', async (request): Promise<Worker[]> =>
+    listWorkers(requireScope(request, db), hub),
+  );
+
+  /** Add a remote worker; the response carries its credential (shown once). */
+  app.post('/api/workers', async (request, reply): Promise<EnrolledWorker> => {
+    const scope = requireOwner(request, db);
+    const input = parse(workerInputSchema, request.body);
+    const { workerId, token } = await createRemoteWorker(scope, input);
+    await audit(scope, 'worker.created', { type: 'worker', id: workerId }, { name: input.name });
+    const worker = (await listWorkers(scope, hub)).find((w) => w.id === workerId);
+    if (!worker) throw new HttpError(500, 'internal_error', 'Worker not found after creation');
+    bus.publish(scope.orgId, { type: 'workers.updated' });
+    reply.code(201);
+    return { worker, token };
+  });
+
+  /**
+   * Rename a worker or change how many agents it runs at once (owners). People may also set
+   * how their own machine works (D82): its name (D99), capacity and "only my tasks".
+   */
+  app.patch<{ Params: { id: string } }>('/api/workers/:id', async (request): Promise<Worker> => {
+    const scope = requireScope(request, db);
+    const input = parse(workerUpdateSchema, request.body);
+    if (request.me!.user.role !== 'owner') {
+      const mine = (await listWorkers(scope, hub)).find((w) => w.id === request.params.id);
+      const ownFields = input.ownerUserId === undefined;
+      if (!mine || mine.owner?.id !== scope.actor.id || !ownFields) {
+        throw new HttpError(403, 'forbidden', 'Only owners can change this worker');
+      }
+    }
+    if (!(await updateWorker(scope, request.params.id, input))) throw notFound('Worker');
+    if (input.maxConcurrency !== undefined) {
+      hub.setCapacity(request.params.id, input.maxConcurrency);
+    }
+    if (input.ownerUserId !== undefined) hub.setOwner(request.params.id, input.ownerUserId);
+    if (input.name !== undefined) hub.setName(request.params.id, input.name);
+    if (input.onlyOwnerTasks !== undefined) {
+      hub.setOnlyOwner(request.params.id, input.onlyOwnerTasks);
+    }
+    await audit(scope, 'worker.updated', { type: 'worker', id: request.params.id }, input);
+    bus.publish(scope.orgId, { type: 'workers.updated' });
+    const worker = (await listWorkers(scope, hub)).find((w) => w.id === request.params.id);
+    if (!worker) throw notFound('Worker');
+    return worker;
+  });
+
+  /** Revoke a remote worker: its credential stops working and it is disconnected. */
+  app.delete<{ Params: { id: string } }>('/api/workers/:id', async (request, reply) => {
+    const scope = requireOwner(request, db);
+    if (!(await revokeWorker(scope, request.params.id))) throw notFound('Remote worker');
+    hub.disconnect(request.params.id);
+    await audit(scope, 'worker.revoked', { type: 'worker', id: request.params.id });
+    bus.publish(scope.orgId, { type: 'workers.updated' });
+    return reply.code(204).send();
+  });
+
+  /** Workers connect outbound and authenticate with their first "hello" message. */
+  app.get('/api/worker/ws', { websocket: true }, (socket) => {
+    hub.handleSocket(socket as unknown as HubSocket);
+  });
+}

@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react';
+import { Laptop, Moon, Search, Sun } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from '@/components/ui/command';
+import { NAV_ITEMS } from '@/lib/nav';
+import { useTheme } from '@/lib/theme';
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+export function CommandMenu() {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const { setTheme } = useTheme();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const run = (fn: () => void) => {
+    setOpen(false);
+    fn();
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="glass group flex h-9 w-full max-w-xs items-center gap-2 rounded-full px-3.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <Search className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-left">Search or jump to…</span>
+        <kbd className="hidden rounded-md border bg-background/60 px-1.5 sm:inline py-0.5 font-mono text-[10px]">
+          {isMac ? '⌘' : 'Ctrl'} K
+        </kbd>
+      </button>
+
+      <CommandDialog open={open} onOpenChange={setOpen}>
+        <CommandInput placeholder="Type a command or search…" />
+        <CommandList>
+          <CommandEmpty>No results found.</CommandEmpty>
+          <CommandGroup heading="Go to">
+            {NAV_ITEMS.map((item) => (
+              <CommandItem
+                key={item.to}
+                value={`${item.label} ${item.description}`}
+                onSelect={() => run(() => navigate(item.to))}
+              >
+                <item.icon />
+                <span>{item.label}</span>
+                <span className="ml-2 truncate text-xs text-muted-foreground">
+                  {item.description}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Theme">
+            <CommandItem onSelect={() => run(() => setTheme('dark'))}>
+              <Moon />
+              Dark
+            </CommandItem>
+            <CommandItem onSelect={() => run(() => setTheme('light'))}>
+              <Sun />
+              Light
+            </CommandItem>
+            <CommandItem onSelect={() => run(() => setTheme('system'))}>
+              <Laptop />
+              System
+              <CommandShortcut>auto</CommandShortcut>
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
+    </>
+  );
+}

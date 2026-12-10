@@ -1,0 +1,171 @@
+import type { FastifyInstance } from 'fastify';
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import {
+  agentRoleSchema,
+  projectAgentInputSchema,
+  projectInputSchema,
+  projectSetupSchema,
+  projectStartSchema,
+  projectUpdateSchema,
+  referenceAddSchema,
+  repoInspectInputSchema,
+  type FolderListing,
+  type ProjectHarnessInfo,
+  type ProjectSetupResult,
+  type RepoInspection,
+  type HarnessAgentsResponse,
+  type Project,
+  type ProjectAgent,
+} from '@worklyn/shared';
+import { requireScope, requireOwner } from '../http/auth-plugin.js';
+import { parse } from '../http/errors.js';
+import type { LiveBus } from '../live/bus.js';
+import type { ServerRepos } from '../live/server-repos.js';
+import { detectHarness, setupProject, startProject } from '../services/project-setup.js';
+import { warmReferences } from '../services/references.js';
+import { addReferenceProject } from '../services/folder-snapshots.js';
+import { inspectRepo, listFolders } from '../services/local-repos.js';
+import {
+  assignProjectAgent,
+  listHarnessAgents,
+  removeProjectAgent,
+} from '../services/harness-agents.js';
+import {
+  createProject,
+  deleteProject,
+  getProject,
+  listProjects,
+  updateProject,
+} from '../services/projects.js';
+
+type IdParams = { Params: { id: string } };
+type RoleParams = { Params: { id: string; role: string } };
+
+export async function projectRoutes(
+  app: FastifyInstance,
+  {
+    db,
+    repos,
+    bus,
+    dispatch,
+  }: { db: Kysely<Database>; repos: ServerRepos; bus: LiveBus; dispatch: () => void },
+) {
+  /* ---------- Project builder (D162) ---------- */
+
+  const started = (orgId: string, result: ProjectSetupResult) => {
+    for (const t of result.tasks) bus.publish(orgId, { type: 'task.updated', taskId: t.id });
+    if (result.tasks.length) dispatch();
+    return result;
+  };
+
+  /** Start a project from nothing: a new repository on the Worklyn PC, set up for agents. */
+  app.post('/api/projects/start', async (request, reply): Promise<ProjectSetupResult> => {
+    const scope = requireOwner(request, db);
+    const result = await startProject(repos, scope, parse(projectStartSchema, request.body));
+    reply.code(201);
+    return started(scope.orgId, result);
+  });
+
+  /** Set an existing project up for agents, now or later ("renew"). */
+  app.post<IdParams>('/api/projects/:id/setup', async (request): Promise<ProjectSetupResult> => {
+    const scope = requireOwner(request, db);
+    return started(
+      scope.orgId,
+      await setupProject(repos, scope, request.params.id, parse(projectSetupSchema, request.body)),
+    );
+  });
+
+  /**
+   * Add a project to read (D163): a git URL, a git folder, or any plain folder (read through
+   * Worklyn's own copy; the folder is never changed).
+   */
+  app.post('/api/projects/reference', async (request, reply) => {
+    const scope = requireOwner(request, db);
+    const result = await addReferenceProject(repos, scope, parse(referenceAddSchema, request.body));
+    reply.code(201);
+    return result;
+  });
+
+  /** What the repository already has for agents. */
+  app.get<IdParams>('/api/projects/:id/harness', async (request): Promise<ProjectHarnessInfo> =>
+    detectHarness(repos, requireScope(request, db), request.params.id),
+  );
+
+  /** Look at a repo or folder before adding it: detected branch, remote, local or not (D67). */
+  // Pick a local project folder on the Worklyn PC (D79); owners only, like adding projects.
+  app.get<{ Querystring: { path?: string } }>(
+    '/api/local-folders',
+    async (request): Promise<FolderListing> => {
+      requireOwner(request, db);
+      return listFolders(request.query.path?.trim() || null);
+    },
+  );
+
+  app.post('/api/projects/inspect', async (request): Promise<RepoInspection> => {
+    requireOwner(request, db);
+    const { repoUrl } = parse(repoInspectInputSchema, request.body);
+    return inspectRepo(repoUrl);
+  });
+
+  /* ---------- Imported harness agents (D59) ---------- */
+
+  app.get<IdParams>(
+    '/api/projects/:id/harness-agents',
+    async (request): Promise<HarnessAgentsResponse> =>
+      listHarnessAgents(requireScope(request, db), repos, request.params.id),
+  );
+
+  app.put<RoleParams>('/api/projects/:id/agents/:role', async (request): Promise<ProjectAgent> =>
+    assignProjectAgent(
+      requireOwner(request, db),
+      repos,
+      request.params.id,
+      parse(agentRoleSchema, request.params.role),
+      parse(projectAgentInputSchema, request.body),
+    ),
+  );
+
+  app.delete<RoleParams>('/api/projects/:id/agents/:role', async (request, reply) => {
+    await removeProjectAgent(
+      requireOwner(request, db),
+      request.params.id,
+      parse(agentRoleSchema, request.params.role),
+    );
+    reply.code(204);
+  });
+
+  app.get('/api/projects', async (request): Promise<Project[]> =>
+    listProjects(requireScope(request, db)),
+  );
+
+  app.post('/api/projects', async (request, reply): Promise<Project> => {
+    const scope = requireOwner(request, db);
+    const project = await createProject(scope, parse(projectInputSchema, request.body));
+    reply.code(201);
+    return project;
+  });
+
+  app.get<IdParams>('/api/projects/:id', async (request): Promise<Project> =>
+    getProject(requireScope(request, db), request.params.id),
+  );
+
+  app.patch<IdParams>('/api/projects/:id', async (request): Promise<Project> => {
+    const scope = requireOwner(request, db);
+    // Strip keys the client did not send so partial updates do not apply defaults.
+    const sent = (request.body ?? {}) as Record<string, unknown>;
+    const parsed = parse(projectUpdateSchema, sent);
+    const changes = Object.fromEntries(
+      Object.entries(parsed).filter(([key]) => key in sent),
+    ) as typeof parsed;
+    const updated = await updateProject(scope, request.params.id, changes);
+    // New reference projects (D163): get the server's copies ready before the first run.
+    if (changes.references) warmReferences(db, repos, scope.orgId, changes.references);
+    return updated;
+  });
+
+  app.delete<IdParams>('/api/projects/:id', async (request, reply) => {
+    await deleteProject(requireOwner(request, db), request.params.id);
+    return reply.code(204).send();
+  });
+}

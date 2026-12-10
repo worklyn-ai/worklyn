@@ -1,0 +1,8 @@
+Worklyn
+Copyright 2026 The Worklyn Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The published worklyn package also contains a built web interface that bundles
+third-party open-source libraries; their licenses and notices are listed in
+THIRD_PARTY_NOTICES.md in that package.

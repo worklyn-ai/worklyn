@@ -1,0 +1,117 @@
+import { useEffect } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useLocation, useOutlet, useSearchParams } from 'react-router';
+import { toast } from 'sonner';
+import { MyAccountsSheet } from '@/components/accounts/my-accounts-sheet';
+import { useMyAccountsOpen } from '@/lib/accounts';
+import { Backdrop } from '@/components/effects/backdrop';
+import { AppSidebar } from '@/components/layout/app-sidebar';
+import { CommandMenu } from '@/components/layout/command-menu';
+import { ConnectionBanner } from '@/components/layout/connection-banner';
+import { InboxBell } from '@/components/layout/inbox-bell';
+import { Logo } from '@/components/layout/logo';
+import { ThemeToggle } from '@/components/layout/theme-toggle';
+import { AiStatus } from '@/components/ai/ai-status';
+import { StatusPill } from '@/components/status-pill';
+import { useHealth } from '@/hooks/use-health';
+import { useLiveEvents } from '@/hooks/use-live-events';
+import { AgentDirectoryProvider } from '@/lib/agent-directory';
+import { findNavItem } from '@/lib/nav';
+import { useAgents, useApprovals, useMe } from '@/lib/queries';
+import { useApprovalAlerts } from '@/lib/notify';
+import type { ShellContext } from '@/lib/shell-context';
+
+export function AppShell() {
+  const { status, health, recovered } = useHealth();
+  useLiveEvents(true);
+  // What waits for you: a count in the tab title, and a notification when away (D153).
+  const me = useMe().data;
+  const approvals = useApprovals().data;
+  useApprovalAlerts(approvals, me?.user.id ?? '', me?.user.role === 'owner');
+  const location = useLocation();
+  const outlet = useOutlet({ status } satisfies ShellContext);
+  const current = findNavItem(location.pathname);
+  // Chat fills the whole content area, like a chat app.
+  const fullBleed = location.pathname === '/chat' || location.pathname.startsWith('/chat/');
+  const version = health?.version;
+  const agents = useAgents();
+  // Your accounts (D113): opens from the profile menu, a prompt, or after signing in.
+  const [accountsOpen, setAccountsOpen] = useMyAccountsOpen();
+  const [params, setParams] = useSearchParams();
+  const signedIn = params.get('account');
+  useEffect(() => {
+    if (!signedIn) return;
+    toast.success(`Your ${signedIn} account is connected`, {
+      description: 'Work you start now uses it.',
+    });
+    setAccountsOpen(true);
+    setParams(
+      (p) => {
+        p.delete('account');
+        return p;
+      },
+      { replace: true },
+    );
+  }, [signedIn, setAccountsOpen, setParams]);
+
+  return (
+    <AgentDirectoryProvider agents={agents.data}>
+      <div className="relative flex min-h-screen">
+        <Backdrop />
+        <ConnectionBanner status={status} recovered={recovered} />
+        <AppSidebar status={status} {...(version !== undefined && { version })} />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 flex items-center gap-4 border-b bg-background/40 px-4 py-3 backdrop-blur-xl md:px-8">
+            <div className="md:hidden">
+              <Logo />
+            </div>
+            <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
+              <span className="text-muted-foreground">Worklyn</span>
+              <span className="text-muted-foreground/40">/</span>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={current?.label}
+                  className="font-medium"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  {current?.label ?? 'Not found'}
+                </motion.span>
+              </AnimatePresence>
+            </div>
+            <div className="ml-auto flex flex-1 items-center justify-end gap-2">
+              <CommandMenu />
+              <div className="hidden sm:block md:hidden">
+                <StatusPill status={status} />
+              </div>
+              <AiStatus />
+              <InboxBell />
+              <ThemeToggle />
+            </div>
+          </header>
+
+          <main className="flex-1">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={location.pathname}
+                initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
+                transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                className={
+                  fullBleed ? 'w-full' : 'mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10'
+                }
+              >
+                {outlet}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
+      </div>
+      <MyAccountsSheet open={accountsOpen} onOpenChange={setAccountsOpen} />
+    </AgentDirectoryProvider>
+  );
+}

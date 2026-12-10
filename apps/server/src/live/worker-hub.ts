@@ -1,0 +1,2116 @@
+import { randomUUID } from 'node:crypto';
+import { sql, type Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import { formatDuration, silentLogger, type Logger } from '@worklyn/shared/log';
+import {
+  AGENT_ROLE_LABELS,
+  agentRoleSchema,
+  ENGINES,
+  PROTOCOL_VERSION,
+  resolvePlugins,
+  runModel,
+  stateForEvent,
+  workerToServerSchema,
+  projectScriptsSchema,
+  type ProjectScripts,
+  type Assignment,
+  type ChatChanges,
+  type EngineId,
+  type InstalledEngine,
+  type FetchBranchRequest,
+  type SetupProjectRequest,
+  type PublishRequest,
+  type SignIn,
+  type ServerToWorker,
+  type WorkerToServer,
+} from '@worklyn/shared';
+import { firstEngine, resolveAiChoice, storedEngines, type LiveEngines } from '../services/ai.js';
+import { nowIso } from '../services/context.js';
+import { COMMON } from '../services/default-agents.js';
+import { combineInstructions } from '../services/harness-agents.js';
+import { coAuthorFor } from '../services/connections.js';
+import { agentDesignerInstructions, chatInstructions } from '../services/chat.js';
+import { automationDesignerInstructions } from '../services/automation-designer.js';
+import { handoffBlock } from '../services/handoff.js';
+import { memoryBlock, REMEMBER_INSTRUCTION } from '../services/memory.js';
+
+import { ACTIVE_EXECUTION, TERMINAL_EXECUTION } from '../services/tasks.js';
+import { findWorkerByToken } from '../services/workers.js';
+import type { LiveBus } from './bus.js';
+import { chatChangesOf, mayChangeServices } from '../services/run-writes.js';
+
+type PublishResult = Extract<WorkerToServer, { type: 'publish_result' }>;
+type FetchBranchResult = Extract<WorkerToServer, { type: 'fetch_branch_result' }>;
+type ListFoldersResult = Extract<WorkerToServer, { type: 'list_folders_result' }>;
+type SetupProjectResult = Extract<WorkerToServer, { type: 'setup_project_result' }>;
+
+/** A project's approved commands (D144) as stored, or null. */
+function approvedScripts(json: string | null): ProjectScripts | null {
+  if (!json) return null;
+  try {
+    const parsed = projectScriptsSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Told to agents that have Flow (D75): what the tools are for. */
+const FLOW_READ = `## Flow
+You can read the team's Flow workspace with the mcp__flow__* tools: search, find and get
+projects, tasks, posts, comments, wiki pages, events and chat messages. Use them when asked
+about Flow or given a Flow link (for example https://flow.team/l/...): search for its ID or
+title.`;
+
+/** Flow without Allow changes (D112). */
+const FLOW_INSTRUCTION = `${FLOW_READ} Here these tools are read-only: an owner can let agents make changes in
+Flow in Settings → Flow. Until then, say what a person should do.`;
+
+/**
+ * Changes from chat (D169). "suggest": a chat only reads and proposes a task for any change.
+ * "auto": the AI makes one small, clear change right away and proposes a task or goal for
+ * anything bigger. "direct": it makes whatever change the message clearly asks for.
+ */
+const CHAT_PROPOSES = `This is a chat: here these tools only read. When the person asks to post, comment,
+create, update, assign or delete something in this service, don't do it and don't tell them to
+do it by hand: end with a worklyn-proposal block for a task that makes exactly that change
+(put the exact content to post in its description, and pick their own agent for it when one
+fits). They create it with one click, and the task makes the change as them.`;
+
+const CHAT_AUTO = `This is a chat. Decide by the size of what the person asks:
+- One small, clear change with nothing to work out first (a comment, a status, one post, one
+  assignment, on an item they named): do it right away, then say what you did, with a link or ID.
+- Anything bigger (several items, creating many tasks, analysis or a plan first, or any delete):
+  don't do it here. End with a worklyn-proposal block: tasks for a few concrete changes (exact
+  content in the description, their own agent when one fits), or a goal for work that needs
+  planning. They create it with one click, and the work runs as a task they can follow.
+For questions and analysis, only read.`;
+
+const CHAT_DIRECT = `This is a chat: make the changes the person's message clearly asks for, right here,
+then say what you did with links or IDs. For questions and analysis, only read. For large work
+that needs planning across many steps, you may propose a goal instead.`;
+
+const chatChangesNote = (mode: ChatChanges) =>
+  mode === 'auto' ? CHAT_AUTO : mode === 'direct' ? CHAT_DIRECT : CHAT_PROPOSES;
+
+/** What an agent is told about Flow (D75, D112, D168, D169): by run kind and the settings. */
+export function flowInstructionFor(
+  kind: string,
+  changesAllowed: boolean,
+  chatChanges: ChatChanges = 'suggest',
+): string {
+  if (kind === 'chat') {
+    if (!changesAllowed) return FLOW_INSTRUCTION;
+    return chatChanges === 'suggest'
+      ? `${FLOW_READ}\n${CHAT_PROPOSES}`
+      : `${FLOW_WRITE_INSTRUCTION}\n${chatChangesNote(chatChanges)}`;
+  }
+  if (changesAllowed && mayChangeServices(kind)) return FLOW_WRITE_INSTRUCTION;
+  return FLOW_INSTRUCTION;
+}
+
+export function connectorInstruction(
+  connectors: { key: string; name: string; write: boolean }[],
+  chat: ChatChanges | null = null,
+) {
+  if (!connectors.length) return null;
+  const lines = connectors.map(
+    (c) =>
+      `- **${c.name}** (tools \`mcp__${c.key}__*\`): ${c.write ? 'read, and make the changes the task needs' : 'read-only'}`,
+  );
+  return [
+    '## Connected services',
+    "The team connected these services. Use them when they help the task, for example to read an issue, a spec or an error report you were pointed to. Don't change things the request doesn't ask for, and delete or remove something only when the person explicitly asks to delete that specific thing.",
+    ...lines,
+    // In a chat, the workspace's "Changes from chat" decides (D169).
+    ...(chat ? [chatChangesNote(chat).replace(/\n\s*/g, ' ')] : []),
+    ...(connectors.some((c) => !c.write)
+      ? [
+          'A read-only service can be opened to changes by an owner in Settings → Integrations; until then, say what a person should do there.',
+        ]
+      : []),
+  ].join('\n');
+}
+
+const FLOW_WRITE_INSTRUCTION = `## Flow
+You can work in the team's Flow workspace with the mcp__flow__* tools, as the person who asked:
+search and read, and also comment, post, assign, and create or update tasks, events and wiki
+pages. Rules:
+- Find things first and use exact IDs; don't guess people or projects.
+- Do what the task asks and nothing more. Never message or assign people it doesn't name.
+- When a tool returns a preview with a confirmToken, check it matches the request, then confirm.
+- Delete or remove something only when the person explicitly asks to delete that specific thing.
+- To copy a file into Flow, take the text from the file itself (cat), not from a summary. Text
+  you were shown can hold masked stand-ins like <<phone-0>>; Flow refuses writes that contain them.
+- Flow's firewall blocks some SQL-looking text (for example the words UNION and SELECT together)
+  and answers with an HTML "403 Request blocked" page. Retrying the same text won't help:
+  describe that fragment in words and point to the file.
+- Finish with a short list of what you changed in Flow, with links.`;
+
+/** Minimal socket surface (ws.WebSocket) so the hub is easy to test. */
+export interface HubSocket {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  on(event: 'message', listener: (data: Buffer | string) => void): void;
+  on(event: 'close', listener: () => void): void;
+  on(event: 'pong', listener: () => void): void;
+  /** WebSocket ping and hard close, to notice connections that died silently (D94). */
+  ping?(): void;
+  terminate?(): void;
+}
+
+/** How often the server pings each worker; two missed answers drop the connection. */
+const PING_MS = 20_000;
+
+interface Connection {
+  workerId: string;
+  orgId: string;
+  socket: HubSocket;
+  running: Set<string>;
+  maxConcurrency: number;
+  /** Installed Claude Code plugins reported in hello (D60). */
+  plugins: string[];
+  /** The person this machine belongs to (D68). */
+  ownerUserId: string | null;
+  /** Only runs work its owner asked for (D82). */
+  onlyOwner: boolean;
+  /** Coding AIs installed on the machine (D96). */
+  engines: EngineId[];
+  /** AIs paused after a usage limit on this machine's account (D83), until when (ms). */
+  paused: Map<EngineId, number>;
+  /** Which AI runs each execution here (D96). */
+  engineOf: Map<string, EngineId>;
+  /** For log lines. */
+  name: string;
+  /** Who the machine is signed in as (D113): names only, kept in memory, never stored. */
+  signIns: SignIn[];
+}
+
+/** Whether a machine's sign-ins can push to a git host (D113). */
+export function canPushTo(signIns: SignIn[], origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  return signIns.some(
+    (s) => s.canPush && (s.host === null ? s.tool === 'git' : s.host.toLowerCase() === host),
+  );
+}
+
+export const LEASE_MS = 60_000;
+
+/** First line of a failure reason, short enough for one log line. */
+const clipReason = (reason: string | null | undefined) => {
+  const line = reason?.split('\n')[0]?.trim();
+  if (!line) return undefined;
+  return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+};
+
+/**
+ * A run stopped because the machine's AI account hit its usage or rate limit (D83), in the words
+ * Claude Code, Codex ("hit your usage limit") and Gemini CLI ("quota", "exhausted") use (D96).
+ */
+export const isUsageLimit = (reason: string | null) =>
+  !!reason &&
+  /usage limit|rate limit|limit reached|hit your limit|out of (extra )?usage|quota|resource_exhausted|exhausted your/i.test(
+    reason,
+  );
+
+/** When the limit resets, if the message says ("…|1735689600", "resets 3pm", "try again at 3:52 PM"). */
+export function usageResetAt(reason: string, now = Date.now()): number {
+  const epoch = /\|(\d{10})\b/.exec(reason);
+  if (epoch) return Number(epoch[1]) * 1000;
+  const clock = /(?:resets?|try again)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(reason);
+  if (clock) {
+    let h = Number(clock[1]) % 12;
+    if (clock[3]?.toLowerCase() === 'pm') h += 12;
+    else if (!clock[3] && Number(clock[1]) === 12) h = 12;
+    const at = new Date(now);
+    at.setHours(h, Number(clock[2] ?? 0), 0, 0);
+    if (at.getTime() <= now) at.setDate(at.getDate() + 1);
+    return at.getTime();
+  }
+  // Unknown: try again in an hour.
+  return now + 60 * 60_000;
+}
+
+/**
+ * Owns worker connections, dispatches queued executions (DB queue with leases, D7), and
+ * applies worker messages to execution/task state. At-least-once delivery: events are
+ * deduped by (execution, seq); results are ignored once an execution is terminal.
+ */
+export class WorkerHub {
+  private readonly conns = new Map<string, Connection>();
+  /** Which task a run streaming live text belongs to (D95). */
+  private readonly partialTask = new Map<string, string>();
+  private timers: NodeJS.Timeout[] = [];
+  private dispatching = false;
+  private dispatchAgain = false;
+  /**
+   * Runs being prepared for a machine (D133): the repository is made ready in the background,
+   * so one slow fetch never holds up the other queued work. Each keeps its place on its
+   * machine meanwhile.
+   */
+  private readonly preparing = new Set<string>();
+  private readonly reserved = new Map<string, number>();
+  /** A machine's work: what it runs plus what is being prepared for it. */
+  private load = (c: Connection) => c.running.size + (this.reserved.get(c.workerId) ?? 0);
+
+  /** Called after any task reaches a terminal state (used by the planning flow). */
+  onTaskSettled: (taskId: string) => Promise<void> = async () => undefined;
+  /**
+   * A run was cut off by an outage, not by the agent (D94). Returns true when a new attempt
+   * was queued to carry on, so the task is not treated as finished.
+   */
+  onInterrupted: (taskId: string, reason: string) => Promise<boolean> = async () => false;
+  /** A run stopped at a usage limit carries on elsewhere (D108); set by the app. */
+  onUsageLimit: (taskId: string, info: { engine: string; machine: string }) => Promise<boolean> =
+    async () => false;
+  /** Files attached to a task (D71); set by the app. */
+  /** Flow access for a run (D75): set by the app when Flow is configured. */
+  flowFor?: (
+    executionId: string,
+    orgId: string,
+    userId: string | null,
+  ) => Promise<{ path: string; token: string } | null>;
+  /** Connectors a run may use (D92): set by the app. */
+  /** A check task's command (D110, D116). Null: the check no longer exists. */
+  checkCommandFor?: (
+    automationId: string,
+    taskId: string,
+  ) => Promise<{ command: string; timeoutMinutes: number } | null>;
+  /** A project's secrets for a run (D147). */
+  secretsFor?: (projectId: string) => Promise<Record<string, string>>;
+  /** The project's reference projects (D163), with the commit each mirror is at. */
+  referencesFor?: (projectId: string) => Promise<Assignment['references']>;
+  connectorsFor?: (run: {
+    executionId: string;
+    orgId: string;
+    kind: string;
+  }) => Promise<{ key: string; name: string; path: string; token: string; write: boolean }[]>;
+  loadAttachments: (
+    orgId: string,
+    ids: string[],
+  ) => Promise<{ name: string; mime: string; data: string }[]> = async () => [];
+
+  /** Called before an assignment is sent (prepares the server git mirror, D47). */
+  prepareAssignment: (a: Assignment) => Promise<void> = async () => undefined;
+
+  constructor(
+    private readonly db: Kysely<Database>,
+    private readonly bus: LiveBus,
+    private readonly log: Logger = silentLogger,
+    /** Lease length; shorter in tests to simulate a dead worker quickly. */
+    private readonly leaseMs = LEASE_MS,
+  ) {}
+
+  private leaseUntil() {
+    return new Date(Date.now() + this.leaseMs).toISOString();
+  }
+
+  private get sweepMs() {
+    return Math.min(5_000, this.leaseMs / 2);
+  }
+  private lastTick = Date.now();
+
+  start() {
+    // After a restart, machines that kept working get a full lease to reconnect and report
+    // back before their tasks count as lost (D94).
+    void this.renewAllLeases().catch((err) => this.log.error('Could not renew leases', err));
+    this.lastTick = Date.now();
+    this.timers.push(setInterval(() => void this.tick(), this.sweepMs));
+    this.timers.push(setInterval(() => void this.dispatch(), 3_000));
+  }
+
+  /**
+   * The lease sweep, unless this computer just woke up: while it slept (or the process was
+   * paused) no worker could reach it, so every running task gets a fresh lease instead of
+   * being declared lost (D94).
+   */
+  private async tick() {
+    const now = Date.now();
+    const gap = now - this.lastTick;
+    this.lastTick = now;
+    try {
+      if (gap > Math.max(15_000, this.sweepMs * 3)) {
+        const renewed = await this.renewAllLeases();
+        this.log.warn(
+          `Woke up after ${formatDuration(gap)}: giving machines time to reconnect`,
+          renewed ? { running: renewed } : undefined,
+        );
+        return;
+      }
+      await this.sweepLeases();
+    } catch (err) {
+      this.log.error('Lease check failed', err);
+    }
+  }
+
+  /** Give every running task a fresh lease. Returns how many there were. */
+  private async renewAllLeases() {
+    const res = await this.db
+      .updateTable('executions')
+      .set({ lease_expires_at: this.leaseUntil() })
+      .where('status', 'in', ['leased', 'running'])
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows ?? 0n);
+  }
+
+  stop() {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    for (const c of this.conns.values()) c.socket.close(1001, 'Server shutting down');
+    this.conns.clear();
+  }
+
+  isOnline = (workerId: string) => this.conns.has(workerId);
+
+  /** "Only my tasks" changed on the Workers page (D82). */
+  setOnlyOwner(workerId: string, onlyOwner: boolean) {
+    const conn = this.conns.get(workerId);
+    if (conn) conn.onlyOwner = onlyOwner;
+    void this.dispatch();
+  }
+
+  /** The AIs a connected worker can use right now: installed and not paused (D83, D96). */
+  private available(c: Connection, now = Date.now()): EngineId[] {
+    return c.engines.filter((e) => !((c.paused.get(e) ?? 0) > now));
+  }
+
+  /** Whether a worker is paused after a usage limit on every AI it has (D83). */
+  pauseOf = (workerId: string): { until: string; reason: string } | null => {
+    const c = this.conns.get(workerId);
+    const now = Date.now();
+    if (!c?.engines.length || this.available(c, now).length) return null;
+    const until = Math.min(...c.engines.map((e) => c.paused.get(e) ?? now));
+    const reason =
+      c.engines.length === 1
+        ? `${ENGINES[c.engines[0]!].short} usage limit reached`
+        : 'Usage limit reached on every AI on this machine';
+    return { until: new Date(until).toISOString(), reason };
+  };
+
+  /** Until when each of a worker's AIs is paused (D96); absent = not paused. */
+  enginePauses = (workerId: string): Map<EngineId, string> => {
+    const c = this.conns.get(workerId);
+    const now = Date.now();
+    const out = new Map<EngineId, string>();
+    for (const [engine, until] of c?.paused ?? []) {
+      if (until > now) out.set(engine, new Date(until).toISOString());
+    }
+    return out;
+  };
+
+  /** Connected machines' AIs, for the AI overview (D96). */
+  readonly live: LiveEngines = {
+    connected: (orgId) => {
+      const now = Date.now();
+      return [...this.conns.entries()]
+        .filter(([, c]) => c.orgId === orgId)
+        .map(([workerId, c]) => ({
+          workerId,
+          engines: c.engines,
+          paused: c.engines.filter((e) => (c.paused.get(e) ?? 0) > now),
+        }));
+    },
+  };
+
+  /** Record a new owner for a connected worker (D68). */
+  setOwner(workerId: string, ownerUserId: string | null) {
+    const conn = this.conns.get(workerId);
+    if (conn) conn.ownerUserId = ownerUserId;
+  }
+
+  /** A renamed worker shows its new name in log lines (D99). */
+  setName(workerId: string, name: string) {
+    const conn = this.conns.get(workerId);
+    if (conn) conn.name = name;
+  }
+
+  /** Apply a new capacity to a connected worker and hand out work that now fits. */
+  setCapacity(workerId: string, maxConcurrency: number) {
+    const conn = this.conns.get(workerId);
+    if (!conn) return;
+    conn.maxConcurrency = maxConcurrency;
+    void this.dispatch();
+  }
+  runningCount = (workerId: string) => this.conns.get(workerId)?.running.size ?? 0;
+
+  /* ---------- Publishing with a person's own git (D80) ---------- */
+
+  private publishes = new Map<
+    string,
+    { workerId: string; projectId: string; resolve: (r: PublishResult) => void }
+  >();
+
+  /** Branches being put into people's own folders (D127). */
+  private fetches = new Map<
+    string,
+    { workerId: string; projectId: string; resolve: (r: FetchBranchResult) => void }
+  >();
+
+  /** Folder listings asked of people's own workers (D128). */
+  private listings = new Map<
+    string,
+    { workerId: string; resolve: (r: ListFoldersResult) => void }
+  >();
+
+  /**
+   * Browse for your project folder (D128): the folders in `path` on the person's own computer,
+   * listed by their worker. Null when none of their workers is online.
+   */
+  async listFoldersOn(
+    userId: string,
+    path: string | null,
+    timeoutMs = 15_000,
+  ): Promise<ListFoldersResult | null> {
+    const conn = [...this.conns.values()].find((c) => c.ownerUserId === userId);
+    if (!conn) return null;
+    const requestId = randomUUID();
+    return new Promise<ListFoldersResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.listings.delete(requestId);
+        resolve({
+          type: 'list_folders_result',
+          requestId,
+          listing: null,
+          error: 'Your worker did not answer. If it is an old version, update it.',
+        });
+      }, timeoutMs);
+      this.listings.set(requestId, {
+        workerId: conn.workerId,
+        resolve: (r) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+      });
+      conn.socket.send(
+        JSON.stringify({ type: 'list_folders', requestId, path } satisfies ServerToWorker),
+      );
+    });
+  }
+
+  /**
+   * A worker asked to publish from this project, or to put one of its branches into its
+   * person's folder (D127), may fetch it from the mirror (never push) while it does.
+   */
+  isPublishing = (workerId: string, projectId: string) =>
+    [...this.publishes.values(), ...this.fetches.values(), ...this.setups.values()].some(
+      (p) => p.workerId === workerId && p.projectId === projectId,
+    );
+
+  /** Projects being set up on people's own computers (D132). */
+  private setups = new Map<
+    string,
+    { workerId: string; projectId: string; resolve: (r: SetupProjectResult) => void }
+  >();
+
+  /**
+   * Set a project up on the person's own computer (D132): their worker checks a folder is a
+   * clone of it, or clones it from here. While it does, that worker may read (never push) the
+   * project. Null when none of their workers is online.
+   */
+  async setupProjectOn(
+    userId: string,
+    request: Omit<SetupProjectRequest, 'requestId'>,
+    timeoutMs = request.action === 'clone' ? 31 * 60_000 : 30_000,
+  ): Promise<SetupProjectResult | null> {
+    const conn = [...this.conns.values()].find((c) => c.ownerUserId === userId);
+    if (!conn) return null;
+    const requestId = randomUUID();
+    return new Promise<SetupProjectResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.setups.delete(requestId);
+        resolve({
+          type: 'setup_project_result',
+          requestId,
+          ok: false,
+          error: 'Your worker did not answer in time. If it is an old version, update it.',
+          folder: null,
+        });
+      }, timeoutMs);
+      this.setups.set(requestId, {
+        workerId: conn.workerId,
+        projectId: request.projectId,
+        resolve: (r) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+      });
+      conn.socket.send(
+        JSON.stringify({
+          type: 'setup_project',
+          request: { ...request, requestId },
+        } satisfies ServerToWorker),
+      );
+    });
+  }
+
+  /**
+   * "Put it in my folder" (D127): ask the person's own worker to fetch a branch from the server
+   * into their clone. Null when none of their workers is online.
+   */
+  async fetchInto(
+    userId: string,
+    request: Omit<FetchBranchRequest, 'requestId'>,
+    timeoutMs = 120_000,
+  ): Promise<FetchBranchResult | null> {
+    const conn = [...this.conns.values()].find((c) => c.ownerUserId === userId);
+    if (!conn) return null;
+    const requestId = randomUUID();
+    return new Promise<FetchBranchResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.fetches.delete(requestId);
+        resolve({
+          type: 'fetch_branch_result',
+          requestId,
+          ok: false,
+          error: 'Your worker did not answer in time. If it is an old version, update it.',
+          folder: null,
+        });
+      }, timeoutMs);
+      this.fetches.set(requestId, {
+        workerId: conn.workerId,
+        projectId: request.projectId,
+        resolve: (r) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+      });
+      conn.socket.send(
+        JSON.stringify({
+          type: 'fetch_branch',
+          request: { ...request, requestId },
+        } satisfies ServerToWorker),
+      );
+    });
+  }
+
+  /** Whether this person has a worker of their own online. */
+  ownWorkerOnline = (userId: string) =>
+    [...this.conns.values()].some((c) => c.ownerUserId === userId);
+
+  /** This person's computers online now, and who each is signed in as (D113). */
+  signInsOf = (userId: string) =>
+    [...this.conns.values()]
+      .filter((c) => c.ownerUserId === userId)
+      .map((c) => ({ workerId: c.workerId, name: c.name, signIns: c.signIns }));
+
+  /** Whether one of this person's online computers can push to this git host (D113). */
+  ownComputerCanPush = (userId: string, origin: string) =>
+    [...this.conns.values()].some((c) => c.ownerUserId === userId && canPushTo(c.signIns, origin));
+
+  /**
+   * Ask the person's own worker to push a branch to the real remote with that machine's git
+   * login and open the pull/merge request. Null when none of their workers is online.
+   */
+  async publishFrom(
+    userId: string,
+    request: Omit<PublishRequest, 'requestId'>,
+    timeoutMs = 180_000,
+  ): Promise<PublishResult | null> {
+    // Prefer the computer that is signed in to this host (D113).
+    const mine = [...this.conns.values()].filter((c) => c.ownerUserId === userId);
+    const conn = mine.find((c) => canPushTo(c.signIns, request.remote.origin)) ?? mine[0];
+    if (!conn) return null;
+    const requestId = randomUUID();
+    return new Promise<PublishResult>((resolve) => {
+      const timer = setTimeout(() => {
+        this.publishes.delete(requestId);
+        resolve({
+          type: 'publish_result',
+          requestId,
+          ok: false,
+          error: 'Your worker did not answer in time',
+          headSha: null,
+          url: null,
+        });
+      }, timeoutMs);
+      this.publishes.set(requestId, {
+        workerId: conn.workerId,
+        projectId: request.projectId,
+        resolve: (r) => {
+          clearTimeout(timer);
+          resolve(r);
+        },
+      });
+      conn.socket.send(
+        JSON.stringify({
+          type: 'publish',
+          request: { ...request, requestId },
+        } satisfies ServerToWorker),
+      );
+    });
+  }
+
+  /* ---------- Connections ---------- */
+
+  handleSocket(socket: HubSocket) {
+    let conn: Connection | null = null;
+    let queue = Promise.resolve();
+    const helloTimer = setTimeout(() => !conn && socket.close(4000, 'hello timeout'), 10_000);
+    const send = (msg: ServerToWorker) => socket.send(JSON.stringify(msg));
+
+    // A machine that slept or lost its network may never send "close": ping it, and drop the
+    // connection when it stops answering, so its tasks follow the lease rules (D94).
+    let answered = true;
+    let pinger: NodeJS.Timeout | undefined;
+    if (socket.ping && socket.terminate) {
+      socket.on('pong', () => {
+        answered = true;
+      });
+      pinger = setInterval(() => {
+        if (!answered) return socket.terminate!();
+        answered = false;
+        try {
+          socket.ping!();
+        } catch {
+          /* closing already */
+        }
+      }, PING_MS);
+    }
+
+    socket.on('message', (raw) => {
+      // Process messages strictly in order (events before their result).
+      queue = queue.then(async () => {
+        let msg: WorkerToServer;
+        try {
+          msg = workerToServerSchema.parse(JSON.parse(raw.toString()));
+        } catch {
+          send({ type: 'error', message: 'Invalid message' });
+          return;
+        }
+        try {
+          if (!conn) {
+            if (msg.type !== 'hello') return socket.close(4001, 'Expected hello');
+            conn = await this.onHello(socket, msg);
+            clearTimeout(helloTimer);
+            return;
+          }
+          await this.onMessage(conn, msg);
+        } catch (err) {
+          this.log.error('Could not handle a worker message', err);
+        }
+      });
+    });
+
+    socket.on('close', () => {
+      clearTimeout(helloTimer);
+      clearInterval(pinger);
+      const c = conn;
+      if (c && this.conns.get(c.workerId) === c) {
+        this.conns.delete(c.workerId);
+        this.bus.publish(c.orgId, { type: 'workers.updated' });
+        this.log.warn(
+          `Worker disconnected: ${c.name}`,
+          c.running.size ? { running: c.running.size } : undefined,
+        );
+      }
+      // In-flight executions keep their lease; the worker may reconnect and resume.
+    });
+  }
+
+  private async onHello(socket: HubSocket, msg: Extract<WorkerToServer, { type: 'hello' }>) {
+    if (msg.protocolVersion !== PROTOCOL_VERSION) {
+      socket.send(
+        JSON.stringify({ type: 'error', message: `Protocol ${msg.protocolVersion} not supported` }),
+      );
+      socket.close(4002, 'Unsupported protocol');
+      return null;
+    }
+    const worker = await findWorkerByToken(this.db, msg.token);
+    if (!worker) {
+      socket.send(JSON.stringify({ type: 'error', message: 'Invalid worker credential' }));
+      socket.close(4003, 'Unauthorized');
+      return null;
+    }
+
+    this.conns.get(worker.id)?.socket.close(4004, 'Replaced by new connection');
+    // Older workers only report Claude Code's version (D96).
+    const installed: InstalledEngine[] =
+      msg.caps.engines ?? storedEngines(null, msg.caps.claudeVersion);
+    await this.db
+      .updateTable('workers')
+      .set({
+        os: msg.caps.os,
+        claude_version: msg.caps.claudeVersion,
+        plugins: JSON.stringify(msg.caps.plugins),
+        engines: JSON.stringify(installed),
+        last_seen_at: nowIso(),
+      })
+      .where('id', '=', worker.id)
+      .execute();
+
+    // Reconcile: keep executions both sides agree on; abort the rest.
+    const owned = await this.db
+      .selectFrom('executions')
+      .select('id')
+      .where('worker_id', '=', worker.id)
+      .where('status', 'in', ['leased', 'running'])
+      .execute();
+    const ownedIds = new Set(owned.map((e) => e.id));
+    // A run this machine kept going through an outage carries on if nobody has taken the
+    // task over since (D94).
+    for (const id of msg.running) {
+      if (!ownedIds.has(id) && (await this.revive(worker.id, id))) ownedIds.add(id);
+    }
+    const keep = msg.running.filter((id) => ownedIds.has(id));
+    const abort = msg.running.filter((id) => !ownedIds.has(id));
+    for (const id of ownedIds) {
+      if (!keep.includes(id)) await this.markLost(id, 'Worker restarted while running this task');
+    }
+    if (keep.length) {
+      await this.db
+        .updateTable('executions')
+        .set({ lease_expires_at: this.leaseUntil() })
+        .where('id', 'in', keep)
+        .execute();
+    }
+
+    const conn: Connection = {
+      workerId: worker.id,
+      orgId: worker.organization_id,
+      socket,
+      running: new Set(keep),
+      // Capacity is set by the owner on the Workers page (D62), not by the worker.
+      maxConcurrency: worker.max_concurrency,
+      plugins: msg.caps.plugins,
+      ownerUserId: worker.owner_user_id,
+      onlyOwner: worker.only_owner === 1,
+      engines: installed.map((e) => e.id),
+      paused: new Map(),
+      engineOf: new Map(),
+      name: worker.name,
+      signIns: msg.caps.signIns ?? [],
+    };
+    this.conns.set(worker.id, conn);
+    socket.send(
+      JSON.stringify({
+        type: 'welcome',
+        workerId: worker.id,
+        abort,
+        features: ['partial-text', 'account-updates'],
+      } satisfies ServerToWorker),
+    );
+    this.bus.publish(conn.orgId, { type: 'workers.updated' });
+    this.log.success(`Worker connected: ${worker.name}`, {
+      os: msg.caps.os,
+      ai: installed.length
+        ? installed.map((e) => `${ENGINES[e.id].short} ${e.version}`).join(', ')
+        : 'none',
+      agents: worker.max_concurrency,
+    });
+    if (!installed.length) {
+      this.log.warn(
+        `No coding AI is installed on ${worker.name} (Claude Code, Codex or Gemini CLI): it cannot run tasks`,
+      );
+    }
+    void this.dispatch();
+    return conn;
+  }
+
+  /** The AI an execution was handed to (D96); Claude Code for runs from before. */
+  private async engineOfExecution(executionId: string): Promise<EngineId> {
+    const row = await this.db
+      .selectFrom('executions')
+      .select('engine')
+      .where('id', '=', executionId)
+      .executeTakeFirst();
+    return (row?.engine as EngineId | null) ?? 'claude';
+  }
+
+  private async owned(conn: Connection, executionId: string) {
+    return this.db
+      .selectFrom('executions')
+      .select(['id', 'task_id', 'status', 'plan_only'])
+      .where('id', '=', executionId)
+      .where('worker_id', '=', conn.workerId)
+      .executeTakeFirst();
+  }
+
+  private async onMessage(conn: Connection, msg: WorkerToServer) {
+    switch (msg.type) {
+      case 'hello':
+        return;
+      case 'heartbeat': {
+        // The machine's sign-ins changed (D113).
+        if (msg.signIns) {
+          conn.signIns = msg.signIns;
+          this.bus.publish(conn.orgId, { type: 'workers.updated' });
+        }
+        // An AI on the machine was signed in to another account (D122).
+        if (msg.accounts) {
+          const row = await this.db
+            .selectFrom('workers')
+            .select(['engines', 'claude_version'])
+            .where('id', '=', conn.workerId)
+            .executeTakeFirst();
+          const engines = storedEngines(row?.engines ?? null, row?.claude_version ?? null).map(
+            (e) => {
+              const latest = msg.accounts!.find((a) => a.id === e.id);
+              if (!latest) return e;
+              const rest = { ...e };
+              delete rest.account;
+              return latest.account ? { ...rest, account: latest.account } : rest;
+            },
+          );
+          await this.db
+            .updateTable('workers')
+            .set({ engines: JSON.stringify(engines) })
+            .where('id', '=', conn.workerId)
+            .execute();
+          this.bus.publish(conn.orgId, { type: 'workers.updated' });
+        }
+        await this.db
+          .updateTable('workers')
+          .set({ last_seen_at: nowIso() })
+          .where('id', '=', conn.workerId)
+          .execute();
+        if (msg.running.length) {
+          const res = await this.db
+            .updateTable('executions')
+            .set({ lease_expires_at: this.leaseUntil() })
+            .where('worker_id', '=', conn.workerId)
+            .where('id', 'in', msg.running)
+            .where('status', 'in', ['leased', 'running'])
+            .executeTakeFirst();
+          // Some lease ran out while the machine was still connected (this computer was
+          // paused, say): take the run back if nobody else has the task, else stop it.
+          if (Number(res.numUpdatedRows ?? 0n) < msg.running.length) {
+            for (const id of msg.running) {
+              if (conn.running.has(id)) continue;
+              if (await this.revive(conn.workerId, id)) conn.running.add(id);
+              else
+                conn.socket.send(
+                  JSON.stringify({
+                    type: 'cancel',
+                    executionId: id,
+                    save: false,
+                  } satisfies ServerToWorker),
+                );
+            }
+          }
+        }
+        return;
+      }
+      case 'accept': {
+        const e = await this.owned(conn, msg.executionId);
+        if (!e || e.status !== 'leased') return;
+        const now = nowIso();
+        await this.db
+          .updateTable('executions')
+          .set({
+            status: 'running',
+            started_at: now,
+            lease_expires_at: this.leaseUntil(),
+            agent_state: 'thinking',
+          })
+          .where('id', '=', e.id)
+          .execute();
+        await this.db
+          .updateTable('tasks')
+          .set({ status: 'running', updated_at: now })
+          .where('id', '=', e.task_id)
+          .execute();
+        void this.logTask(e.task_id, (t) =>
+          this.log.info(
+            `${t.kind === 'chat' ? 'Answering' : t.kind === 'check' ? 'Checking' : t.kind === 'plan' ? 'Planning' : 'Started'}: ${t.title}`,
+            {
+              worker: conn.name,
+            },
+          ),
+        );
+        this.bus.publish(conn.orgId, { type: 'task.updated', taskId: e.task_id });
+        return;
+      }
+      case 'reject': {
+        const e = await this.owned(conn, msg.executionId);
+        conn.running.delete(msg.executionId);
+        conn.engineOf.delete(msg.executionId);
+        if (!e || e.status !== 'leased') return;
+        await this.db
+          .updateTable('executions')
+          .set({ status: 'queued', worker_id: null, lease_expires_at: null })
+          .where('id', '=', e.id)
+          .execute();
+        setTimeout(() => void this.dispatch(), 1_000);
+        return;
+      }
+      case 'event': {
+        const e = await this.owned(conn, msg.executionId);
+        if (!e) return;
+        const at = nowIso();
+        const inserted = await this.db
+          .insertInto('execution_events')
+          .values({
+            execution_id: e.id,
+            seq: msg.seq,
+            event: JSON.stringify(msg.event),
+            created_at: at,
+          })
+          .onConflict((oc) => oc.doNothing())
+          .executeTakeFirst();
+        if (Number(inserted.numInsertedOrUpdatedRows ?? 0n) === 0) return; // duplicate after reconnect
+
+        const state = stateForEvent(msg.event);
+        const done = msg.event.type === 'done' ? msg.event : null;
+        if (state || done) {
+          await this.db
+            .updateTable('executions')
+            .set({
+              ...(state && { agent_state: state }),
+              ...(done && {
+                summary: done.summary,
+                cost_usd: done.costUsd === null ? null : String(done.costUsd),
+                tokens_in: done.tokensIn,
+                tokens_out: done.tokensOut,
+              }),
+            })
+            .where('id', '=', e.id)
+            .execute();
+        }
+        this.bus.publish(conn.orgId, {
+          type: 'execution.event',
+          taskId: e.task_id,
+          executionId: e.id,
+          seq: msg.seq,
+          at,
+          event: msg.event,
+        });
+        return;
+      }
+      case 'partial': {
+        // Live text (D95): straight to the browsers, never stored. Only for runs this worker
+        // has; the task is looked up once per run.
+        if (!conn.running.has(msg.executionId)) return;
+        let taskId = this.partialTask.get(msg.executionId);
+        if (!taskId) {
+          const e = await this.owned(conn, msg.executionId);
+          if (!e) return;
+          taskId = e.task_id;
+          this.partialTask.set(msg.executionId, taskId);
+          if (this.partialTask.size > 500) {
+            const oldest = this.partialTask.keys().next().value;
+            if (oldest) this.partialTask.delete(oldest);
+          }
+        }
+        this.bus.publish(conn.orgId, {
+          type: 'execution.partial',
+          taskId,
+          executionId: msg.executionId,
+          text: msg.text,
+        });
+        return;
+      }
+      case 'publish_result': {
+        const waiting = this.publishes.get(msg.requestId);
+        // Only the worker that was asked may answer.
+        if (!waiting || waiting.workerId !== conn.workerId) return;
+        this.publishes.delete(msg.requestId);
+        waiting.resolve(msg);
+        return;
+      }
+      case 'fetch_branch_result': {
+        const waiting = this.fetches.get(msg.requestId);
+        // Only the worker that was asked may answer.
+        if (!waiting || waiting.workerId !== conn.workerId) return;
+        this.fetches.delete(msg.requestId);
+        waiting.resolve(msg);
+        return;
+      }
+      case 'setup_project_result': {
+        const waiting = this.setups.get(msg.requestId);
+        // Only the worker that was asked may answer.
+        if (!waiting || waiting.workerId !== conn.workerId) return;
+        this.setups.delete(msg.requestId);
+        waiting.resolve(msg);
+        return;
+      }
+      case 'list_folders_result': {
+        const waiting = this.listings.get(msg.requestId);
+        // Only the worker that was asked may answer.
+        if (!waiting || waiting.workerId !== conn.workerId) return;
+        this.listings.delete(msg.requestId);
+        waiting.resolve(msg);
+        return;
+      }
+      case 'result': {
+        conn.running.delete(msg.executionId);
+        this.partialTask.delete(msg.executionId);
+        let e = await this.owned(conn, msg.executionId);
+        // Finished during an outage after its lease ran out: keep the result if nobody has
+        // taken the task over since (D94).
+        if (e?.status === 'lost' && (await this.revive(conn.workerId, e.id))) {
+          e = await this.owned(conn, msg.executionId);
+        }
+        if (!e || (TERMINAL_EXECUTION as readonly string[]).includes(e.status)) return;
+        // The machine's Claude account hit its limit (D83): pause this worker until it resets
+        // so it takes no more work, and say so on the task.
+        const engine = conn.engineOf.get(msg.executionId) ?? (await this.engineOfExecution(e.id));
+        conn.engineOf.delete(msg.executionId);
+        const limited = msg.status === 'failed' && isUsageLimit(msg.reason);
+        if (limited) {
+          const resetAt = usageResetAt(msg.reason ?? '');
+          conn.paused.set(engine, resetAt);
+          const name = ENGINES[engine].short;
+          const until = new Date(resetAt).toLocaleString();
+          const others = this.available(conn).length > 0;
+          msg.reason = `${name} usage limit reached on this machine's account (it resets around ${until}). The work so far is saved on the task branch: continue on another machine${others ? ' or with another AI' : ''}, or retry after the reset. (${msg.reason ?? ''})`;
+          this.log.warn(`${conn.name} hit its ${name} usage limit: paused until ${until}`);
+          this.bus.publish(conn.orgId, { type: 'workers.updated' });
+        }
+        const now = nowIso();
+        // A standalone job that changed no files (it answered, wrote in a service, posted
+        // something) is simply done: there is nothing to review (D114). Tasks in a goal keep
+        // their review, since the goal's merge order depends on them.
+        // A proposed plan (D155) always waits for a person.
+        const nothingToReview =
+          msg.status === 'succeeded' &&
+          msg.changes.length === 0 &&
+          Number(e.plan_only) !== 1 &&
+          !!(await this.db
+            .selectFrom('tasks')
+            .select('id')
+            .where('id', '=', e.task_id)
+            .where('kind', '=', 'work')
+            .where('goal_id', 'is', null)
+            .executeTakeFirst());
+        const taskStatus =
+          msg.status === 'succeeded' ? (nothingToReview ? 'accepted' : 'review') : msg.status;
+        const agentState =
+          msg.status === 'succeeded'
+            ? nothingToReview
+              ? 'idle'
+              : 'waiting_review'
+            : msg.status === 'failed'
+              ? 'failed'
+              : 'idle';
+        await this.db.transaction().execute(async (trx) => {
+          await trx
+            .updateTable('executions')
+            .set({
+              status: msg.status,
+              ended_at: now,
+              lease_expires_at: null,
+              exit_reason: msg.reason,
+              head_sha: msg.headSha,
+              changes: JSON.stringify(msg.changes),
+              agent_state: agentState,
+            })
+            .where('id', '=', e.id)
+            .execute();
+          await trx
+            .updateTable('tasks')
+            .set({ status: taskStatus, updated_at: now })
+            .where('id', '=', e.task_id)
+            .execute();
+        });
+        // A move waits for this (D139): the saved work is on record now.
+        this.stopping.get(e.id)?.();
+        this.stopping.delete(e.id);
+        const reason = msg.reason;
+        void this.logTask(e.task_id, (t) => {
+          const meta = { worker: conn.name, took: t.took };
+          if (msg.status === 'succeeded')
+            this.log.success(
+              `${t.kind === 'work' && !nothingToReview ? 'Ready for review' : 'Finished'}: ${t.title}`,
+              meta,
+            );
+          else if (msg.status === 'failed')
+            this.log.error(`Failed: ${t.title}`, undefined, {
+              ...meta,
+              reason: clipReason(reason),
+            });
+          else this.log.info(`Cancelled: ${t.title}`, meta);
+        });
+        // At a usage limit the work carries on by itself on a machine with capacity (D108).
+        if (limited) {
+          let continued = false;
+          try {
+            continued = await this.onUsageLimit(e.task_id, {
+              engine: ENGINES[engine].short,
+              machine: conn.name,
+            });
+          } catch (err) {
+            this.log.error('Could not continue after a usage limit', err, { task: e.task_id });
+          }
+          if (continued) {
+            void this.logTask(e.task_id, (t) =>
+              this.log.info(`Continuing on another machine after a usage limit: ${t.title}`),
+            );
+            this.bus.publish(conn.orgId, { type: 'task.updated', taskId: e.task_id });
+            void this.dispatch();
+            return;
+          }
+        }
+        this.bus.publish(conn.orgId, { type: 'task.updated', taskId: e.task_id });
+        await this.settled(e.task_id);
+        void this.dispatch();
+        return;
+      }
+    }
+  }
+
+  /**
+   * Print a line about a task once its title is known. Off the hot path: never awaited, and
+   * a failed lookup only skips the line.
+   */
+  private async logTask(
+    taskId: string,
+    write: (t: { title: string; kind: string; took: string | undefined }) => void,
+  ) {
+    if (!this.log.enabled('info') && !this.log.enabled('error')) return;
+    try {
+      const t = await this.db
+        .selectFrom('tasks')
+        .leftJoin('executions', (j) =>
+          j
+            .onRef('executions.task_id', '=', 'tasks.id')
+            .on('executions.started_at', 'is not', null),
+        )
+        .select(['tasks.title', 'tasks.kind', 'executions.started_at', 'executions.ended_at'])
+        .where('tasks.id', '=', taskId)
+        .orderBy('executions.started_at', 'desc')
+        .executeTakeFirst();
+      if (!t) return;
+      const took =
+        t.started_at && t.ended_at
+          ? formatDuration(Date.parse(t.ended_at) - Date.parse(t.started_at))
+          : undefined;
+      write({ title: t.title, kind: t.kind, took });
+    } catch {
+      /* logging must never break the hub */
+    }
+  }
+
+  private async settled(taskId: string) {
+    try {
+      await this.onTaskSettled(taskId);
+    } catch (err) {
+      this.log.error('Follow-up after a task finished failed', err, { task: taskId });
+    }
+  }
+
+  /** Drop a worker connection (e.g. after its credential is revoked). */
+  disconnect(workerId: string) {
+    this.conns.get(workerId)?.socket.close(4005, 'Credential revoked');
+    this.conns.delete(workerId);
+  }
+
+  /* ---------- Dispatch & leases ---------- */
+
+  /** Assign queued executions to connected workers with free capacity. Re-entrant safe. */
+  async dispatch(): Promise<void> {
+    if (this.dispatching) {
+      this.dispatchAgain = true;
+      return;
+    }
+    this.dispatching = true;
+    try {
+      do {
+        this.dispatchAgain = false;
+        await this.dispatchOnce();
+      } while (this.dispatchAgain);
+    } catch (err) {
+      this.log.error('Could not hand out queued tasks', err);
+    } finally {
+      this.dispatching = false;
+    }
+  }
+
+  private async dispatchOnce() {
+    if (this.conns.size === 0) return;
+    const queued = await this.db
+      .selectFrom('executions')
+      .innerJoin('tasks', 'tasks.id', 'executions.task_id')
+      .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .leftJoin('goals', 'goals.id', 'tasks.goal_id')
+      .select([
+        'goals.created_by as goal_creator',
+        'executions.id',
+        'executions.organization_id',
+        'executions.task_id',
+        'executions.wait_reason',
+        'executions.pinned_user_id',
+        'executions.attempt',
+        'tasks.created_by',
+        'tasks.quick',
+        'tasks.kind',
+        'tasks.automation_id',
+        'projects.harness_enabled',
+        'projects.harness_plugins',
+        'projects.worker_ids',
+      ])
+      .where('executions.status', '=', 'queued')
+      // People's work first; automations' runs wait behind it (D110).
+      .orderBy(sql`case when tasks.automation_id is null then 0 else 1 end`)
+      .orderBy('executions.created_at')
+      .limit(25)
+      .execute();
+
+    const names = new Map<string, string>();
+    const nameOf = async (userId: string) => {
+      if (!names.has(userId)) {
+        const u = await this.db
+          .selectFrom('users')
+          .select('name')
+          .where('id', '=', userId)
+          .executeTakeFirst();
+        names.set(userId, u?.name ?? 'their');
+      }
+      return names.get(userId)!;
+    };
+
+    // Who has a machine of their own (online or not), so their work stays on it (D120).
+    const owners = new Map<string, boolean>();
+    const ownsMachine = async (orgId: string, userId: string | null) => {
+      if (!userId) return false;
+      if (!owners.has(userId)) {
+        const own = await this.db
+          .selectFrom('workers')
+          .select('id')
+          .where('organization_id', '=', orgId)
+          .where('owner_user_id', '=', userId)
+          .where('revoked_at', 'is', null)
+          .executeTakeFirst();
+        owners.set(userId, Boolean(own));
+      }
+      return owners.get(userId)!;
+    };
+
+    for (const q of queued) {
+      // Already being prepared for a machine (D133): it is on its way.
+      if (this.preparing.has(q.id)) continue;
+      const requester = q.goal_creator ?? q.created_by;
+      // Work of someone with their own machine runs on it, with their own AI account, or on a
+      // Shared machine: never on another person's computer (D120).
+      const ownOnly = await ownsMachine(q.organization_id, requester);
+      // Which AI (D96): the task's, its agent's or the workspace's; null = what each machine has.
+      const choice = await resolveAiChoice(this.db, q.task_id);
+      // Only workers that have the project's required plugins may run it (D60); plugins are
+      // Claude Code's, so such a project runs on Claude Code unless an AI was chosen.
+      const required = q.harness_enabled === 1 ? (JSON.parse(q.harness_plugins) as string[]) : [];
+      const now = Date.now();
+      /** The AI this machine would use for the task, among those it has (paused or not). */
+      const engineAmong = (engines: EngineId[]): EngineId | null => {
+        if (choice.engine) return engines.includes(choice.engine) ? choice.engine : null;
+        if (required.length) return engines.includes('claude') ? 'claude' : null;
+        return firstEngine(engines);
+      };
+      const pluginsOk = (c: Connection, engine: EngineId | null) =>
+        engine !== 'claude' || resolvePlugins(required, c.plugins).missing.length === 0;
+
+      // A project can be limited to some machines (D103).
+      const projectWorkers = q.worker_ids ? (JSON.parse(q.worker_ids) as string[]) : null;
+      const orgConns = [...this.conns.values()].filter(
+        (c) =>
+          c.orgId === q.organization_id && (!projectWorkers || projectWorkers.includes(c.workerId)),
+      );
+      const anyOnline = [...this.conns.values()].some((c) => c.orgId === q.organization_id);
+      // "Continue on my machine" (D83): only that person's machines; "Only my tasks" machines
+      // (D82) take their owner's work only.
+      const allowed = orgConns.filter((c) =>
+        q.pinned_user_id
+          ? c.ownerUserId === q.pinned_user_id
+          : ownOnly
+            ? c.ownerUserId === requester || c.ownerUserId === null
+            : !c.onlyOwner || c.ownerUserId === requester,
+      );
+      // Whose machine the work is waiting for, when it may only run on one person's machines.
+      const waitingOn = q.pinned_user_id ?? (ownOnly ? requester : null);
+      const withEngine = allowed.filter((c) => engineAmong(c.engines) !== null);
+      const withPlugins = withEngine.filter((c) => pluginsOk(c, engineAmong(c.engines)));
+      const eligible = withPlugins.filter((c) => {
+        const engine = engineAmong(this.available(c, now));
+        return engine !== null && pluginsOk(c, engine);
+      });
+
+      let waitReason: string | null = null;
+      if (anyOnline && eligible.length === 0) {
+        const wanted = choice.engine ? ENGINES[choice.engine].name : null;
+        if (orgConns.length === 0) {
+          waitReason = "Waiting for one of this project's machines to come online";
+        } else if (allowed.length === 0) {
+          waitReason = waitingOn
+            ? `Waiting for ${await nameOf(waitingOn)}'s machine to come online: it runs on their own machine and AI account`
+            : requester
+              ? `Waiting for ${await nameOf(requester)}'s worker: the other machines only run their owners' work`
+              : "Waiting for a worker: the online machines only run their owners' work";
+        } else if (withEngine.length === 0) {
+          waitReason = wanted
+            ? `Waiting for a machine with ${wanted}`
+            : required.length
+              ? `Waiting for a worker with Claude Code and: ${required.join(', ')}`
+              : 'Waiting for a machine with a coding AI (Claude Code, Codex or Gemini CLI)';
+        } else if (withPlugins.length === 0) {
+          waitReason = waitingOn
+            ? `Waiting: ${await nameOf(waitingOn)}'s machine needs the Claude Code plugin ${required.join(', ')} for this project. Install it there, and it starts`
+            : `Waiting for a worker with: ${required.join(', ')}`;
+        } else {
+          // Every machine that could run it hit its AI's usage limit (D83).
+          const soonest = Math.min(
+            ...withPlugins.map((c) => c.paused.get(engineAmong(c.engines)!) ?? now),
+          );
+          const name = wanted ?? ENGINES[engineAmong(withPlugins[0]!.engines)!].short;
+          const at = new Date(soonest).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          waitReason = waitingOn
+            ? `Waiting: ${await nameOf(waitingOn)}'s machine hit its ${name} usage limit (until ${at})`
+            : `Waiting: the machines hit their ${name} usage limit (until ${at}). Continue it on your machine${choice.engine ? ' or pick another AI' : ''} to go on now.`;
+        }
+      }
+      if (waitReason !== q.wait_reason) {
+        await this.db
+          .updateTable('executions')
+          .set({ wait_reason: waitReason })
+          .where('id', '=', q.id)
+          .execute();
+        this.bus.publish(q.organization_id, { type: 'task.updated', taskId: q.task_id });
+      }
+      // Prefer the requester's own machine (their AI account), then the least busy (D68).
+      // An automation's run takes only an idle machine, one at a time (D110).
+      // A machine's load counts runs being prepared for it too (D133).
+      // A chat follow-up prefers the machine holding its earlier session (D137).
+      const session = q.kind === 'chat' ? await this.chatSession(q.task_id) : null;
+      const conn = eligible
+        .filter((c) => (q.automation_id ? this.load(c) === 0 : this.load(c) < c.maxConcurrency))
+        .sort(
+          (a, b) =>
+            Number(b.ownerUserId === requester) - Number(a.ownerUserId === requester) ||
+            Number(b.workerId === session?.workerId) - Number(a.workerId === session?.workerId) ||
+            this.load(a) - this.load(b),
+        )[0];
+      if (!conn) continue;
+      const engine = engineAmong(this.available(conn, now))!;
+      // A quick task's first attempt may run on the AI's fastest model (D107).
+      const model = runModel(engine, choice.engine ? choice.model : null, {
+        task: q.quick === 1,
+        attempt: q.attempt,
+        enabled: await this.quickFast(q.organization_id),
+      });
+
+      const assignment = await this.buildAssignment(q.id, engine, model);
+      if (!assignment) {
+        await this.failExecution(
+          q.id,
+          'Task configuration is incomplete (missing agent or project)',
+        );
+        continue;
+      }
+      // Same machine and same AI as the earlier answer: continue that session (D137).
+      if (session && session.workerId === conn.workerId && session.engine === engine) {
+        assignment.resume = { sessionId: session.sessionId, prompt: session.prompt };
+      }
+      // Prepared in the background (D133): the loop goes on to the next queued run at once.
+      // The run keeps its place on this machine meanwhile.
+      this.preparing.add(q.id);
+      this.reserved.set(conn.workerId, (this.reserved.get(conn.workerId) ?? 0) + 1);
+      void this.prepareAndAssign(q.id, conn, assignment, engine, model);
+    }
+  }
+
+  /**
+   * Make the repository ready for a run, then hand it to its machine (D133). Prepared before
+   * the claim, so a slow first clone can't eat into the lease.
+   */
+  private async prepareAndAssign(
+    executionId: string,
+    conn: Connection,
+    assignment: Assignment,
+    engine: EngineId,
+    model: string | null,
+  ) {
+    let assigned = false;
+    try {
+      try {
+        await this.prepareAssignment(assignment);
+      } catch (err) {
+        await this.failExecution(
+          executionId,
+          `Could not prepare the repository: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return;
+      }
+      // Atomic claim: only one dispatcher/worker can move it out of "queued".
+      const claimed = await this.db
+        .updateTable('executions')
+        .set({
+          status: 'leased',
+          worker_id: conn.workerId,
+          lease_expires_at: this.leaseUntil(),
+          wait_reason: null,
+          engine,
+          model,
+        })
+        .where('id', '=', executionId)
+        .where('status', '=', 'queued')
+        .executeTakeFirst();
+      if (Number(claimed.numUpdatedRows) !== 1) return;
+      if (this.conns.get(conn.workerId) !== conn) {
+        // The worker dropped while we prepared; put it back for the next worker.
+        await this.db
+          .updateTable('executions')
+          .set({ status: 'queued', worker_id: null, lease_expires_at: null })
+          .where('id', '=', executionId)
+          .execute();
+        return;
+      }
+      conn.running.add(executionId);
+      conn.engineOf.set(executionId, engine);
+      conn.socket.send(JSON.stringify({ type: 'assign', assignment } satisfies ServerToWorker));
+      assigned = true;
+      this.log.debug(`Assigned to ${conn.name}`, { execution: executionId });
+    } catch (err) {
+      this.log.error('Could not hand out a run', err, { execution: executionId });
+    } finally {
+      this.preparing.delete(executionId);
+      const left = (this.reserved.get(conn.workerId) ?? 1) - 1;
+      if (left > 0) this.reserved.set(conn.workerId, left);
+      else this.reserved.delete(conn.workerId);
+      // A place freed up, or the run is back in the queue: look again.
+      if (!assigned) void this.dispatch();
+    }
+  }
+
+  /**
+   * The earlier answer in the same chat (D137), when its AI session can be continued: same
+   * agent, finished well, with a session id. The new prompt is only the new message.
+   */
+  private async chatSession(taskId: string): Promise<{
+    workerId: string;
+    engine: string;
+    sessionId: string;
+    prompt: string;
+  } | null> {
+    const here = await this.db
+      .selectFrom('messages')
+      .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+      .innerJoin('tasks', 'tasks.id', 'messages.task_id')
+      .select([
+        'messages.conversation_id',
+        'messages.created_at',
+        'conversations.purpose',
+        'tasks.role',
+        'tasks.agent_id',
+        'tasks.description',
+        'tasks.automation_id',
+      ])
+      .where('messages.task_id', '=', taskId)
+      .executeTakeFirst();
+    // Drafting an agent or an automation sends the latest draft each time: not continued.
+    // Automations' steps each run on their own, with their full instructions.
+    if (!here || here.automation_id) return null;
+    if (here.purpose === 'agent' || here.purpose === 'automation') return null;
+    const at = here.description.lastIndexOf('## New message from ');
+    if (at < 0) return null;
+    const before = await this.db
+      .selectFrom('messages')
+      .innerJoin('tasks', 'tasks.id', 'messages.task_id')
+      .select(['messages.task_id', 'tasks.role', 'tasks.agent_id'])
+      .where('messages.conversation_id', '=', here.conversation_id)
+      .where('messages.role', '=', 'assistant')
+      .where('messages.kind', '=', 'text')
+      .where('messages.status', '=', 'done')
+      .where('messages.task_id', '!=', taskId)
+      .where('messages.created_at', '<', here.created_at)
+      .orderBy('messages.created_at', 'desc')
+      .executeTakeFirst();
+    // Another agent answered last: its session has another persona.
+    if (!before?.task_id || before.role !== here.role || before.agent_id !== here.agent_id) {
+      return null;
+    }
+    const run = await this.db
+      .selectFrom('executions')
+      .select(['id', 'worker_id', 'engine'])
+      .where('task_id', '=', before.task_id)
+      .where('status', '=', 'succeeded')
+      .orderBy('attempt', 'desc')
+      .executeTakeFirst();
+    if (!run?.worker_id || !run.engine) return null;
+    // The session id comes in the run's "started" event, among its first few.
+    const first = await this.db
+      .selectFrom('execution_events')
+      .select('event')
+      .where('execution_id', '=', run.id)
+      .orderBy('seq')
+      .limit(20)
+      .execute();
+    let sessionId: string | null = null;
+    for (const row of first) {
+      try {
+        const ev = JSON.parse(row.event) as { type?: unknown; sessionId?: unknown };
+        if (ev.type === 'started') {
+          sessionId = typeof ev.sessionId === 'string' ? ev.sessionId : null;
+          break;
+        }
+      } catch {
+        /* not JSON: skip */
+      }
+    }
+    if (!sessionId || !/^[A-Za-z0-9_.:-]{1,200}$/.test(sessionId)) return null;
+    return {
+      workerId: run.worker_id,
+      engine: run.engine,
+      sessionId,
+      prompt: here.description.slice(at),
+    };
+  }
+
+  /** Whether the workspace runs quick tasks on the fastest model (D107). */
+  private async quickFast(orgId: string): Promise<boolean> {
+    const org = await this.db
+      .selectFrom('organizations')
+      .select('quick_fast')
+      .where('id', '=', orgId)
+      .executeTakeFirst();
+    return org?.quick_fast !== 0;
+  }
+
+  private async buildAssignment(
+    executionId: string,
+    engine: EngineId,
+    model: string | null,
+  ): Promise<Assignment | null> {
+    const row = await this.db
+      .selectFrom('executions')
+      .innerJoin('tasks', 'tasks.id', 'executions.task_id')
+      .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .innerJoin('agent_definitions', (join) =>
+        join
+          .onRef('agent_definitions.organization_id', '=', 'tasks.organization_id')
+          .onRef('agent_definitions.role', '=', 'tasks.role')
+          // The role's built-in agent; a custom agent (D73) is loaded below.
+          .on('agent_definitions.custom', '=', 0),
+      )
+      .leftJoin('goals', 'goals.id', 'tasks.goal_id')
+      // A project may fill this role with an imported harness agent (D59).
+      .leftJoin('project_agents', (join) =>
+        join
+          .onRef('project_agents.project_id', '=', 'tasks.project_id')
+          .onRef('project_agents.role', '=', 'tasks.role'),
+      )
+      .select([
+        'executions.id as executionId',
+        'executions.attempt',
+        'executions.feedback',
+        'executions.plan_only',
+        'executions.sync_branch',
+        'tasks.id as taskId',
+        'tasks.title',
+        'tasks.description',
+        'tasks.branch',
+        'tasks.role',
+        'tasks.kind',
+        'tasks.acceptance_criteria',
+        'projects.id as projectId',
+        'projects.repo_url',
+        'projects.default_branch',
+        'projects.name as project_name',
+        'projects.harness_enabled',
+        'projects.harness_mcp_servers',
+        'projects.harness_plugins',
+        'projects.scripts as project_scripts',
+        'agent_definitions.instructions',
+        'agent_definitions.allowed_tools',
+        'agent_definitions.max_turns',
+        'agent_definitions.thinking',
+        'tasks.agent_id',
+        'goals.branch as goal_branch',
+        'goals.created_by as goal_creator',
+        'tasks.created_by',
+        'tasks.attachments',
+        'tasks.organization_id as org_id',
+        'project_agents.name as pa_name',
+        'project_agents.source_path as pa_source',
+        'project_agents.instructions as pa_instructions',
+        'project_agents.mode as pa_mode',
+        'project_agents.tools as pa_tools',
+        'project_agents.use_tools as pa_use_tools',
+        'goals.title as goal_title',
+        'tasks.goal_id',
+        'tasks.depends_on',
+        'tasks.automation_id',
+      ])
+      .where('executions.id', '=', executionId)
+      .executeTakeFirst();
+    if (!row) return null;
+
+    // An automation's check (D110): the command as its automation has it now (only owners set
+    // commands), run without an AI. A check whose automation is gone does not run.
+    let check: { command: string; timeoutMs: number } | null = null;
+    if (row.kind === 'check') {
+      // The automation's check, or its flow's check step (D116): owners set these commands.
+      const step = row.automation_id
+        ? await this.checkCommandFor?.(row.automation_id, row.taskId)
+        : null;
+      if (!step) return null;
+      check = { command: step.command, timeoutMs: step.timeoutMinutes * 60_000 };
+    }
+    // An automation's agent run stops at its time limit (D111).
+    let timeLimitMs: number | null = null;
+    if (row.automation_id && row.kind !== 'check') {
+      const auto = await this.db
+        .selectFrom('automations')
+        .select('time_limit_minutes')
+        .where('id', '=', row.automation_id)
+        .executeTakeFirst();
+      if (auto) timeLimitMs = auto.time_limit_minutes * 60_000;
+    }
+
+    // Chat replies (D69): read-only, with the conversation's task branch as the working copy.
+    let chat: {
+      agents: {
+        id: string;
+        slug: string | null;
+        name: string;
+        role: string;
+        description: string;
+      }[];
+      taskTitle: string | null;
+      baseBranch: string | null;
+      designing: 'agent' | 'automation' | null;
+    } | null = null;
+    if (row.kind === 'chat') {
+      const about = await this.db
+        .selectFrom('messages')
+        .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+        .leftJoin('tasks as subject', 'subject.id', 'conversations.task_id')
+        .select([
+          'subject.title as subject_title',
+          'subject.branch as subject_branch',
+          'conversations.purpose',
+        ])
+        .where('messages.task_id', '=', row.taskId)
+        .executeTakeFirst();
+      // The workspace's own agents, so a drafted automation (D111) or a proposed task (D169)
+      // can pick one.
+      const agents = await this.db
+        .selectFrom('agent_definitions')
+        .select(['id', 'slug', 'name', 'role', 'description'])
+        .where('organization_id', '=', row.org_id)
+        .where('custom', '=', 1)
+        .orderBy('name')
+        .limit(30)
+        .execute();
+      chat = {
+        agents,
+        taskTitle: about?.subject_title ?? null,
+        baseBranch: about?.subject_branch ?? null,
+        // Drafting an agent (D100) or an automation (D110) with the AI.
+        designing:
+          about?.purpose === 'agent' || about?.purpose === 'automation' ? about.purpose : null,
+      };
+    }
+
+    // A custom agent (D73) does the task in place of the role's built-in agent. If it was
+    // deleted, the built-in agent takes over.
+    const custom = row.agent_id
+      ? await this.db
+          .selectFrom('agent_definitions')
+          .select(['name', 'instructions', 'allowed_tools', 'max_turns', 'thinking'])
+          .where('id', '=', row.agent_id)
+          .where('organization_id', '=', row.org_id)
+          .executeTakeFirst()
+      : undefined;
+    // Who answers a question (D111): a custom agent, or a role's built-in specialist; the
+    // Manager answers as itself. Never while drafting an agent or an automation.
+    const answerRole = agentRoleSchema.parse(row.role);
+    const specialist =
+      row.kind !== 'chat'
+        ? null
+        : custom
+          ? {
+              name: custom.name,
+              instructions: custom.instructions,
+              thinking: custom.thinking,
+              maxTurns: custom.max_turns,
+            }
+          : answerRole !== 'manager'
+            ? {
+                name: AGENT_ROLE_LABELS[answerRole],
+                instructions: row.instructions,
+                thinking: row.thinking,
+                maxTurns: row.max_turns,
+              }
+            : null;
+    const thinking = (t: string | null) => (t === 'deep' ? 'deep' : 'normal') as 'normal' | 'deep';
+
+    // Flow for the agent (D75), as the person who asked (or the workspace).
+    const flow = check
+      ? null
+      : ((await this.flowFor?.(row.executionId, row.org_id, row.goal_creator ?? row.created_by)) ??
+        null);
+
+    // Connected services (D92): read-only, plus changes where an owner allowed them.
+    const connectors = check
+      ? []
+      : ((await this.connectorsFor?.({
+          executionId: row.executionId,
+          orgId: row.org_id,
+          kind: row.kind,
+        })) ?? []);
+
+    // Project memory (D70): what the team has learned, for every run in this project.
+    const memory = await memoryBlock(this.db, row.projectId);
+    // Changes in Flow (D112): a workspace setting; which runs may use it (D168, D169).
+    const flowAllowed =
+      !!flow &&
+      (
+        await this.db
+          .selectFrom('organizations')
+          .select('flow_write')
+          .where('id', '=', row.org_id)
+          .executeTakeFirst()
+      )?.flow_write === 1;
+    // Changes from chat (D169): the workspace decides what a chat may change.
+    const chatChanges = row.kind === 'chat' ? await chatChangesOf(this.db, row.org_id) : 'suggest';
+    const flowWrite = flowAllowed && mayChangeServices(row.kind, chatChanges);
+    const flowInstruction = flowInstructionFor(row.kind, flowAllowed, chatChanges);
+    const withMemory = (instructions: string) =>
+      [
+        instructions,
+        flow && flowInstruction,
+        connectorInstruction(connectors, row.kind === 'chat' ? chatChanges : null),
+        // Only work someone accepts can suggest memory (D165): not chats, plans or checks.
+        row.kind === 'work' && Number(row.plan_only) !== 1 && REMEMBER_INSTRUCTION,
+        memory,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+    // Work tasks in a goal get their acceptance criteria and the goal for context.
+    let description = row.description;
+    const criteria = JSON.parse(row.acceptance_criteria) as string[];
+    if (criteria.length) {
+      description += `\n\n## Acceptance criteria\n${criteria.map((c) => `- ${c}`).join('\n')}`;
+    }
+    if (row.kind === 'work' && row.goal_title) {
+      description += `\n\n## Context\nThis task is one part of the goal "${row.goal_title}". Other agents handle the other parts; stay within this task.`;
+    }
+    // What the tasks it waits for did, so it doesn't rediscover it (D106).
+    if (row.kind === 'work' && row.goal_id) {
+      const handoff = await handoffBlock(
+        this.db,
+        row.goal_id,
+        JSON.parse(row.depends_on || '[]') as string[],
+      );
+      if (handoff) description += `\n\n${handoff}`;
+    }
+    return {
+      // Set in dispatch when a chat continues its earlier session (D137).
+      resume: null,
+      // The project's approved commands (D144).
+      scripts: approvedScripts(row.project_scripts),
+      // Only for runs that do the work (D147): chat answers and checks don't need them.
+      secrets:
+        row.kind === 'chat' || row.kind === 'check'
+          ? {}
+          : ((await this.secretsFor?.(row.projectId)) ?? {}),
+      executionId: row.executionId,
+      taskId: row.taskId,
+      attempt: row.attempt,
+      title: row.title,
+      description,
+      branch: row.branch,
+      // Planning runs read the default branch; work tasks build on the goal branch; a task's
+      // chat reads that task's branch.
+      goalBranch: chat ? chat.baseBranch : row.kind === 'work' ? (row.goal_branch ?? null) : null,
+      // A plan-first attempt only reads (D155).
+      readOnly: row.kind === 'chat' || row.kind === 'check' || Number(row.plan_only) === 1,
+      planOnly: Number(row.plan_only) === 1,
+      check,
+      timeLimitMs,
+      // Automations' work runs at lower priority, so the machine stays responsive (D110).
+      background: row.automation_id !== null,
+      flow: flow && { ...flow, write: flowWrite },
+      connectors,
+      // Reference projects (D163): read-only copies for the agent; checks need none.
+      references: row.kind === 'check' ? [] : ((await this.referencesFor?.(row.projectId)) ?? []),
+      attachments: row.attachments
+        ? await this.loadAttachments(row.org_id, JSON.parse(row.attachments) as string[])
+        : [],
+      feedback: row.feedback,
+      syncBranch: row.sync_branch,
+      project: { id: row.projectId, repoUrl: row.repo_url, defaultBranch: row.default_branch },
+      requestedBy: await coAuthorFor(this.db, row.goal_creator ?? row.created_by),
+      harness: {
+        enabled: row.harness_enabled === 1,
+        mcpServers: JSON.parse(row.harness_mcp_servers) as string[],
+        plugins: JSON.parse(row.harness_plugins) as string[],
+      },
+      agent: chat
+        ? {
+            role: agentRoleSchema.parse(row.role),
+            instructions:
+              chat.designing === 'agent'
+                ? agentDesignerInstructions(row.project_name)
+                : chat.designing === 'automation'
+                  ? automationDesignerInstructions(row.project_name, chat.agents)
+                  : withMemory(
+                      [
+                        chatInstructions(
+                          row.project_name,
+                          chat.taskTitle ? { title: chat.taskTitle } : null,
+                          chat.agents,
+                          chatChanges,
+                        ),
+                        // A specialist answering (D111): its know-how, still read-only.
+                        specialist &&
+                          `## Answer as ${specialist.name}\n\nUse this expertise for the answer. You only read here: never change files.\n\n${specialist.instructions}`,
+                      ]
+                        .filter(Boolean)
+                        .join('\n\n'),
+                    ),
+            allowedTools: ['Read', 'Grep', 'Glob'],
+            // A draft needs only a quick look at the repo.
+            maxTurns: chat.designing
+              ? 12
+              : specialist
+                ? Math.min(Math.max(specialist.maxTurns, 25), 40)
+                : // Room for a few changes in a service (D169); bigger work becomes a task.
+                  chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
+                  ? 40
+                  : 25,
+            engine,
+            model,
+            thinking: specialist ? thinking(specialist.thinking) : ('normal' as const),
+          }
+        : custom
+          ? {
+              role: agentRoleSchema.parse(row.role),
+              instructions: withMemory(
+                combineInstructions({ base: custom.instructions, common: COMMON, imported: null }),
+              ),
+              allowedTools: JSON.parse(custom.allowed_tools) as string[],
+              maxTurns: custom.max_turns,
+              engine,
+              model,
+              thinking: thinking(custom.thinking),
+            }
+          : {
+              role: agentRoleSchema.parse(row.role),
+              instructions: withMemory(
+                combineInstructions({
+                  base: row.instructions,
+                  common: COMMON,
+                  imported:
+                    row.pa_name && row.pa_source && row.pa_instructions && row.pa_mode
+                      ? {
+                          name: row.pa_name,
+                          sourcePath: row.pa_source,
+                          instructions: row.pa_instructions,
+                          mode: row.pa_mode,
+                        }
+                      : null,
+                }),
+              ),
+              allowedTools:
+                row.pa_use_tools === 1 && row.pa_tools
+                  ? (JSON.parse(row.pa_tools) as string[])
+                  : (JSON.parse(row.allowed_tools) as string[]),
+              maxTurns: row.max_turns,
+              engine,
+              model,
+              thinking: thinking(row.thinking),
+            },
+    };
+  }
+
+  /** Executions whose worker stopped heartbeating become "lost" (never auto-retried). */
+  async sweepLeases() {
+    const expired = await this.db
+      .selectFrom('executions')
+      .select('id')
+      .where('status', 'in', ['leased', 'running'])
+      .where('lease_expires_at', '<', nowIso())
+      .execute();
+    for (const e of expired) await this.markLost(e.id, 'Worker stopped responding');
+  }
+
+  private async markLost(executionId: string, reason: string) {
+    await this.finish(executionId, 'lost', 'failed', reason);
+  }
+
+  /**
+   * Take back a run that was declared lost while its machine kept working (D94). Only when
+   * it is still the task's latest attempt, or the only newer one is an automatic
+   * continuation that has not started (it is dropped). Returns whether the run is live again.
+   */
+  private async revive(workerId: string, executionId: string): Promise<boolean> {
+    const e = await this.db
+      .selectFrom('executions')
+      .select(['id', 'task_id', 'organization_id', 'status', 'started_at', 'attempt'])
+      .where('id', '=', executionId)
+      .where('worker_id', '=', workerId)
+      .executeTakeFirst();
+    if (!e || e.status !== 'lost') return false;
+    const task = await this.db
+      .selectFrom('tasks')
+      .select('status')
+      .where('id', '=', e.task_id)
+      .executeTakeFirst();
+    const newer = await this.db
+      .selectFrom('executions')
+      .select(['id', 'status'])
+      .where('task_id', '=', e.task_id)
+      .where('attempt', '>', e.attempt)
+      .execute();
+    const waitingOnly = newer.every((n) => n.status === 'queued');
+    const taskFree =
+      task && (task.status === 'failed' || (newer.length > 0 && task.status === 'ready'));
+    if (!taskFree || !waitingOnly) return false;
+    const now = nowIso();
+    await this.db.transaction().execute(async (trx) => {
+      if (newer.length) {
+        await trx
+          .deleteFrom('executions')
+          .where(
+            'id',
+            'in',
+            newer.map((n) => n.id),
+          )
+          .execute();
+      }
+      await trx
+        .updateTable('executions')
+        .set({
+          status: e.started_at ? 'running' : 'leased',
+          ended_at: null,
+          exit_reason: null,
+          lease_expires_at: this.leaseUntil(),
+          agent_state: 'thinking',
+        })
+        .where('id', '=', e.id)
+        .execute();
+      await trx
+        .updateTable('tasks')
+        .set({ status: 'running', updated_at: now })
+        .where('id', '=', e.task_id)
+        .execute();
+    });
+    void this.logTask(e.task_id, (t) => this.log.success(`Picked up again: ${t.title}`));
+    this.bus.publish(e.organization_id, { type: 'task.updated', taskId: e.task_id });
+    return true;
+  }
+
+  private async failExecution(executionId: string, reason: string) {
+    await this.finish(executionId, 'failed', 'failed', reason);
+  }
+
+  private async finish(
+    executionId: string,
+    status: string,
+    taskStatus: string,
+    reason: string | null,
+  ) {
+    const e = await this.db
+      .selectFrom('executions')
+      .select(['id', 'task_id', 'organization_id', 'worker_id', 'status'])
+      .where('id', '=', executionId)
+      .executeTakeFirst();
+    if (!e || (TERMINAL_EXECUTION as readonly string[]).includes(e.status)) return;
+    const now = nowIso();
+    await this.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable('executions')
+        .set({
+          status,
+          ended_at: now,
+          lease_expires_at: null,
+          exit_reason: reason,
+          agent_state: status === 'cancelled' ? 'idle' : 'failed',
+        })
+        .where('id', '=', e.id)
+        .execute();
+      await trx
+        .updateTable('tasks')
+        .set({ status: taskStatus, updated_at: now })
+        .where('id', '=', e.task_id)
+        .execute();
+    });
+    if (e.worker_id) this.conns.get(e.worker_id)?.running.delete(e.id);
+    if (status !== 'cancelled') {
+      void this.logTask(e.task_id, (t) =>
+        this.log.error(`${status === 'lost' ? 'Lost' : 'Failed'}: ${t.title}`, undefined, {
+          reason: clipReason(reason),
+        }),
+      );
+    }
+    this.bus.publish(e.organization_id, { type: 'task.updated', taskId: e.task_id });
+    if (status === 'lost' && reason) {
+      let resumed = false;
+      try {
+        resumed = await this.onInterrupted(e.task_id, reason);
+      } catch (err) {
+        this.log.error('Could not continue an interrupted task', err, { task: e.task_id });
+      }
+      if (resumed) {
+        void this.logTask(e.task_id, (t) =>
+          this.log.info(`Continuing after an interruption: ${t.title}`),
+        );
+        this.bus.publish(e.organization_id, { type: 'task.updated', taskId: e.task_id });
+        void this.dispatch();
+        return;
+      }
+    }
+    await this.settled(e.task_id);
+  }
+
+  /** Cancel the latest active execution of a task. */
+  /** Runs being stopped to move (D139): resolved once their result is recorded. */
+  private readonly stopping = new Map<string, () => void>();
+
+  /**
+   * Stop a running run and have its worker save the work so far on the task branch first
+   * (D139). Resolves true once the result is recorded; false when there was no live run to
+   * stop that way (then it is simply cancelled) or the worker didn't answer in time.
+   */
+  async stopAndSave(executionId: string, timeoutMs = 3 * 60_000): Promise<boolean> {
+    const e = await this.db
+      .selectFrom('executions')
+      .select(['id', 'status', 'worker_id'])
+      .where('id', '=', executionId)
+      .executeTakeFirst();
+    if (!e || !(ACTIVE_EXECUTION as readonly string[]).includes(e.status)) return false;
+    const conn = e.worker_id ? this.conns.get(e.worker_id) : undefined;
+    if (e.status === 'queued' || !conn) {
+      await this.cancel(executionId);
+      return false;
+    }
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        this.stopping.delete(executionId);
+        void this.cancel(executionId).finally(() => resolve(false));
+      }, timeoutMs);
+      this.stopping.set(executionId, () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+      conn.socket.send(
+        JSON.stringify({ type: 'cancel', executionId, save: true } satisfies ServerToWorker),
+      );
+    });
+  }
+
+  async cancel(executionId: string): Promise<void> {
+    const e = await this.db
+      .selectFrom('executions')
+      .select(['id', 'status', 'worker_id'])
+      .where('id', '=', executionId)
+      .executeTakeFirst();
+    if (!e || !(ACTIVE_EXECUTION as readonly string[]).includes(e.status)) return;
+    const conn = e.worker_id ? this.conns.get(e.worker_id) : undefined;
+    if (e.status !== 'queued' && conn) {
+      // The worker stops the agent and reports a "cancelled" result.
+      conn.socket.send(
+        JSON.stringify({ type: 'cancel', executionId: e.id, save: false } satisfies ServerToWorker),
+      );
+    } else {
+      await this.finish(e.id, 'cancelled', 'cancelled', null);
+    }
+  }
+}

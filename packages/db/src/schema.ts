@@ -1,0 +1,604 @@
+import type { Generated, Insertable, Selectable, Updateable } from 'kysely';
+
+/*
+ * Portable schema conventions (same code on SQLite and PostgreSQL):
+ * - ids are text UUIDs generated in the application
+ * - timestamps are ISO-8601 text
+ * - JSON is stored as text
+ * - every organization-owned table has organization_id
+ */
+
+export interface OrganizationsTable {
+  id: string;
+  name: string;
+  /** The workspace's coding AI and model (D96); null engine = automatic. */
+  ai_engine: string | null;
+  ai_model: string | null;
+  /** Run quick tasks on the AI's fastest model when no model is chosen (D107). */
+  quick_fast: Generated<number>;
+  /** Agents' work tasks may make changes in Flow (D112). */
+  flow_write: Generated<number>;
+  /** Changes from chat (D169): 'auto', 'suggest' or 'direct'. */
+  chat_changes: Generated<string>;
+  created_at: string;
+}
+
+export interface UsersTable {
+  id: string;
+  organization_id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  role: 'owner' | 'member';
+  /** Profile photo file under <dataDir>/avatars, or null (D93). */
+  avatar_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttachmentsTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  mime: string;
+  size: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface MemoriesTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  kind: 'convention' | 'decision' | 'gotcha' | 'preference' | 'fact';
+  text: string;
+  status: 'active' | 'suggested';
+  source: 'manual' | 'agent' | 'review';
+  source_task_id: string | null;
+  pinned: Generated<number>;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  task_id: string | null;
+  title: string;
+  /** Coding AI and model (D96); null = decided by the level above. */
+  engine: string | null;
+  model: string | null;
+  /** 'chat'; 'agent' or 'automation' for drafting one with the AI (D100, D110). */
+  purpose: Generated<string>;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MessagesTable {
+  id: string;
+  conversation_id: string;
+  role: 'user' | 'assistant';
+  kind: 'text' | 'task_created' | 'goal_created' | 'rework';
+  content: string;
+  author_id: string | null;
+  task_id: string | null;
+  status: 'pending' | 'done' | 'failed';
+  error: string | null;
+  proposal: string | null;
+  proposal_result: string | null;
+  /** JSON array of attachment ids (D71). */
+  attachments: string | null;
+  created_at: string;
+}
+
+export interface UserConnectionsTable {
+  user_id: string;
+  organization_id: string;
+  /** "github" = the person's git account (any provider, D80). */
+  kind: 'flow' | 'github';
+  /** Git provider (D80): github | gitlab | gitea | local; null = github. */
+  provider: string | null;
+  url: string | null;
+  account: string | null;
+  external_id: string | null;
+  secret: string;
+  last_error: string | null;
+  last_sync_at: string | null;
+  updated_at: string;
+}
+
+export interface InvitesTable {
+  id: string;
+  organization_id: string;
+  token_hash: string;
+  role: 'owner' | 'member';
+  created_by: string | null;
+  expires_at: string;
+  used_at: string | null;
+  used_by: string | null;
+  created_at: string;
+}
+
+export interface SessionsTable {
+  /** sha256 of the session token; the raw token only lives in the cookie. */
+  id: string;
+  user_id: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export type PushPolicy = 'never' | 'ask' | 'auto';
+
+export interface ProjectsTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  repo_url: string;
+  default_branch: string;
+  push_policy: PushPolicy;
+  flow_project_id: string | null;
+  /** 0 or 1. */
+  harness_enabled: Generated<number>;
+  /** JSON array of approved MCP server names. */
+  harness_mcp_servers: Generated<string>;
+  /** JSON array of required Claude Code plugins (name or name@marketplace). */
+  harness_plugins: Generated<string>;
+  /** Reference projects (D163): JSON array of project ids agents may read; null = none. */
+  reference_ids: string | null;
+  /** Only read by other projects' agents (D164): kept out of every place where work starts. */
+  reference_only: Generated<number>;
+  /** Default AI and model for the project's work (D103); null = the workspace's. */
+  ai_engine: string | null;
+  ai_model: string | null;
+  /** JSON arrays (D103): connectors its agents may use, machines that may run it; null = all. */
+  connector_ids: string | null;
+  worker_ids: string | null;
+  /** Approved commands from worklyn.json (D144), JSON; null = none. */
+  scripts: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectAgentsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  role: string;
+  source_path: string;
+  name: string;
+  description: string;
+  instructions: string;
+  tools: string | null;
+  mode: string;
+  use_tools: Generated<number>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentDefinitionsTable {
+  id: string;
+  organization_id: string;
+  role: string;
+  name: string;
+  description: string;
+  instructions: string;
+  /** JSON array of Claude Code tool names. */
+  allowed_tools: string;
+  max_turns: number;
+  runtime: 'claude-code';
+  custom: Generated<number>;
+  slug: string | null;
+  look: string | null;
+  photo: string | null;
+  /** Which coding AI does this agent's work (D96); null = the workspace's. */
+  engine: string | null;
+  model: string | null;
+  thinking: Generated<string>;
+  /** Replaced by organizations.flow_write (D112); kept so older databases still load. */
+  flow_write: Generated<number>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditLogsTable {
+  id: string;
+  organization_id: string;
+  actor_type: 'user' | 'system';
+  actor_id: string | null;
+  action: string;
+  subject_type: string;
+  subject_id: string | null;
+  /** JSON object with details. */
+  data: string;
+  created_at: string;
+}
+
+export interface WorkersTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  kind: 'local' | 'remote';
+  /** sha256 of the worker credential. */
+  token_hash: string;
+  os: string | null;
+  claude_version: string | null;
+  max_concurrency: number;
+  /** JSON array of installed Claude Code plugin keys (name@marketplace). */
+  plugins: Generated<string>;
+  /** JSON array of the coding AIs installed, [{ id, version }] (D96). */
+  engines: Generated<string>;
+  /** The person this machine belongs to (D68); null = shared. */
+  owner_user_id: string | null;
+  /** Only runs work its owner asked for (D82). */
+  only_owner: Generated<number>;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface TasksTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  role: string;
+  title: string;
+  description: string;
+  status: string;
+  branch: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  goal_id: string | null;
+  kind: 'work' | 'plan' | 'chat' | 'check';
+  task_key: string | null;
+  /** JSON array of task keys. */
+  depends_on: string;
+  /** JSON array of strings. */
+  acceptance_criteria: string;
+  flow_task_id: string | null;
+  flow_post_id: string | null;
+  /** Last status written to Flow. */
+  flow_status: string | null;
+  flow_error: string | null;
+  flow_commented_attempt: number | null;
+  /** Whose Flow account created the task in Flow (user id), or null for the workspace. */
+  flow_via: string | null;
+  /** JSON array of attachment ids given to the agent (D71). */
+  /** Custom agent doing the task (D73); null = the role's built-in agent. */
+  agent_id: string | null;
+  /** Pull request opened for a single task (D77). */
+  pr_url: string | null;
+  attachments: string | null;
+  /** Coding AI and model (D96); null = decided by the level above. */
+  engine: string | null;
+  model: string | null;
+  /** A small task (D107): may run on the AI's fastest model. */
+  quick: Generated<number>;
+  /** The automation that started it (D110): queued behind people's work. */
+  automation_id: string | null;
+}
+
+export interface AutomationsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  name: string;
+  enabled: number;
+  /** JSON AutomationSchedule, or null for Run now only. */
+  schedule: string | null;
+  /** JSON AutomationCheck, or null. */
+  check_step: string | null;
+  /** JSON AutomationAction. */
+  action: string;
+  notify: string;
+  skip_if_unchanged: number;
+  max_runs_per_day: number;
+  /** JSON AI choice (D111), or null. */
+  ai: string | null;
+  time_limit_minutes: Generated<number>;
+  /** JSON event that starts it (D115), or null. */
+  event: string | null;
+  /** What it last saw, e.g. the main branch commit. */
+  event_state: string | null;
+  /** The webhook signing secret, encrypted. */
+  webhook_secret: string | null;
+  /** JSON flow steps (D116), or null for the simple form. */
+  flow: string | null;
+  next_run_at: string | null;
+  paused_reason: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AutomationRunsTable {
+  id: string;
+  organization_id: string;
+  automation_id: string;
+  status: string;
+  trigger: string;
+  note: string | null;
+  head_sha: string | null;
+  check_task_id: string | null;
+  task_id: string | null;
+  goal_id: string | null;
+  conversation_id: string | null;
+  /** What started it (D115): JSON { label, context }, or null. */
+  event: string | null;
+  /** Where a flow run is (D116): JSON, or null. */
+  flow_state: string | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
+export interface NotificationsTable {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  tone: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface IntegrationsTable {
+  organization_id: string;
+  kind: 'flow';
+  url: string;
+  /** Encrypted access token. */
+  secret: string;
+  account: string | null;
+  last_error: string | null;
+  last_sync_at: string | null;
+  updated_at: string;
+}
+
+/** A service's MCP server that agents can use (D92). */
+export interface ConnectorsTable {
+  id: string;
+  organization_id: string;
+  catalog_id: string;
+  key: string;
+  name: string;
+  url: string;
+  auth: 'oauth' | 'token' | 'none';
+  /** Encrypted credential JSON (FlowCredential shape), or null for no sign-in. */
+  secret: string | null;
+  account: string | null;
+  enabled: number;
+  write: number;
+  tool_count: number | null;
+  last_error: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A person's own account in a connected service (D113). */
+export interface ConnectorAccountsTable {
+  connector_id: string;
+  user_id: string;
+  organization_id: string;
+  auth: 'oauth' | 'token';
+  /** Encrypted credential JSON or access token. */
+  secret: string;
+  account: string | null;
+  last_error: string | null;
+  updated_at: string;
+}
+
+/** A workspace's Telegram bot (D119). */
+export interface TelegramBotsTable {
+  organization_id: string;
+  /** Encrypted. */
+  token: string;
+  username: string;
+  update_offset: Generated<number>;
+  last_error: string | null;
+  connected_by: string | null;
+  created_at: string;
+}
+
+/** A person's Telegram chat, linked with a one-time code (D119). */
+export interface TelegramLinksTable {
+  user_id: string;
+  organization_id: string;
+  chat_id: string | null;
+  username: string | null;
+  send: Generated<'all' | 'important' | 'none'>;
+  code: string | null;
+  code_expires_at: string | null;
+  linked_at: string | null;
+}
+
+export interface GoalsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  title: string;
+  prompt: string;
+  status: string;
+  branch: string;
+  error: string | null;
+  plan_task_id: string | null;
+  created_by: string | null;
+  /** Finished tasks merge into the goal branch by themselves (D85). */
+  auto_merge: Generated<number>;
+  created_at: string;
+  updated_at: string;
+  shipped_at: string | null;
+  ship_sha: string | null;
+  pushed_at: string | null;
+  pushed_ref: string | null;
+  /** Pull request (or GitHub compare page) for a goal shipped as a PR. */
+  pr_url: string | null;
+}
+
+export interface PlansTable {
+  id: string;
+  goal_id: string;
+  version: number;
+  status: string;
+  /** JSON Plan, or null when the Manager output was invalid. */
+  plan: string | null;
+  /** JSON array of validation errors. */
+  errors: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface ExecutionsTable {
+  id: string;
+  organization_id: string;
+  task_id: string;
+  /** Run only on this person's machines (D83); null = any worker. */
+  pinned_user_id: string | null;
+  attempt: number;
+  status: string;
+  worker_id: string | null;
+  lease_expires_at: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  exit_reason: string | null;
+  summary: string | null;
+  /** Decimal as text for portability. */
+  cost_usd: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  head_sha: string | null;
+  /** JSON array of { path, additions, deletions }. */
+  changes: string;
+  agent_state: string;
+  created_at: string;
+  feedback: string | null;
+  /** Plan first (D155): this attempt only reads and proposes a plan. */
+  plan_only: Generated<number>;
+  sync_branch: string | null;
+  /** Why a queued run has not started (e.g. no worker has a required plugin). */
+  wait_reason: string | null;
+  /** The AI and model that ran it (D96), set when it is handed to a worker. */
+  engine: string | null;
+  model: string | null;
+}
+
+export interface ExecutionEventsTable {
+  execution_id: string;
+  seq: number;
+  /** JSON RuntimeEvent. */
+  event: string;
+  created_at: string;
+}
+
+/** Where a person has a project on their own computer (D134). */
+export interface ProjectFoldersTable {
+  user_id: string;
+  project_id: string;
+  folder: string;
+  updated_at: string;
+}
+
+/** A personal access token for outside AI tools (D146); only its hash is kept. */
+export interface AccessTokensTable {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  name: string;
+  token_hash: string;
+  /** The first characters, to tell tokens apart. */
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+/** A project secret (D147): the value is sealed with the server key. */
+export interface ProjectSecretsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  name: string;
+  value_sealed: string;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A note queued while an agent runs (D148); sent_at once it went with an attempt. */
+export interface TaskNotesTable {
+  id: string;
+  organization_id: string;
+  task_id: string;
+  author_id: string | null;
+  text: string;
+  created_at: string;
+  sent_at: string | null;
+}
+
+/** A read-only guest link to a task or goal (D150). */
+export interface ShareLinksTable {
+  id: string;
+  organization_id: string;
+  kind: 'task' | 'goal';
+  subject_id: string;
+  token_hash: string;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+  views: Generated<number>;
+}
+
+export interface Database {
+  share_links: ShareLinksTable;
+  task_notes: TaskNotesTable;
+  project_secrets: ProjectSecretsTable;
+  organizations: OrganizationsTable;
+  users: UsersTable;
+  sessions: SessionsTable;
+  access_tokens: AccessTokensTable;
+  projects: ProjectsTable;
+  agent_definitions: AgentDefinitionsTable;
+  project_agents: ProjectAgentsTable;
+  invites: InvitesTable;
+  user_connections: UserConnectionsTable;
+  conversations: ConversationsTable;
+  memories: MemoriesTable;
+  attachments: AttachmentsTable;
+  messages: MessagesTable;
+  audit_logs: AuditLogsTable;
+  workers: WorkersTable;
+  tasks: TasksTable;
+  executions: ExecutionsTable;
+  execution_events: ExecutionEventsTable;
+  goals: GoalsTable;
+  plans: PlansTable;
+  integrations: IntegrationsTable;
+  connectors: ConnectorsTable;
+  connector_accounts: ConnectorAccountsTable;
+  telegram_bots: TelegramBotsTable;
+  telegram_links: TelegramLinksTable;
+  project_folders: ProjectFoldersTable;
+  automations: AutomationsTable;
+  automation_runs: AutomationRunsTable;
+  notifications: NotificationsTable;
+}
+
+export type WorkerRow = Selectable<WorkersTable>;
+export type TaskRow = Selectable<TasksTable>;
+export type ExecutionRow = Selectable<ExecutionsTable>;
+export type GoalRow = Selectable<GoalsTable>;
+export type ProjectAgentRow = Selectable<ProjectAgentsTable>;
+export type PlanRow = Selectable<PlansTable>;
+
+export type Organization = Selectable<OrganizationsTable>;
+export type User = Selectable<UsersTable>;
+export type Session = Selectable<SessionsTable>;
+export type Project = Selectable<ProjectsTable>;
+export type NewProject = Insertable<ProjectsTable>;
+export type ProjectUpdate = Updateable<ProjectsTable>;
+export type AgentDefinition = Selectable<AgentDefinitionsTable>;
+export type AuditLog = Selectable<AuditLogsTable>;

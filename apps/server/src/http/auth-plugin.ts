@@ -1,0 +1,149 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fastifyCookie from '@fastify/cookie';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import type { Me } from '@worklyn/shared';
+import { resolveAccessToken } from '../services/access-tokens.js';
+import { resolveSession, SESSION_TTL_MS } from '../services/identity.js';
+import type { Scope } from '../services/context.js';
+import { HttpError } from './errors.js';
+
+export const SESSION_COOKIE = 'worklyn_session';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    me: Me | null;
+    sessionToken: string | null;
+  }
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export async function registerAuth(
+  app: FastifyInstance,
+  db: Kysely<Database>,
+  /** Exact origins Worklyn is published at behind a proxy (D154), e.g. https://pc.tailnet.ts.net. */
+  proxyOrigins?: ReadonlySet<string>,
+) {
+  await app.register(fastifyCookie);
+  app.decorateRequest('me', null);
+  app.decorateRequest('sessionToken', null);
+
+  app.addHook('onRequest', async (request) => {
+    // CSRF defense: state-changing requests must come from our own origin. Combined with
+    // SameSite=Lax cookies and JSON-only bodies this blocks cross-site form posts.
+    if (!SAFE_METHODS.has(request.method)) {
+      const origin = request.headers.origin;
+      if (origin) {
+        let host: string | null = null;
+        try {
+          host = new URL(origin).host;
+        } catch {
+          // fall through: malformed origin is rejected below
+        }
+        const sameHost = host === request.headers.host;
+        // Behind a proxy (Tailscale Serve, Caddy) the Host header can differ from the page's
+        // address: the exact public origins configured for it are still us.
+        const published = !!proxyOrigins?.has(origin.toLowerCase().replace(/\/$/, ''));
+        if (!sameHost && !published) {
+          throw new HttpError(403, 'forbidden_origin', 'Cross-origin request rejected');
+        }
+      }
+    }
+
+    const token = request.cookies[SESSION_COOKIE];
+    if (token) {
+      request.sessionToken = token;
+      request.me = await resolveSession(db, token);
+    } else if (accessTokenAllowed(request)) {
+      // A personal access token (D146): only for Worklyn's MCP endpoint, and the calls it
+      // makes on the person's behalf; never for the rest of the API.
+      const auth = request.headers.authorization;
+      if (auth?.startsWith('Bearer ')) request.me = await resolveAccessToken(db, auth.slice(7));
+    }
+  });
+}
+
+/** Marks the MCP endpoint's own calls into the API (D146); new for every server start. */
+export const INTERNAL_CALL_SECRET = randomBytes(24).toString('hex');
+export const INTERNAL_CALL_HEADER = 'x-worklyn-internal';
+export const WORKLYN_MCP_PATH = '/mcp/worklyn';
+
+function accessTokenAllowed(request: FastifyRequest): boolean {
+  const path = request.url.split('?')[0];
+  if (path === WORKLYN_MCP_PATH) return true;
+  const mark = request.headers[INTERNAL_CALL_HEADER];
+  return typeof mark === 'string' && safeEqual(mark, INTERNAL_CALL_SECRET);
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export function setSessionCookie(request: FastifyRequest, reply: FastifyReply, token: string) {
+  reply.setCookie(SESSION_COOKIE, token, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: request.protocol === 'https',
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  });
+}
+
+export function clearSessionCookie(reply: FastifyReply) {
+  reply.clearCookie(SESSION_COOKIE, { path: '/' });
+}
+
+/** Returns the signed-in user's scope or throws 401. */
+export function requireScope(request: FastifyRequest, db: Kysely<Database>): Scope {
+  const me = request.me;
+  if (!me) throw new HttpError(401, 'unauthenticated', 'Sign in to continue');
+  return { db, orgId: me.organization.id, actor: { type: 'user', id: me.user.id } };
+}
+
+/** Like requireScope, but only workspace owners may continue (D63). */
+export function requireOwner(request: FastifyRequest, db: Kysely<Database>): Scope {
+  const scope = requireScope(request, db);
+  if (request.me!.user.role !== 'owner') {
+    throw new HttpError(403, 'owner_only', 'Only workspace owners can do this');
+  }
+  return scope;
+}
+
+/** Small in-memory limiter for failed logins: `max` failures per key per 15 minutes. */
+export class LoginLimiter {
+  private readonly failures = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private readonly max = 10,
+    private readonly windowMs = 15 * 60 * 1000,
+  ) {}
+
+  check(key: string) {
+    const entry = this.failures.get(key);
+    if (entry && entry.resetAt > Date.now() && entry.count >= this.max) {
+      throw new HttpError(429, 'too_many_attempts', 'Too many failed sign-ins. Try again later.');
+    }
+  }
+
+  fail(key: string) {
+    const now = Date.now();
+    // Forget expired entries now and then, so the map can't grow without bound.
+    if (this.failures.size > 10_000) {
+      for (const [k, e] of this.failures) if (e.resetAt <= now) this.failures.delete(k);
+    }
+    const entry = this.failures.get(key);
+    if (!entry || entry.resetAt <= now) {
+      this.failures.set(key, { count: 1, resetAt: now + this.windowMs });
+    } else {
+      entry.count += 1;
+    }
+  }
+
+  succeed(key: string) {
+    this.failures.delete(key);
+  }
+}

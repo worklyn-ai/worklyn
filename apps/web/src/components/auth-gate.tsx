@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { Backdrop } from '@/components/effects/backdrop';
+import { LogoMark } from '@/components/layout/logo';
+import { Button } from '@/components/ui/button';
+import { useMe, useSetupStatus } from '@/lib/queries';
+import { useLocation } from 'react-router';
+import { InvitePage, inviteTokenFromPath } from '@/pages/auth/invite-page';
+import { LoginPage } from '@/pages/auth/login-page';
+import { SetupPage } from '@/pages/auth/setup-page';
+
+function Splash() {
+  return (
+    <div className="flex min-h-screen items-center justify-center">
+      <Backdrop />
+      <div role="status" aria-label="Loading Worklyn">
+        <LogoMark size={64} working />
+      </div>
+    </div>
+  );
+}
+
+function Unreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
+      <Backdrop />
+      <div className="text-lg font-semibold">Can't reach the Worklyn server</div>
+      <p className="max-w-sm text-sm text-muted-foreground">
+        Make sure <code className="font-mono">worklyn</code> is running, then try again.
+      </p>
+      <Button variant="outline" onClick={onRetry}>
+        <RefreshCw className="h-4 w-4" />
+        Retry
+      </Button>
+    </div>
+  );
+}
+
+/** Shows setup (first run), login, or the app depending on the session. */
+export function AuthGate({ children }: { children: ReactNode }) {
+  const me = useMe();
+  const signedOut = me.isSuccess && me.data === null;
+  const setup = useSetupStatus(signedOut);
+  const inviteToken = inviteTokenFromPath(useLocation().pathname);
+
+  if (me.isPending) return <Splash />;
+  if (inviteToken && !me.isError) return <InvitePage token={inviteToken} />;
+  if (me.isError) return <Unreachable onRetry={() => void me.refetch()} />;
+  if (signedOut) {
+    if (setup.isPending) return <Splash />;
+    if (setup.isError) return <Unreachable onRetry={() => void setup.refetch()} />;
+    return setup.data.needsSetup ? <SetupPage /> : <LoginPage />;
+  }
+  return <>{children}</>;
+}

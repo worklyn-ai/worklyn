@@ -1,0 +1,881 @@
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarSync,
+  CheckCircle2,
+  ExternalLink,
+  ListPlus,
+  MessageSquare,
+  Plus,
+  RotateCcw,
+  Square,
+  Target,
+  TriangleAlert,
+  Wrench,
+} from 'lucide-react';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
+import {
+  AGENT_ROLE_LABELS,
+  AUTO_AI,
+  aiLabel,
+  ENGINES,
+  type AgentRole,
+  type AiChoice,
+  type ChatMessage,
+  type ChatProposal,
+} from '@worklyn/shared';
+import { AgentAvatar } from '@/components/agent-avatar';
+import { AgentDraftCard } from '@/components/agents/agent-draft-card';
+import { AgentSheet } from '@/components/agents/agent-sheet';
+import { AutomationSheet } from '@/components/automations/automation-sheet';
+import { DraftCard as AutomationDraftCard } from '@/components/automations/automation-designer';
+import { AiLogo } from '@/components/ai/ai-logo';
+import { AiPicker } from '@/components/ai/ai-picker';
+import { readLastChatAi, writeLastChatAi } from '@/lib/ai-pref';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { errorMessage } from '@/lib/api';
+import { readDraft, writeDraft } from '@/lib/drafts';
+import { clearLiveText, useLiveText } from '@/lib/live-text';
+import {
+  useAcceptProposal,
+  useProposalAside,
+  useAiOverview,
+  useConversation,
+  useCreateConversation,
+  useIsOwner,
+  useMe,
+  useSendMessage,
+  useSetConversationAi,
+  useTaskAction,
+  useTaskEvents,
+} from '@/lib/queries';
+import { cn } from '@/lib/utils';
+import { ComposerFiles, MessageAttachments, useComposerFiles } from './attachments';
+import { Markdown } from './markdown';
+import { useAgentDirectory } from '@/lib/agent-directory';
+import { Pick } from '@/components/ui/select';
+
+type WorkRole = Exclude<AgentRole, 'manager'>;
+const WORK_ROLES: WorkRole[] = ['backend', 'frontend', 'architect', 'qa'];
+const VERBS: Record<string, string> = {
+  Read: 'Reading',
+  Grep: 'Searching',
+  Glob: 'Looking through',
+  Bash: 'Running',
+  PowerShell: 'Running',
+};
+
+/** While an agent writes its answer: what it is looking at, live. */
+function PendingReply({ taskId, onStop }: { taskId: string; onStop: () => void }) {
+  const live = useLiveText(taskId);
+  useEffect(() => () => clearLiveText(taskId), [taskId]);
+  const events = useTaskEvents(taskId).data?.events ?? [];
+  const tools = events.flatMap((e) =>
+    e.event.type === 'tool_use'
+      ? [`${VERBS[e.event.tool] ?? e.event.tool} ${e.event.summary}`]
+      : [],
+  );
+  const stop = (
+    <button
+      type="button"
+      onClick={onStop}
+      className="text-xs underline-offset-2 hover:text-foreground hover:underline"
+    >
+      Stop
+    </button>
+  );
+  // While words stream, the text sits exactly where the finished answer will, with the status
+  // underneath like the answer's own footer: nothing jumps when it completes (D95).
+  if (live) {
+    return (
+      <div className="flex gap-3">
+        <AgentAvatar role="manager" state="thinking" size={30} badge={false} />
+        <div className="min-w-0 flex-1">
+          <div className="streaming-text">
+            <Markdown text={live} />
+          </div>
+          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+            <motion.span
+              animate={{ opacity: [0.4, 1, 0.4] }}
+              transition={{ duration: 1.4, repeat: Infinity }}
+            >
+              Writing…
+            </motion.span>
+            {stop}
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex gap-3">
+      <AgentAvatar role="manager" state="thinking" size={30} badge={false} />
+      <div className="min-w-0 flex-1 pt-1">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <motion.span
+            animate={{ opacity: [0.4, 1, 0.4] }}
+            transition={{ duration: 1.4, repeat: Infinity }}
+          >
+            {tools.length ? 'Reading the code…' : 'Thinking…'}
+          </motion.span>
+          {stop}
+        </div>
+        <AnimatePresence initial={false}>
+          {tools.slice(-3).map((t, i) => (
+            <motion.div
+              key={`${tools.length - 3 + i}-${t}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mt-1 flex items-center gap-1.5 truncate font-mono text-xs text-muted-foreground"
+            >
+              <Wrench className="h-3 w-3 shrink-0" />
+              <span className="truncate">{t}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+type WorkProposal = Exclude<ChatProposal, { kind: 'agent' } | { kind: 'automation' }>;
+
+/** An agent the assistant drafted (D100): reviewed in the agent form before it exists. */
+function AgentProposalCard({ message }: { message: ChatMessage }) {
+  const isOwner = useIsOwner();
+  const [reviewing, setReviewing] = useState(false);
+  if (message.proposal?.kind !== 'agent') return null;
+  const draft = message.proposal.agent;
+  return (
+    <div className="mt-3">
+      <AgentDraftCard
+        draft={draft}
+        onReview={() => setReviewing(true)}
+        createdAgentId={message.proposalResult?.agentId ?? null}
+        {...(!isOwner && { disabledReason: 'Only workspace owners create agents.' })}
+      />
+      <AgentSheet
+        agent={reviewing ? { draft, messageId: message.id } : null}
+        onOpenChange={(open) => !open && setReviewing(false)}
+      />
+    </div>
+  );
+}
+
+/** An automation the assistant drafted (D110): reviewed in the automation form first. */
+function AutomationProposalCard({
+  message,
+  projectId,
+}: {
+  message: ChatMessage;
+  projectId: string;
+}) {
+  const [reviewing, setReviewing] = useState(false);
+  if (message.proposal?.kind !== 'automation') return null;
+  const draft = message.proposal.automation;
+  return (
+    <div className="mt-3">
+      <AutomationDraftCard
+        draft={draft}
+        onReview={() => setReviewing(true)}
+        created={!!message.proposalResult?.automationId}
+      />
+      <AutomationSheet
+        target={reviewing ? { kind: 'new', draft, projectId, messageId: message.id } : null}
+        onOpenChange={(open) => !open && setReviewing(false)}
+      />
+    </div>
+  );
+}
+
+function ProposalCard({
+  conversationId,
+  message,
+}: {
+  conversationId: string;
+  message: ChatMessage;
+}) {
+  const accept = useAcceptProposal(conversationId);
+  const directory = useAgentDirectory();
+  const aside = useProposalAside(conversationId);
+  const [draft, setDraft] = useState<WorkProposal>(message.proposal as WorkProposal);
+  const result = message.proposalResult;
+  const what = draft.kind === 'goal' ? 'Suggested goal' : 'Suggested tasks';
+
+  // Set aside with "Not now" (D166): one quiet line, and it can come back.
+  if (result?.dismissed) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {draft.kind === 'goal' ? (
+          <Target className="h-3.5 w-3.5" />
+        ) : (
+          <ListPlus className="h-3.5 w-3.5" />
+        )}
+        {what} set aside.
+        <button
+          type="button"
+          disabled={aside.isPending}
+          onClick={() => aside.mutate({ messageId: message.id, aside: false })}
+          className="font-medium text-foreground hover:underline"
+        >
+          Show it
+        </button>
+      </div>
+    );
+  }
+
+  if (result) {
+    return (
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm">
+        <CheckCircle2 className="h-4 w-4 text-success" />
+        {result.goalId ? (
+          <>
+            Goal created.
+            <Link
+              to={`/goals/${result.goalId}`}
+              className="inline-flex items-center gap-1 text-primary"
+            >
+              Open goal <ExternalLink className="h-3 w-3" />
+            </Link>
+          </>
+        ) : (
+          <>
+            {result.taskIds.length} task{result.taskIds.length === 1 ? '' : 's'} created.
+            <Link to="/tasks" className="inline-flex items-center gap-1 text-primary">
+              Open tasks <ExternalLink className="h-3 w-3" />
+            </Link>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const create = () =>
+    accept.mutate(
+      { messageId: message.id, proposal: draft },
+      {
+        onSuccess: () => toast.success(draft.kind === 'goal' ? 'Goal created' : 'Tasks created'),
+        onError: (err) => toast.error(errorMessage(err)),
+      },
+    );
+
+  return (
+    <div className="mt-3 rounded-2xl border p-4">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        {draft.kind === 'goal' ? <Target className="h-4 w-4" /> : <ListPlus className="h-4 w-4" />}
+        {what}
+        <span className="ml-auto text-xs font-normal text-muted-foreground">
+          Nothing is created until you press the button
+        </span>
+      </div>
+      {draft.kind === 'goal' ? (
+        <div className="flex flex-col gap-2">
+          <Input
+            aria-label="Goal title"
+            value={draft.title}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          />
+          <Textarea
+            aria-label="Goal description"
+            rows={4}
+            value={draft.prompt}
+            onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
+          />
+        </div>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {draft.tasks.map((t, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-2">
+              {/* Who does it (D169): a role's built-in agent, or one of the team's own. */}
+              <Pick
+                aria-label="Who does it"
+                value={t.agent && directory.bySlug.has(t.agent) ? `agent:${t.agent}` : t.role}
+                onChange={(v) => {
+                  const own = v.startsWith('agent:') ? directory.bySlug.get(v.slice(6)) : undefined;
+                  const tasks = [...draft.tasks];
+                  tasks[i] = {
+                    ...t,
+                    role: (own?.role ?? v) as WorkRole,
+                    agent: own?.slug ?? null,
+                  };
+                  setDraft({ ...draft, tasks });
+                }}
+                options={[
+                  ...WORK_ROLES.map((r) => ({ value: r, label: AGENT_ROLE_LABELS[r] })),
+                  ...directory.custom.flatMap((a) =>
+                    a.slug ? [{ value: `agent:${a.slug}`, label: a.name }] : [],
+                  ),
+                ]}
+              />
+              <Input
+                aria-label="Task title"
+                className="min-w-0 flex-1"
+                value={t.title}
+                onChange={(e) => {
+                  const tasks = [...draft.tasks];
+                  tasks[i] = { ...t, title: e.target.value };
+                  setDraft({ ...draft, tasks });
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <Button size="sm" disabled={accept.isPending} onClick={create}>
+          {draft.kind === 'goal'
+            ? 'Create goal'
+            : `Create ${draft.tasks.length} task${draft.tasks.length === 1 ? '' : 's'}`}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={aside.isPending}
+          onClick={() => aside.mutate({ messageId: message.id, aside: true })}
+        >
+          Not now
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Repeat this" (D111): turn a question that got a good answer into an automation that asks
+ * it again on a schedule. It opens the automation form, filled in; nothing is saved until then.
+ */
+function RepeatAnswer({ question, projectId }: { question: string; projectId: string }) {
+  const [open, setOpen] = useState(false);
+  const line = question.trim().split('\n')[0]!.trim();
+  const name = line.length > 60 ? `${line.slice(0, 59)}…` : line;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Ask this again on a schedule, with the answer in your Inbox"
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        <CalendarSync className="size-3.5" aria-hidden />
+        Repeat this
+      </button>
+      <AutomationSheet
+        target={
+          open
+            ? {
+                kind: 'new',
+                projectId,
+                draft: {
+                  name,
+                  schedule: { frequency: 'weekdays', time: '09:00', weekday: 1 },
+                  check: null,
+                  action: { kind: 'ask', role: 'manager', agentId: null, prompt: question.trim() },
+                  notify: 'always',
+                  event: null,
+                  flow: null,
+                },
+              }
+            : null
+        }
+        onOpenChange={(o) => !o && setOpen(false)}
+      />
+    </>
+  );
+}
+
+// Memoized: while an answer streams, only the reply being written redraws.
+const MessageRow = memo(function MessageRow({
+  conversationId,
+  projectId,
+  m,
+  question,
+  myId,
+  onStop,
+}: {
+  conversationId: string;
+  projectId: string;
+  m: ChatMessage;
+  /** The question this answers, when it can be repeated on a schedule (D111). */
+  question: string | null;
+  myId: string | undefined;
+  onStop: (taskId: string) => void;
+}) {
+  if (m.role === 'user') {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        {m.author && m.author.id !== myId && (
+          <span className="px-2 text-xs text-muted-foreground">{m.author.name}</span>
+        )}
+        <MessageAttachments attachments={m.attachments} />
+        {m.content && (
+          <div className="max-w-[85%] rounded-3xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {m.content}
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (m.kind === 'goal_created') {
+    return (
+      <div className="flex items-center gap-2 rounded-2xl border p-3 text-sm">
+        <Target className="h-4 w-4 text-primary" />
+        <span className="min-w-0 flex-1">
+          <Markdown text={m.content} />
+        </span>
+        {m.taskId && (
+          <Link
+            to={`/goals/${m.taskId}`}
+            className="inline-flex shrink-0 items-center gap-1 text-primary"
+          >
+            Open goal <ExternalLink className="h-3 w-3" />
+          </Link>
+        )}
+      </div>
+    );
+  }
+  if (m.kind === 'task_created') {
+    return (
+      <div className="flex items-center gap-2 rounded-2xl border p-3 text-sm">
+        <ListPlus className="h-4 w-4 text-primary" />
+        <span className="min-w-0 flex-1">
+          <Markdown text={m.content} />
+        </span>
+        {m.taskId && (
+          <Link
+            to={`/tasks/${m.taskId}`}
+            className="inline-flex shrink-0 items-center gap-1 text-primary"
+          >
+            Open task <ExternalLink className="h-3 w-3" />
+          </Link>
+        )}
+      </div>
+    );
+  }
+  if (m.kind === 'rework') {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <RotateCcw className="h-4 w-4" />
+        {m.content}
+      </div>
+    );
+  }
+  if (m.status === 'pending' && m.taskId) {
+    return <PendingReply taskId={m.taskId} onStop={() => onStop(m.taskId!)} />;
+  }
+  return (
+    <div className="flex gap-3">
+      <AgentAvatar role="manager" size={30} badge={false} />
+      <div className="min-w-0 flex-1">
+        {m.status === 'failed' && (
+          <p className="mb-1 flex items-center gap-1.5 text-sm text-destructive">
+            <TriangleAlert className="h-4 w-4" />
+            {m.error ?? 'No answer'}
+          </p>
+        )}
+        {m.content && <Markdown text={m.content} />}
+        {m.proposal &&
+          (m.proposal.kind === 'agent' ? (
+            <AgentProposalCard message={m} />
+          ) : m.proposal.kind === 'automation' ? (
+            <AutomationProposalCard message={m} projectId={projectId} />
+          ) : (
+            <ProposalCard conversationId={conversationId} message={m} />
+          ))}
+        {m.run && (
+          <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+            {m.run.engine && (
+              <span className="inline-flex items-center gap-1">
+                <AiLogo engine={m.run.engine} className="size-3" />
+                {aiLabel({ engine: m.run.engine, model: m.run.model }, true)} ·{' '}
+              </span>
+            )}
+            {m.run.workerName ?? 'A worker'}
+            {m.run.costUsd !== null && ` · ${m.run.costUsd.toFixed(3)}`}
+            {question && m.status === 'done' && (
+              <span className="ml-1">
+                <RepeatAnswer question={question} projectId={projectId} />
+              </span>
+            )}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export interface ChatPanelProps {
+  /** null = a new chat: created on the first message. */
+  conversationId: string | null;
+  projectId: string;
+  projectName?: string;
+  /** A task's own chat. */
+  taskId?: string | null;
+  onConversation?: (id: string) => void;
+  /** Shown at the start of the composer's toolbar (e.g. the project of a new chat). */
+  toolbarStart?: React.ReactNode;
+  className?: string;
+}
+
+const SUGGESTIONS = [
+  'Explain how this project is structured',
+  'Where is the main business logic?',
+  'What would you test first?',
+];
+
+export function ChatPanel({
+  conversationId,
+  projectId,
+  projectName,
+  taskId = null,
+  onConversation,
+  toolbarStart,
+  className,
+}: ChatPanelProps) {
+  const attach = useComposerFiles();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const me = useMe();
+  const conv = useConversation(conversationId);
+  const create = useCreateConversation();
+  const send = useSendMessage();
+  const cancel = useTaskAction('cancel');
+  const { mutate: cancelRun } = cancel;
+  const stopRun = useCallback((id: string) => cancelRun(id), [cancelRun]);
+  // Unsent text is kept per conversation, so a reload or an outage doesn't lose it (D94).
+  const draftKey = (id: string | null) => id ?? `new:${projectId}:${taskId ?? ''}`;
+  const [draftFor, setDraftFor] = useState(draftKey(conversationId));
+  const [text, setText] = useState(() => readDraft(draftKey(conversationId)));
+  if (draftFor !== draftKey(conversationId)) {
+    setDraftFor(draftKey(conversationId));
+    setText(readDraft(draftKey(conversationId)));
+  }
+  const updateText = (value: string, key = draftKey(conversationId)) => {
+    setText(value);
+    writeDraft(key, value);
+  };
+  const [mode, setMode] = useState<'ask' | 'change'>('ask');
+  // A chat that designs an agent or an automation only refines its draft.
+  const purpose = conv.data?.conversation.purpose ?? 'chat';
+  const designing = purpose !== 'chat';
+  // The AI that answers (D96): the chat's own pick, or for a new chat your last pick.
+  const setChatAi = useSetConversationAi();
+  const [newChatAi, setNewChatAi] = useState<AiChoice>(readLastChatAi);
+  const chatAi = conv.data?.conversation.ai ?? (conversationId ? AUTO_AI : newChatAi);
+  const pickAi = (ai: AiChoice) => {
+    writeLastChatAi(ai);
+    if (conversationId) setChatAi.mutate({ id: conversationId, ai });
+    else setNewChatAi(ai);
+  };
+  const workspaceAi = useAiOverview().data;
+  // A role, or "agent:<id>" for a custom agent (D73).
+  const [role, setRole] = useState<string>('manager');
+  const directory = useAgentDirectory();
+  const chosenAgent = role.startsWith('agent:') ? directory.byId.get(role.slice(6)) : undefined;
+  const scroller = useRef<HTMLDivElement>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const messages = conv.data?.messages ?? [];
+  const busy = Boolean(conv.data?.conversation.busy) || send.isPending || create.isPending;
+
+  // Keep the newest message in view while reading at the bottom, also while an answer is
+  // still being written (D95).
+  const lastStatus = messages.at(-1)?.status;
+  const writing = useLiveText(messages.find((m) => m.status === 'pending')?.taskId ?? '');
+  const writtenLength = writing?.length ?? 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom) el.scrollTop = el.scrollHeight;
+  }, [messages.length, lastStatus, atBottom, writtenLength]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onScroll = () => setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+    el.addEventListener('scroll', onScroll);
+    return () => el.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const submit = async (content = text) => {
+    const body = content.trim();
+    const files = attach.ready;
+    if ((!body && files.length === 0) || busy || attach.uploading) return;
+    let id = conversationId;
+    try {
+      if (!id) {
+        id = (await create.mutateAsync({ projectId, taskId })).id;
+        onConversation?.(id);
+      }
+      updateText('', draftKey(id));
+      writeDraft(draftKey(conversationId), '');
+      attach.clear();
+      setAtBottom(true);
+      await send.mutateAsync({
+        id,
+        input: {
+          content: body,
+          mode,
+          role: chosenAgent ? chosenAgent.role : (role as AgentRole),
+          ...(chosenAgent && { agentId: chosenAgent.id }),
+          attachmentIds: files,
+          // A new chat starts with the AI picked before it existed.
+          ...(!conversationId && { ai: newChatAi }),
+        },
+      });
+      if (mode === 'change') setMode('ask');
+    } catch (err) {
+      updateText(body, draftKey(id));
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void submit();
+    }
+  };
+
+  const pendingTask = messages.find((m) => m.status === 'pending')?.taskId ?? null;
+  const placeholder = designing
+    ? `Tell the AI what to change in the ${purpose} draft…`
+    : taskId
+      ? mode === 'change'
+        ? 'Tell the agent what to change…'
+        : 'Ask about this task…'
+      : mode === 'change'
+        ? role === 'manager'
+          ? 'Describe the change: the Manager plans it into tasks for you to approve…'
+          : 'Describe the change for an agent to make…'
+        : `Ask about ${projectName ?? 'this project'}…`;
+
+  return (
+    <div className={cn('relative flex min-h-0 flex-col', className)}>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
+          {messages.length === 0 && (!conversationId || !conv.isPending) && (
+            <div className="flex flex-col items-center gap-4 py-10 text-center">
+              <AgentAvatar role="manager" size={56} badge={false} />
+              <div>
+                <p className="text-lg font-semibold">
+                  {taskId
+                    ? 'Talk to this task'
+                    : `Ask anything about ${projectName ?? 'this project'}`}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  An agent reads the code and answers. Switch to “Make changes” to have work done.
+                </p>
+              </div>
+              {!taskId && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  {SUGGESTIONS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => void submit(s)}
+                      className="rounded-full border px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {messages.map((m, i) => (
+            <MessageRow
+              key={m.id}
+              conversationId={conversationId!}
+              projectId={projectId}
+              m={m}
+              question={
+                // Only a project chat's answers, not a task's or a design chat's.
+                !taskId && !designing && !m.proposal && messages[i - 1]?.role === 'user'
+                  ? messages[i - 1]!.content || null
+                  : null
+              }
+              myId={me.data?.user.id}
+              onStop={stopRun}
+            />
+          ))}
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {!atBottom && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              setAtBottom(true);
+              scroller.current?.scrollTo({
+                top: scroller.current.scrollHeight,
+                behavior: 'smooth',
+              });
+            }}
+            aria-label="Scroll to the newest message"
+            className="absolute bottom-28 left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-muted-foreground hover:text-foreground"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      <div className="px-4 pb-4">
+        <div
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) {
+              e.preventDefault();
+              setDragging(true);
+            }
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            if (e.dataTransfer.files.length) {
+              e.preventDefault();
+              attach.add(e.dataTransfer.files);
+            }
+            setDragging(false);
+          }}
+          className={cn(
+            'mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/20',
+            dragging && 'border-primary/50 bg-primary/5',
+          )}
+        >
+          <ComposerFiles files={attach.files} onRemove={attach.remove} />
+          <textarea
+            aria-label="Message"
+            value={text}
+            onChange={(e) => updateText(e.target.value)}
+            onKeyDown={onKey}
+            onPaste={(e) => {
+              if (e.clipboardData.files.length) {
+                e.preventDefault();
+                attach.add(e.clipboardData.files);
+              }
+            }}
+            rows={1}
+            placeholder={placeholder}
+            className="field-sizing-content max-h-52 min-h-10 w-full resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground"
+          />
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.target.files?.length) attach.add(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Attach files"
+              title="Attach files (or paste / drop them)"
+              onClick={() => fileInput.current?.click()}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            {toolbarStart}
+            <div
+              hidden={designing}
+              role="radiogroup"
+              aria-label="What to do"
+              className="flex rounded-full border p-0.5 text-xs"
+            >
+              {(['ask', 'change'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  onClick={() => setMode(m)}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors',
+                    mode === m ? 'bg-accent text-foreground' : 'text-muted-foreground',
+                  )}
+                >
+                  {m === 'ask' ? (
+                    <MessageSquare className="h-3 w-3" />
+                  ) : (
+                    <Wrench className="h-3 w-3" />
+                  )}
+                  {m === 'ask' ? 'Ask' : 'Make changes'}
+                </button>
+              ))}
+            </div>
+            <AiPicker
+              value={chatAi}
+              onChange={pickAi}
+              title="AI for this chat"
+              automatic={
+                workspaceAi?.choice.engine
+                  ? `The workspace's: ${aiLabel(workspaceAi.choice)}`
+                  : workspaceAi?.automatic
+                    ? `Now ${ENGINES[workspaceAi.automatic].name}`
+                    : 'Whatever each machine has'
+              }
+            />
+            {mode === 'change' && !taskId && !designing && (
+              <Pick
+                size="sm"
+                aria-label="Who makes the change"
+                value={role}
+                onChange={setRole}
+                options={[
+                  { value: 'manager', label: 'Manager plans it' },
+                  ...WORK_ROLES.map((r) => ({ value: r, label: `${AGENT_ROLE_LABELS[r]} only` })),
+                  ...directory.custom.map((a) => ({
+                    value: `agent:${a.id}`,
+                    label: `${a.name} only`,
+                  })),
+                ]}
+                className="h-7 rounded-full text-muted-foreground"
+              />
+            )}
+            <div className="ml-auto">
+              {pendingTask ? (
+                <button
+                  type="button"
+                  aria-label="Stop the answer"
+                  onClick={() => cancel.mutate(pendingTask)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Send"
+                  disabled={(!text.trim() && attach.ready.length === 0) || busy || attach.uploading}
+                  onClick={() => void submit()}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-30"
+                >
+                  <ArrowUp className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
+          Answers run on your own machine first, with its coding AI account. Agents can make
+          mistakes: check important answers.
+        </p>
+      </div>
+    </div>
+  );
+}

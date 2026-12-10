@@ -1,0 +1,31 @@
+{
+  "name": "worklyn",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Supervised AI software teams, installed with one command.",
+  "type": "module",
+  "bin": {
+    "worklyn": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@worklyn/server": "workspace:*",
+    "@worklyn/shared": "workspace:*",
+    "@worklyn/web": "workspace:*",
+    "@worklyn/worker": "workspace:*",
+    "commander": "15.1.0",
+    "open": "11.0.4"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

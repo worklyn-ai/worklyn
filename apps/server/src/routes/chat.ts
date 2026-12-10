@@ -1,0 +1,118 @@
+import type { FastifyInstance } from 'fastify';
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import {
+  acceptProposalSchema,
+  conversationInputSchema,
+  conversationUpdateSchema,
+  sendMessageSchema,
+  type Conversation,
+  type ConversationDetail,
+} from '@worklyn/shared';
+import { requireScope } from '../http/auth-plugin.js';
+import { HttpError, parse } from '../http/errors.js';
+import type { LiveBus } from '../live/bus.js';
+import {
+  acceptProposal,
+  setProposalAside,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  updateConversation,
+  sendMessage,
+} from '../services/chat.js';
+
+type IdParams = { Params: { id: string } };
+
+/** Chat (D69): everyone on the team can chat about projects and tasks. */
+export async function chatRoutes(
+  app: FastifyInstance,
+  {
+    db,
+    bus,
+    dispatch = () => undefined,
+  }: {
+    db: Kysely<Database>;
+    bus: LiveBus;
+    /** Hand new work to a machine now instead of at the next queue check (D95). */
+    dispatch?: () => void;
+  },
+) {
+  app.get<{ Querystring: { projectId?: string; taskId?: string } }>(
+    '/api/conversations',
+    async (request): Promise<Conversation[]> =>
+      listConversations(requireScope(request, db), {
+        ...(request.query.projectId && { projectId: request.query.projectId }),
+        ...(request.query.taskId && { taskId: request.query.taskId }),
+      }),
+  );
+
+  app.post('/api/conversations', async (request, reply): Promise<Conversation> => {
+    const scope = requireScope(request, db);
+    const input = parse(conversationInputSchema, request.body);
+    // Designing an agent with the AI (D100) is for those who may create agents.
+    if (input.purpose === 'agent' && request.me!.user.role !== 'owner') {
+      throw new HttpError(403, 'forbidden', 'Only workspace owners create agents');
+    }
+    reply.code(201);
+    return createConversation(scope, input);
+  });
+
+  app.get<IdParams>('/api/conversations/:id', async (request): Promise<ConversationDetail> =>
+    getConversation(requireScope(request, db), request.params.id),
+  );
+
+  app.patch<IdParams>('/api/conversations/:id', async (request): Promise<Conversation> => {
+    const changes = parse(conversationUpdateSchema, request.body);
+    return updateConversation(requireScope(request, db), request.params.id, changes);
+  });
+
+  app.delete<IdParams>('/api/conversations/:id', async (request, reply) => {
+    await deleteConversation(requireScope(request, db), request.params.id);
+    return reply.code(204).send();
+  });
+
+  app.post<IdParams>(
+    '/api/conversations/:id/messages',
+    async (request): Promise<ConversationDetail> => {
+      const detail = await sendMessage(
+        requireScope(request, db),
+        bus,
+        request.params.id,
+        parse(sendMessageSchema, request.body),
+      );
+      dispatch();
+      return detail;
+    },
+  );
+
+  /** "Not now" on a suggestion, or "Show it" again (D166). */
+  app.post<{ Params: { id: string; messageId: string }; Body: { aside?: boolean } }>(
+    '/api/conversations/:id/messages/:messageId/aside',
+    async (request): Promise<ConversationDetail> =>
+      setProposalAside(
+        requireScope(request, db),
+        bus,
+        request.params.id,
+        request.params.messageId,
+        request.body?.aside !== false,
+      ),
+  );
+
+  app.post<{ Params: { id: string; messageId: string } }>(
+    '/api/conversations/:id/messages/:messageId/accept',
+    async (request): Promise<ConversationDetail> => {
+      const { proposal } = parse(acceptProposalSchema, request.body);
+      const detail = await acceptProposal(
+        requireScope(request, db),
+        bus,
+        request.params.id,
+        request.params.messageId,
+        proposal,
+      );
+      dispatch();
+      return detail;
+    },
+  );
+}

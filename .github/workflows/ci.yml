@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  # Same database tests against PostgreSQL (decision D12: SQLite default, Postgres optional).
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: worklyn
+          POSTGRES_PASSWORD: worklyn
+          POSTGRES_DB: worklyn_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U worklyn"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      WORKLYN_TEST_PG_URL: postgres://worklyn:worklyn@localhost:5432/worklyn_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @worklyn/db test
+
+  # The publishable package works from a clean install (npx worklyn).
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/release.mjs
+      - name: Install the tarball in an empty folder and run it
+        run: |
+          mkdir -p /tmp/pkg && cd /tmp/pkg && npm init -y > /dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/release/worklyn/worklyn-*.tgz
+          npx worklyn --version
+          WORKLYN_DATA_DIR=/tmp/pkg/data npx worklyn doctor
+          WORKLYN_DATA_DIR=/tmp/pkg/data WORKLYN_PORT=5690 npx worklyn start --no-open &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5690/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:5690/ | grep -q '<div id="root">'
+          curl -sf http://127.0.0.1:5690/api/setup | grep -q '"needsSetup":true'
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t worklyn:ci .
+      - name: Run the container and check health
+        run: |
+          docker run -d --name worklyn -p 5690:5690 worklyn:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5690/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:5690/api/health | grep -q '"status":"ok"'
+          docker logs worklyn

@@ -1,0 +1,787 @@
+import type { Kysely } from 'kysely';
+import type { Database } from '@worklyn/db';
+import {
+  chatProposalSchema,
+  engineIdSchema,
+  type AgentRole,
+  type AiChoice,
+  type ChatMessage,
+  type ChatChanges,
+  type ChatProposal,
+  type Conversation,
+  type ConversationDetail,
+} from '@worklyn/shared';
+import { HttpError, notFound } from '../http/errors.js';
+import type { LiveBus } from '../live/bus.js';
+import { toChoice } from './ai.js';
+import { audit, newId, nowIso, type Scope } from './context.js';
+import { createGoal } from './goals.js';
+import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
+import { splitRemember } from './memory.js';
+import { createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
+import { listSpecialists } from './agents.js';
+
+/* ---------- Chat (D69) ---------- */
+
+const PROPOSAL = /```worklyn-proposal\s*([\s\S]*?)```/i;
+const HISTORY_MESSAGES = 12;
+const HISTORY_CHARS = 12_000;
+
+/** Split an answer into its text and an optional proposal block. */
+export function extractProposal(text: string): { content: string; proposal: ChatProposal | null } {
+  const m = PROPOSAL.exec(text);
+  if (!m) return { content: text.trim(), proposal: null };
+  let proposal: ChatProposal | null = null;
+  try {
+    const parsed = chatProposalSchema.safeParse(JSON.parse(m[1]!));
+    if (parsed.success) proposal = parsed.data;
+  } catch {
+    // Not valid JSON: leave the text as it is.
+  }
+  return { content: (proposal ? text.replace(m[0], '') : text).trim(), proposal };
+}
+
+/** Instructions for chat agents: read-only, Markdown, proposals for work. */
+export function chatInstructions(
+  project: string,
+  task: { title: string } | null,
+  agents: { slug: string | null; name: string; role: string; description: string }[] = [],
+  chatChanges: ChatChanges = 'suggest',
+): string {
+  // Changes from chat (D169): what this chat may do in Flow and the connected services.
+  const services =
+    chatChanges === 'suggest'
+      ? "You never change anything in Flow or other connected services from this chat either. When the person asks for a change there (post, comment, create, update, assign, delete), propose a task that makes it, with the exact content in its description, rather than saying it can't be done."
+      : chatChanges === 'auto'
+        ? 'You never change files here. In Flow and other connected services, where the team allowed changes, make one small, clear change the person asks for right away (a comment, a status, one post on a named item); for anything bigger (several items, analysis first, or deleting) propose a task or goal instead, as described in the Flow and Connected services sections.'
+        : 'You never change files here. In Flow and other connected services, where the team allowed changes, make the changes the person clearly asks for, right away; for large work that needs planning you may propose a goal.';
+  // The workspace's own agents (D169): a proposed task can be done by one of them.
+  const own = agents.filter((a) => a.slug);
+  const ownAgents = own.length
+    ? `
+  The team's own agents; when a task fits one (for example posting in Flow, a security review),
+  add "agent": "<its key>" to that task and use its role:
+${own.map((a) => `  - "${a.slug}" (role "${a.role}"): ${a.name}${a.description ? ` — ${a.description}` : ''}`).join('\n')}`
+    : '';
+  const about = task
+    ? `You are discussing the task "${task.title}" in the project "${project}". Your working copy is the task's branch, with the agent's work in it: answer about what was done and why.`
+    : `You are Worklyn's assistant for the project "${project}", talking with a teammate.`;
+  return `${about}
+- Answer by reading the repository. Be accurate; say so when you are not sure.
+- Reply in Markdown. Put code and commands in fenced code blocks with a language tag.
+- Never modify files or run shell commands that change anything.
+- Most replies are just answers. Questions, explanations, analysis, reviews and planning talk get no proposal block.
+- ${services}
+- Only when the person clearly asks you to get work done ("build", "fix", "add", "change", "post", "write the tests", "make a task/goal"), explain the approach briefly, then end with ONE proposal block:
+\`\`\`worklyn-proposal
+{"kind":"goal","title":"Short title","prompt":"What to build, with acceptance criteria"}
+\`\`\`
+  For one to three small, independent changes, use instead:
+\`\`\`worklyn-proposal
+{"kind":"tasks","tasks":[{"role":"backend","title":"...","description":"..."}]}
+\`\`\`
+  Roles: architect, backend, frontend, qa.${ownAgents}${
+    task
+      ? ''
+      : `
+- When they explicitly ask for a reusable specialist agent rather than a one-off change (for example "make an agent that reviews security"), propose one instead; they review it before it is created:
+\`\`\`worklyn-proposal
+{"kind":"agent","agent":{"name":"Security Reviewer","role":"qa","description":"One sentence on what it is good at","instructions":"You are …","allowedTools":["Read","Grep","Glob"],"thinking":"normal"}}
+\`\`\`
+  Give it the fewest tools the job needs: Bash only with a command pattern such as Bash(npm test:*).`
+  }${task ? '\n- If they want changes to this task, tell them to send it with "Make changes", and say exactly what should change.' : ''}`;
+}
+
+/**
+ * Instructions for designing an agent with the AI (D100): talk briefly, look at the repo only
+ * to tailor it, and end every reply with the whole updated draft. The draft is a proposal a
+ * person reviews in the agent form; nothing is created from it directly.
+ */
+export function agentDesignerInstructions(project: string): string {
+  return `You help a teammate design a reusable AI agent for their software team in Worklyn. It will do tasks in projects such as "${project}", so tailor it to this codebase.
+- Be brief and plain. Draft right away from what they said; ask one short question only if the request is too vague to draft anything at all.
+- To tailor it, you may glance at the repository (README, CLAUDE.md, package manifests, folder layout): a few reads at most, then answer. You are read-only: never modify files or run commands.
+- End every reply with the complete, updated draft, even after a small change:
+\`\`\`worklyn-proposal
+{"kind":"agent","agent":{"name":"Security Reviewer","role":"qa","description":"One sentence on what it is good at; the Manager reads it when planning.","instructions":"You are …","allowedTools":["Read","Grep","Glob"],"thinking":"normal","color":"#f87171"}}
+\`\`\`
+- role: the seat it fills: architect (design, plans, docs), backend, frontend, or qa (tests and reviews).
+- instructions: second person ("You are …"), Markdown, specific to this project: its focus, how to work step by step, what done looks like, what to avoid. 150 to 600 words.
+- allowedTools, least privilege: Read, Grep, Glob to look; Edit and Write only if it must change files; Bash only with a command pattern such as Bash(npm test:*), never plain Bash; WebFetch or WebSearch only if it needs the web.
+- thinking: "deep" only for hard reasoning such as architecture or tricky debugging, else "normal".
+- color: one of #a78bfa #38bdf8 #34d399 #fb923c #facc15 #f472b6 #f87171 #94a3b8.
+- Never put secrets, tokens or personal data in the draft. Never tell the agent to push, deploy, delete data or skip reviews.
+- Before the block, say in one or two sentences what you drafted or changed. Do not repeat the instructions in your text.`;
+}
+
+async function conversationRow(scope: Scope, id: string) {
+  const row = await scope.db
+    .selectFrom('conversations')
+    .innerJoin('projects', 'projects.id', 'conversations.project_id')
+    .leftJoin('users', 'users.id', 'conversations.created_by')
+    .selectAll('conversations')
+    .select(['projects.name as project_name', 'users.name as creator_name'])
+    .where('conversations.organization_id', '=', scope.orgId)
+    .where('conversations.id', '=', id)
+    .executeTakeFirst();
+  // Project chats are private to the person who started them (D76); a task's chat is shared
+  // by the team reviewing that task.
+  if (!row || (!row.task_id && row.created_by !== scope.actor.id)) throw notFound('Conversation');
+  return row;
+}
+
+async function busyConversations(db: Kysely<Database>, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .selectFrom('messages')
+    .select('conversation_id')
+    .where('conversation_id', 'in', ids)
+    .where('status', '=', 'pending')
+    .execute();
+  return new Set(rows.map((r) => r.conversation_id));
+}
+
+const toConversation = (
+  r: Awaited<ReturnType<typeof conversationRow>>,
+  busy: boolean,
+): Conversation => ({
+  id: r.id,
+  projectId: r.project_id,
+  projectName: r.project_name,
+  taskId: r.task_id,
+  title: r.title,
+  createdBy: r.created_by && r.creator_name ? { id: r.created_by, name: r.creator_name } : null,
+  updatedAt: r.updated_at,
+  busy,
+  ai: toChoice(r.engine, r.model),
+  purpose: r.purpose === 'agent' || r.purpose === 'automation' ? r.purpose : 'chat',
+});
+
+export async function listConversations(
+  scope: Scope,
+  filter: { projectId?: string; taskId?: string },
+): Promise<Conversation[]> {
+  let q = scope.db
+    .selectFrom('conversations')
+    .innerJoin('projects', 'projects.id', 'conversations.project_id')
+    .leftJoin('users', 'users.id', 'conversations.created_by')
+    .selectAll('conversations')
+    .select(['projects.name as project_name', 'users.name as creator_name'])
+    .where('conversations.organization_id', '=', scope.orgId)
+    // Agent and automation design chats are listed too, so a draft can be picked up later.
+    .orderBy('conversations.updated_at', 'desc')
+    .limit(100);
+  if (filter.projectId) q = q.where('conversations.project_id', '=', filter.projectId);
+  q = filter.taskId
+    ? q.where('conversations.task_id', '=', filter.taskId)
+    : q
+        .where('conversations.task_id', 'is', null)
+        // Your own chats only (D76).
+        .where('conversations.created_by', '=', scope.actor.id ?? '');
+  const rows = await q.execute();
+  const busy = await busyConversations(
+    scope.db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => toConversation(r, busy.has(r.id)));
+}
+
+export async function createConversation(
+  scope: Scope,
+  input: { projectId: string; taskId: string | null; purpose?: 'chat' | 'agent' | 'automation' },
+): Promise<Conversation> {
+  const purpose = input.taskId ? 'chat' : (input.purpose ?? 'chat');
+  // A task has one conversation: reuse it.
+  if (input.taskId) {
+    const task = await getTask(scope, input.taskId);
+    const existing = await scope.db
+      .selectFrom('conversations')
+      .select('id')
+      .where('organization_id', '=', scope.orgId)
+      .where('task_id', '=', task.id)
+      .executeTakeFirst();
+    if (existing) return toConversation(await conversationRow(scope, existing.id), false);
+    input = { projectId: task.projectId, taskId: task.id };
+  }
+  const project = await scope.db
+    .selectFrom('projects')
+    .select('id')
+    .where('organization_id', '=', scope.orgId)
+    .where('id', '=', input.projectId)
+    .executeTakeFirst();
+  if (!project) throw notFound('Project');
+  const now = nowIso();
+  const id = newId();
+  await scope.db
+    .insertInto('conversations')
+    .values({
+      id,
+      organization_id: scope.orgId,
+      project_id: input.projectId,
+      task_id: input.taskId,
+      title:
+        purpose === 'agent'
+          ? 'New agent'
+          : purpose === 'automation'
+            ? 'New automation'
+            : 'New chat',
+      purpose,
+      created_by: scope.actor.id,
+      created_at: now,
+      updated_at: now,
+    })
+    .execute();
+  return toConversation(await conversationRow(scope, id), false);
+}
+
+export async function updateConversation(
+  scope: Scope,
+  id: string,
+  changes: { title?: string | undefined; ai?: AiChoice | undefined },
+) {
+  await conversationRow(scope, id);
+  if (changes.title !== undefined || changes.ai !== undefined) {
+    await scope.db
+      .updateTable('conversations')
+      .set({
+        ...(changes.title !== undefined && { title: changes.title }),
+        // The AI this chat uses (D96).
+        ...(changes.ai && {
+          engine: changes.ai.engine,
+          model: changes.ai.engine ? changes.ai.model : null,
+        }),
+      })
+      .where('id', '=', id)
+      .execute();
+  }
+  const row = await conversationRow(scope, id);
+  return toConversation(row, (await busyConversations(scope.db, [id])).has(id));
+}
+
+export async function deleteConversation(scope: Scope, id: string) {
+  await conversationRow(scope, id);
+  await scope.db.deleteFrom('conversations').where('id', '=', id).execute();
+}
+
+export async function getConversation(scope: Scope, id: string): Promise<ConversationDetail> {
+  const conv = await conversationRow(scope, id);
+  const rows = await scope.db
+    .selectFrom('messages')
+    .leftJoin('users', 'users.id', 'messages.author_id')
+    .selectAll('messages')
+    .select('users.name as author_name')
+    .where('conversation_id', '=', id)
+    .orderBy('messages.created_at')
+    .execute();
+  // How assistant replies ran (worker, cost, live state).
+  const runTasks = rows.filter((r) => r.role === 'assistant' && r.kind === 'text' && r.task_id);
+  const runs = new Map<string, NonNullable<ChatMessage['run']>>();
+  if (runTasks.length) {
+    const ex = await scope.db
+      .selectFrom('executions')
+      .leftJoin('workers', 'workers.id', 'executions.worker_id')
+      .select([
+        'executions.task_id',
+        'executions.engine',
+        'executions.model',
+        'executions.cost_usd',
+        'executions.agent_state',
+        'executions.attempt',
+        'workers.name as worker_name',
+      ])
+      .where(
+        'executions.task_id',
+        'in',
+        runTasks.map((r) => r.task_id!),
+      )
+      .orderBy('executions.attempt')
+      .execute();
+    for (const e of ex) {
+      runs.set(e.task_id, {
+        workerName: e.worker_name ?? null,
+        engine: engineIdSchema.safeParse(e.engine).data ?? null,
+        model: e.model,
+        costUsd: e.cost_usd === null ? null : Number(e.cost_usd),
+        agentState: e.agent_state,
+      });
+    }
+  }
+  const allFiles = await attachmentsByIds(
+    scope.db,
+    scope.orgId,
+    rows.flatMap((r) => parseIds(r.attachments)),
+  );
+  const messages: ChatMessage[] = rows.map((r) => ({
+    id: r.id,
+    role: r.role,
+    kind: r.kind,
+    content: r.content,
+    attachments: parseIds(r.attachments).flatMap((id) => allFiles.filter((f) => f.id === id)),
+    author: r.author_id && r.author_name ? { id: r.author_id, name: r.author_name } : null,
+    status: r.status,
+    error: r.error,
+    taskId: r.task_id,
+    proposal: r.proposal ? (JSON.parse(r.proposal) as ChatProposal) : null,
+    proposalResult: r.proposal_result
+      ? (JSON.parse(r.proposal_result) as NonNullable<ChatMessage['proposalResult']>)
+      : null,
+    run:
+      r.role === 'assistant' && r.kind === 'text' && r.task_id
+        ? (runs.get(r.task_id) ?? null)
+        : null,
+    createdAt: r.created_at,
+  }));
+  return {
+    conversation: toConversation(
+      conv,
+      messages.some((m) => m.status === 'pending'),
+    ),
+    messages,
+  };
+}
+
+/** Recent turns as text for the agent's prompt. */
+async function transcript(db: Kysely<Database>, conversationId: string): Promise<string> {
+  const rows = await db
+    .selectFrom('messages')
+    .leftJoin('users', 'users.id', 'messages.author_id')
+    .select(['messages.role', 'messages.content', 'messages.status', 'users.name as author'])
+    .where('conversation_id', '=', conversationId)
+    .where('messages.status', '=', 'done')
+    .orderBy('messages.created_at', 'desc')
+    .limit(HISTORY_MESSAGES)
+    .execute();
+  let out = '';
+  for (const r of rows) {
+    const line = `**${r.role === 'user' ? (r.author ?? 'Teammate') : 'Assistant'}:** ${r.content}\n\n`;
+    if (out.length + line.length > HISTORY_CHARS) break;
+    out = line + out;
+  }
+  return out.trim();
+}
+
+const firstLine = (text: string, max: number) => {
+  const line = text.trim().split('\n')[0]!.trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+};
+
+export async function sendMessage(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  input: {
+    content: string;
+    mode: 'ask' | 'change';
+    role: 'manager' | 'architect' | 'backend' | 'frontend' | 'qa';
+    agentId?: string | undefined;
+    attachmentIds?: string[];
+    ai?: AiChoice | undefined;
+  },
+  /** For automations (D110, D111): who answers, and which automation asked. */
+  options: {
+    answerAgentId?: string | null;
+    answerRole?: AgentRole;
+    automationId?: string;
+  } = {},
+): Promise<ConversationDetail> {
+  const conv = await conversationRow(scope, conversationId);
+  const files = [...new Set(input.attachmentIds ?? [])];
+  if (!input.content.trim() && files.length === 0) {
+    throw new HttpError(400, 'validation_error', 'Write a message or attach a file', [
+      { path: 'content', message: 'Write a message' },
+    ]);
+  }
+  if (files.length) await assertAttachments(scope, files);
+  const fileNames = (await attachmentsByIds(scope.db, scope.orgId, files)).map((f) => f.name);
+  const attachedNote = fileNames.length
+    ? `\n\n(Attached: ${fileNames.join(', ')}; see "Attached files".)`
+    : '';
+  const history = await transcript(scope.db, conversationId);
+  const now = nowIso();
+  const me = scope.actor.id
+    ? await scope.db
+        .selectFrom('users')
+        .select('name')
+        .where('id', '=', scope.actor.id)
+        .executeTakeFirst()
+    : undefined;
+  const author = me?.name ?? 'Teammate';
+
+  await scope.db
+    .insertInto('messages')
+    .values({
+      id: newId(),
+      conversation_id: conversationId,
+      role: 'user',
+      kind: 'text',
+      content: input.content,
+      author_id: scope.actor.id,
+      task_id: null,
+      status: 'done',
+      error: null,
+      proposal: null,
+      proposal_result: null,
+      attachments: files.length ? JSON.stringify(files) : null,
+      created_at: now,
+    })
+    .execute();
+  if (conv.title === 'New chat' || conv.title === 'New agent' || conv.title === 'New automation') {
+    await scope.db
+      .updateTable('conversations')
+      .set({ title: firstLine(input.content || fileNames.join(', ') || 'Files', 60) })
+      .where('id', '=', conversationId)
+      .execute();
+  }
+
+  // The chat's AI (D96): a new pick is remembered for the chat.
+  if (input.ai) await updateConversation(scope, conversationId, { ai: input.ai });
+  const chosen = input.ai ?? toChoice(conv.engine, conv.model);
+  const ai = chosen.engine ? chosen : undefined;
+
+  const reply = async (
+    kind: 'text' | 'task_created' | 'goal_created' | 'rework',
+    content: string,
+    taskId: string,
+    pending: boolean,
+  ) => {
+    await scope.db
+      .insertInto('messages')
+      .values({
+        id: newId(),
+        conversation_id: conversationId,
+        role: 'assistant',
+        kind,
+        content,
+        author_id: null,
+        task_id: taskId,
+        status: pending ? 'pending' : 'done',
+        error: null,
+        proposal: null,
+        proposal_result: null,
+        attachments: null,
+        // A moment later than the question, so ordering is stable.
+        created_at: new Date(Date.parse(now) + 1).toISOString(),
+      })
+      .execute();
+  };
+
+  // Drafting an agent (D100) or an automation (D110): always an answer with the updated draft.
+  const designing = conv.purpose === 'agent' || conv.purpose === 'automation';
+  if (designing) input = { ...input, mode: 'ask' };
+  const draft = designing
+    ? await latestDraft(scope.db, conversationId, conv.purpose as 'agent' | 'automation')
+    : null;
+  const context =
+    (history ? `## Conversation so far\n\n${history}\n\n` : '') +
+    (draft ? `## Current draft\n\n\`\`\`json\n${JSON.stringify(draft)}\n\`\`\`\n\n` : '');
+  if (input.mode === 'change' && conv.task_id) {
+    // Task chat: the change request becomes the next attempt's feedback.
+    const task = await getTask(scope, conv.task_id);
+    if (!['review', 'merge_conflict', 'failed', 'cancelled'].includes(task.status)) {
+      throw new HttpError(
+        409,
+        'invalid_state',
+        'Wait until the agent finishes this attempt, then send changes',
+      );
+    }
+    if (files.length) {
+      const row = await scope.db
+        .selectFrom('tasks')
+        .select('attachments')
+        .where('id', '=', task.id)
+        .executeTakeFirstOrThrow();
+      await scope.db
+        .updateTable('tasks')
+        .set({
+          attachments: JSON.stringify([...new Set([...parseIds(row.attachments), ...files])]),
+        })
+        .where('id', '=', task.id)
+        .execute();
+    }
+    if (ai) await setTaskAi(scope, task.id, ai);
+    await queueAttempt(scope, task.id, { feedback: input.content + attachedNote });
+    await reply(
+      'rework',
+      `Sent to the agent as attempt ${(task.latestExecution?.attempt ?? 0) + 1}.`,
+      task.id,
+      false,
+    );
+  } else if (input.mode === 'change' && input.role === 'manager' && !input.agentId) {
+    // Project chat, Manager: a goal; the Manager plans it into tasks and you approve the plan.
+    const goal = await createGoal(scope, {
+      projectId: conv.project_id,
+      title: firstLine(input.content || fileNames.join(', '), 100),
+      prompt: `${input.content}${attachedNote}
+
+${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+    });
+    await reply(
+      'goal_created',
+      `I started a goal: **${goal.title}**. The Manager is planning it; approve the plan to start the agents.`,
+      goal.id,
+      false,
+    );
+  } else if (input.mode === 'change') {
+    // Project chat: a new task, with the conversation as context.
+    const task = await createTask(
+      scope,
+      {
+        projectId: conv.project_id,
+        role: input.role,
+        agentId: input.agentId,
+        ai,
+        title: firstLine(input.content || fileNames.join(', '), 100),
+        description:
+          `${input.content}${attachedNote}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+      },
+      { attachments: files },
+    );
+    await reply('task_created', `I created a task for this: **${task.title}**.`, task.id, false);
+  } else {
+    // A read-only agent answers on a worker (the asker's own machine first).
+    const task = await createTask(
+      scope,
+      {
+        projectId: conv.project_id,
+        role: options.answerRole ?? 'manager',
+        // A custom agent (or a role's specialist) answers with its know-how, read-only (D111).
+        ...(options.answerAgentId && { agentId: options.answerAgentId }),
+        ai,
+        title: firstLine(input.content || fileNames.join(', '), 100),
+        description: `${context}## New message from ${author}\n\n${input.content}${attachedNote}`,
+      },
+      {
+        kind: 'chat',
+        attachments: files,
+        ...(options.automationId && { automationId: options.automationId }),
+      },
+    );
+    await reply('text', '', task.id, true);
+  }
+  await scope.db
+    .updateTable('conversations')
+    .set({ updated_at: nowIso() })
+    .where('id', '=', conversationId)
+    .execute();
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+  return getConversation(scope, conversationId);
+}
+
+/** A chat reply finished: store the answer (and any proposal) on its message. */
+export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, taskId: string) {
+  const msg = await db
+    .selectFrom('messages')
+    .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+    .select(['messages.id', 'messages.conversation_id', 'conversations.organization_id'])
+    .where('messages.task_id', '=', taskId)
+    .where('messages.kind', '=', 'text')
+    .where('messages.role', '=', 'assistant')
+    .executeTakeFirst();
+  if (!msg) return;
+  const e = await db
+    .selectFrom('executions')
+    .select(['status', 'summary', 'exit_reason'])
+    .where('task_id', '=', taskId)
+    .orderBy('attempt', 'desc')
+    .executeTakeFirst();
+  if (!e) return;
+  if (e.status === 'succeeded') {
+    const { content, proposal } = extractProposal(splitRemember(e.summary ?? '').text);
+    await db
+      .updateTable('messages')
+      .set({
+        status: 'done',
+        content: content || '…',
+        proposal: proposal ? JSON.stringify(proposal) : null,
+      })
+      .where('id', '=', msg.id)
+      .execute();
+  } else {
+    await db
+      .updateTable('messages')
+      .set({
+        status: 'failed',
+        error:
+          e.status === 'cancelled' ? 'Stopped' : (e.exit_reason ?? 'The agent could not answer'),
+        content: e.summary ?? '',
+      })
+      .where('id', '=', msg.id)
+      .execute();
+  }
+  bus.publish(msg.organization_id, { type: 'chat.updated', conversationId: msg.conversation_id });
+}
+
+/** Create the goal or tasks an assistant proposed (as edited by the person). */
+export async function acceptProposal(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  messageId: string,
+  proposal: ChatProposal,
+): Promise<ConversationDetail> {
+  const conv = await conversationRow(scope, conversationId);
+  const msg = await scope.db
+    .selectFrom('messages')
+    .select(['id', 'proposal_result'])
+    .where('id', '=', messageId)
+    .where('conversation_id', '=', conversationId)
+    .executeTakeFirst();
+  if (!msg) throw notFound('Message');
+  // Set aside with "Not now" (D166) is not used: it can still be created.
+  const used = msg.proposal_result
+    ? !(JSON.parse(msg.proposal_result) as { dismissed?: boolean }).dismissed
+    : false;
+  if (used) throw new HttpError(409, 'conflict', 'This proposal was already used');
+  if (proposal.kind === 'agent') {
+    throw new HttpError(400, 'validation_error', 'Review the agent in the agent form to create it');
+  }
+  if (proposal.kind === 'automation') {
+    throw new HttpError(400, 'validation_error', 'Review the automation in its form to save it');
+  }
+  let result: { goalId: string | null; taskIds: string[] };
+  if (proposal.kind === 'goal') {
+    const goal = await createGoal(scope, {
+      projectId: conv.project_id,
+      title: proposal.title,
+      prompt: proposal.prompt,
+    });
+    result = { goalId: goal.id, taskIds: [] };
+  } else {
+    const ids: string[] = [];
+    // A proposed task may name one of the workspace's own agents (D169), by its key.
+    const bySlug = new Map(
+      (await listSpecialists(scope.db, scope.orgId)).map((a) => [a.slug, a] as const),
+    );
+    for (const { agent, ...t } of proposal.tasks) {
+      const own = agent ? bySlug.get(agent) : undefined;
+      ids.push(
+        (
+          await createTask(scope, {
+            projectId: conv.project_id,
+            ...t,
+            ...(own && { agentId: own.id, role: own.role as typeof t.role }),
+          })
+        ).id,
+      );
+    }
+    result = { goalId: null, taskIds: ids };
+  }
+  await scope.db
+    .updateTable('messages')
+    .set({ proposal: JSON.stringify(proposal), proposal_result: JSON.stringify(result) })
+    .where('id', '=', messageId)
+    .execute();
+  await audit(
+    scope,
+    'chat.proposal_accepted',
+    { type: 'conversation', id: conversationId },
+    result,
+  );
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+  return getConversation(scope, conversationId);
+}
+
+/**
+ * "Not now" on a suggested goal or tasks (D166): the card folds away for everyone in the chat,
+ * and comes back with "Show it". Nothing is created either way.
+ */
+export async function setProposalAside(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  messageId: string,
+  aside: boolean,
+): Promise<ConversationDetail> {
+  await conversationRow(scope, conversationId);
+  const msg = await scope.db
+    .selectFrom('messages')
+    .select(['id', 'proposal', 'proposal_result'])
+    .where('id', '=', messageId)
+    .where('conversation_id', '=', conversationId)
+    .executeTakeFirst();
+  if (!msg || !msg.proposal) throw notFound('Suggestion');
+  const result = msg.proposal_result
+    ? (JSON.parse(msg.proposal_result) as { dismissed?: boolean })
+    : null;
+  if (result && !result.dismissed) {
+    throw new HttpError(409, 'conflict', 'This suggestion was already used');
+  }
+  await scope.db
+    .updateTable('messages')
+    .set({
+      proposal_result: aside
+        ? JSON.stringify({ goalId: null, taskIds: [], dismissed: true })
+        : null,
+    })
+    .where('id', '=', messageId)
+    .execute();
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+  return getConversation(scope, conversationId);
+}
+
+/** The newest agent (D100) or automation (D110) draft in a conversation, for refining it. */
+async function latestDraft(
+  db: Kysely<Database>,
+  conversationId: string,
+  kind: 'agent' | 'automation',
+) {
+  const rows = await db
+    .selectFrom('messages')
+    .select('proposal')
+    .where('conversation_id', '=', conversationId)
+    .where('proposal', 'is not', null)
+    .orderBy('created_at', 'desc')
+    .limit(5)
+    .execute();
+  for (const r of rows) {
+    const p = chatProposalSchema.safeParse(JSON.parse(r.proposal!));
+    if (p.success && p.data.kind === 'agent' && kind === 'agent') return p.data.agent;
+    if (p.success && p.data.kind === 'automation' && kind === 'automation') {
+      return p.data.automation;
+    }
+  }
+  return null;
+}
+
+/**
+ * Check that a message holds an unused agent (D100) or automation (D110) draft the person may
+ * see, before something is created from it.
+ */
+export async function assertDraftMessage(
+  scope: Scope,
+  messageId: string,
+  kind: 'agent' | 'automation',
+): Promise<string> {
+  const msg = await scope.db
+    .selectFrom('messages')
+    .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+    .select(['messages.conversation_id', 'messages.proposal', 'messages.proposal_result'])
+    .where('messages.id', '=', messageId)
+    .where('conversations.organization_id', '=', scope.orgId)
+    .executeTakeFirst();
+  if (!msg) throw notFound('Message');
+  await conversationRow(scope, msg.conversation_id);
+  const proposal = msg.proposal ? chatProposalSchema.safeParse(JSON.parse(msg.proposal)) : null;
+  if (!proposal?.success || proposal.data.kind !== kind) {
+    throw new HttpError(400, 'validation_error', `That message has no ${kind} draft`);
+  }
+  if (msg.proposal_result) throw new HttpError(409, 'conflict', 'This draft was already used');
+  return msg.conversation_id;
+}
+
+/** Record what was made from a draft, so its card shows it (D100, D110). */
+export async function markDraftUsed(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  messageId: string,
+  made: { agentId: string } | { automationId: string },
+) {
+  await scope.db
+    .updateTable('messages')
+    .set({ proposal_result: JSON.stringify({ goalId: null, taskIds: [], ...made }) })
+    .where('id', '=', messageId)
+    .where('proposal_result', 'is', null)
+    .execute();
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+}

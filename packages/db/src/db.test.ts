@@ -1,0 +1,141 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { connect, migrateToLatest, type DbConfig, type DbHandle } from './index.js';
+
+// SQLite always; PostgreSQL when WORKLYN_TEST_PG_URL is set (CI provides it).
+const configs: [string, DbConfig][] = [['sqlite', { type: 'sqlite', file: ':memory:' }]];
+const pgUrl = process.env.WORKLYN_TEST_PG_URL;
+if (pgUrl) configs.push(['postgres', { type: 'postgres', url: pgUrl }]);
+
+describe.each(configs)('database (%s)', (name, config) => {
+  let handle: DbHandle;
+
+  afterEach(async () => {
+    if (name === 'postgres') {
+      for (const t of [
+        'integrations',
+        'plans',
+        'goals',
+        'execution_events',
+        'executions',
+        'tasks',
+        'workers',
+        'audit_logs',
+        'agent_definitions',
+        'projects',
+        'sessions',
+        'users',
+        'organizations',
+        'kysely_migration',
+        'kysely_migration_lock',
+      ]) {
+        await handle.db.schema.dropTable(t).ifExists().cascade().execute();
+      }
+    }
+    await handle.destroy();
+  });
+
+  it('migrates and round-trips a project, idempotently', async () => {
+    handle = connect(config);
+    expect(await migrateToLatest(handle.db)).toEqual([
+      '0001_init',
+      '0002_execution',
+      '0003_goals',
+      '0004_review_loop',
+      '0005_flow',
+      '0006_harness',
+      '0007_project_agents',
+      '0008_plugins',
+      '0009_team',
+      '0010_pull_requests',
+      '0011_personal_accounts',
+      '0012_worker_owners',
+      '0013_chat',
+      '0014_memories',
+      '0015_attachments',
+      '0016_agent_studio',
+      '0017_task_pull_requests',
+      '0018_git_providers',
+      '0019_flow_write',
+      '0020_own_machine',
+      '0021_list_indexes',
+      '0022_goal_auto_merge',
+      '0023_connectors',
+      '0024_user_avatar',
+      '0025_ai_engines',
+      '0026_conversation_purpose',
+      '0027_project_choices',
+      '0028_quick_tasks',
+      '0029_audit_subject',
+      '0030_automations',
+      '0031_automation_agents',
+      '0032_flow_changes',
+      '0033_connector_accounts',
+      '0034_automation_events',
+      '0035_flows',
+      '0036_telegram',
+      '0037_project_folders',
+      '0038_project_scripts',
+      '0039_access_tokens',
+      '0040_project_secrets',
+      '0041_task_notes',
+      '0042_share_links',
+      '0043_plan_first',
+      '0044_project_references',
+      '0045_reference_only',
+      '0046_chat_changes',
+    ]);
+    expect(await migrateToLatest(handle.db)).toEqual([]);
+
+    const now = new Date().toISOString();
+    await handle.db
+      .insertInto('organizations')
+      .values({ id: 'org1', name: 'Acme', created_at: now })
+      .execute();
+    await handle.db
+      .insertInto('projects')
+      .values({
+        id: 'p1',
+        organization_id: 'org1',
+        name: 'Web',
+        description: '',
+        repo_url: 'https://github.com/acme/web.git',
+        default_branch: 'main',
+        push_policy: 'ask',
+        flow_project_id: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+
+    const project = await handle.db
+      .selectFrom('projects')
+      .selectAll()
+      .where('id', '=', 'p1')
+      .executeTakeFirstOrThrow();
+    expect(project).toMatchObject({ name: 'Web', push_policy: 'ask', flow_project_id: null });
+  });
+
+  it('enforces unique project names per organization', async () => {
+    handle = connect(config);
+    await migrateToLatest(handle.db);
+    const now = new Date().toISOString();
+    await handle.db
+      .insertInto('organizations')
+      .values({ id: 'org1', name: 'Acme', created_at: now })
+      .execute();
+    const row = (id: string) => ({
+      id,
+      organization_id: 'org1',
+      name: 'Same',
+      description: '',
+      repo_url: 'https://x/y.git',
+      default_branch: 'main',
+      push_policy: 'ask' as const,
+      flow_project_id: null,
+      created_at: now,
+      updated_at: now,
+    });
+    await handle.db.insertInto('projects').values(row('a')).execute();
+    await expect(handle.db.insertInto('projects').values(row('b')).execute()).rejects.toThrow();
+  });
+});

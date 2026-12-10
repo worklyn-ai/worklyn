@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import { ChevronsUpDown, KeyRound, LogOut, Moon, Sun, UserRound } from 'lucide-react';
+import { toast } from 'sonner';
+import { ProfileSheet } from '@/components/accounts/profile-sheet';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { UserAvatar } from '@/components/user-avatar';
+import { openMyAccounts } from '@/lib/accounts';
+import { errorMessage } from '@/lib/api';
+import { useLogout, useMe } from '@/lib/queries';
+import { useTheme } from '@/lib/theme';
+import { cn } from '@/lib/utils';
+
+/** `compact`: just the photo or initials, for the closed sidebar. */
+export function UserMenu({ compact = false }: { compact?: boolean }) {
+  const { data: me } = useMe();
+  const logout = useLogout();
+  const { resolved, setTheme } = useTheme();
+  const [profileOpen, setProfileOpen] = useState(false);
+  if (!me) return null;
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={compact ? `Account: ${me.user.name}` : undefined}
+          className={cn(
+            'flex items-center gap-3 rounded-xl p-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60',
+            !compact && 'w-full',
+          )}
+        >
+          <UserAvatar name={me.user.name} url={me.user.avatarUrl} className="size-8 text-xs" />
+          {!compact && (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{me.user.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {me.organization.name}
+                </span>
+              </span>
+              <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
+            </>
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side={compact ? 'right' : 'top'}
+          align={compact ? 'end' : 'start'}
+          sideOffset={compact ? 8 : 4}
+          className="w-56"
+        >
+          <DropdownMenuLabel className="flex items-center gap-2.5 font-normal">
+            <UserAvatar name={me.user.name} url={me.user.avatarUrl} className="size-9 text-xs" />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium">{me.user.name}</div>
+              <div className="truncate text-xs text-muted-foreground">{me.user.email}</div>
+            </div>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setProfileOpen(true)}>
+            <UserRound />
+            Edit profile
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={openMyAccounts}>
+            <KeyRound />
+            Your accounts
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}>
+            {resolved === 'dark' ? <Sun /> : <Moon />}
+            {resolved === 'dark' ? 'Light theme' : 'Dark theme'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              logout.mutate(undefined, { onError: (err) => toast.error(errorMessage(err)) })
+            }
+          >
+            <LogOut />
+            Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ProfileSheet open={profileOpen} onOpenChange={setProfileOpen} />
+    </>
+  );
+}
