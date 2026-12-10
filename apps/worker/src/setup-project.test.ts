@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -36,7 +36,8 @@ describe('set a project up on this computer (D132)', () => {
   const deps = { repoUrlFor: () => server.dir };
 
   it('accepts a clone of this project, and finds its top folder', async () => {
-    const mine = mkdtempSync(join(tmpdir(), 'worklyn-mine-'));
+    // The folder's full name: Windows may give the temp folder a short one (RUNNER~1).
+    const mine = realpathSync.native(mkdtempSync(join(tmpdir(), 'worklyn-mine-')));
     run(mine, 'clone', '--quiet', server.dir, '.');
     mkdirSync(join(mine, 'src'));
     const r = await runSetupProject(

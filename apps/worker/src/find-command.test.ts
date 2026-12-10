@@ -38,6 +38,9 @@ const PNPM_LAUNCHER = `@SETLOCAL
 )
 `;
 
+// Launchers hold Windows paths (%~dp0\…), so following them is only checked on Windows.
+const onWindows = it.skipIf(process.platform !== 'win32');
+
 describe('finding Claude Code on Windows', () => {
   it('uses claude.exe from PATH (native installer)', () => {
     const dir = fresh();
@@ -52,7 +55,7 @@ describe('finding Claude Code on Windows', () => {
     expect(resolveClaudeCommand(['claude'], env(dir), 'win32', NODE)).toEqual([NODE, script]);
   });
 
-  it('follows a pnpm launcher whose script lives in another folder', () => {
+  onWindows('follows a pnpm launcher whose script lives in another folder', () => {
     const dir = fresh();
     put(join(dir, 'claude.cmd'), PNPM_LAUNCHER);
     const script = put(
@@ -61,7 +64,7 @@ describe('finding Claude Code on Windows', () => {
     expect(resolveClaudeCommand(['claude'], env(dir), 'win32', NODE)).toEqual([NODE, script]);
   });
 
-  it('follows a launcher that calls another launcher (yarn) or an .exe', () => {
+  onWindows('follows a launcher that calls another launcher (yarn) or an .exe', () => {
     const outer = fresh();
     const inner = fresh();
     const script = put(join(inner, 'node_modules', 'claude', 'cli.js'));
@@ -88,7 +91,7 @@ describe('finding Claude Code on Windows', () => {
     expect(resolveClaudeCommand(['claude'], e2, 'win32', NODE)).toEqual([NODE, script]);
   });
 
-  it('follows an explicit WORKLYN_CLAUDE_BIN launcher path', () => {
+  onWindows('follows an explicit WORKLYN_CLAUDE_BIN launcher path', () => {
     const dir = fresh();
     const launcher = put(join(dir, 'claude.cmd'), NPM_LAUNCHER);
     const script = put(join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'));

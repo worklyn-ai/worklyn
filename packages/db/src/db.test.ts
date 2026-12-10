@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbConfig, type DbHandle } from './index.js';
 
@@ -10,26 +11,10 @@ describe.each(configs)('database (%s)', (name, config) => {
   let handle: DbHandle;
 
   afterEach(async () => {
+    // Start each test from an empty database: every table, however many migrations add.
     if (name === 'postgres') {
-      for (const t of [
-        'integrations',
-        'plans',
-        'goals',
-        'execution_events',
-        'executions',
-        'tasks',
-        'workers',
-        'audit_logs',
-        'agent_definitions',
-        'projects',
-        'sessions',
-        'users',
-        'organizations',
-        'kysely_migration',
-        'kysely_migration_lock',
-      ]) {
-        await handle.db.schema.dropTable(t).ifExists().cascade().execute();
-      }
+      await sql`drop schema public cascade`.execute(handle.db);
+      await sql`create schema public`.execute(handle.db);
     }
     await handle.destroy();
   });
