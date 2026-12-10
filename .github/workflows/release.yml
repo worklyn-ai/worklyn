@@ -41,10 +41,22 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: node scripts/release.mjs
+      # A version already on npm (published by hand, or a re-run) is left as it is.
       - name: Publish to npm
         working-directory: release/worklyn
-        run: npm publish worklyn-*.tgz --access public
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if npm view "worklyn@$version" version >/dev/null 2>&1; then
+            echo "worklyn@$version is already on npm"
+          else
+            npm publish worklyn-*.tgz --access public
+          fi
       - name: GitHub release with the package attached
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/worklyn/worklyn-*.tgz --generate-notes --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME exists"
+          else
+            gh release create "$GITHUB_REF_NAME" release/worklyn/worklyn-*.tgz --generate-notes --verify-tag
+          fi
