@@ -148,6 +148,19 @@ writeFileSync(
       engines: rootPkg.engines,
       // Apache-2.0 (D167).
       license: 'Apache-2.0',
+      // Where it comes from: npm checks this against the build's provenance (D170).
+      repository: { type: 'git', url: 'git+https://github.com/worklyn-ai/worklyn.git' },
+      homepage: 'https://www.worklyn.team',
+      bugs: { url: 'https://github.com/worklyn-ai/worklyn/issues' },
+      keywords: [
+        'ai',
+        'ai-agents',
+        'claude-code',
+        'codex',
+        'gemini',
+        'self-hosted',
+        'developer-tools',
+      ],
       dependencies: Object.fromEntries(
         Object.entries(dependencies).sort(([a], [b]) => a.localeCompare(b)),
       ),

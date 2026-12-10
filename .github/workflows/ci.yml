@@ -67,6 +67,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: node scripts/version.mjs --check
       - run: node scripts/release.mjs
       - name: Install the tarball in an empty folder and run it
         run: |

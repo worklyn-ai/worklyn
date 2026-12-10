@@ -3,14 +3,13 @@
 Open-source, install-in-one-command platform for supervised AI software teams.
 Give a goal → an AI Manager proposes a plan → specialist agents (Claude Code, Codex or Gemini CLI) build it across your machines → you approve every consequential step, while watching them work live.
 
-**Status:** MVP complete (Steps 0–8 of the [development plan](docs/development-plan.md)). Not yet published to npm.
+[![npm](https://img.shields.io/npm/v/worklyn)](https://www.npmjs.com/package/worklyn) [![CI](https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml/badge.svg)](https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 ## Install
 
 ```bash
-npx worklyn            # once published to npm
-# until then, from a release tarball:
-npm install -g ./worklyn-0.1.0.tgz && worklyn
+npx worklyn                # try it: downloads and starts Worklyn
+npm install -g worklyn     # or install it, then run: worklyn
 ```
 
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [Gemini CLI](https://github.com/google-gemini/gemini-cli) (see [Coding AIs](#coding-ais)).
@@ -22,7 +21,7 @@ docker build -t worklyn .
 docker run -p 5690:5690 -v worklyn-data:/data worklyn
 ```
 
-`pnpm build` builds everything and the npm tarball (output in `release/worklyn/`), including the worker package teammates install from your server.
+`pnpm build` builds everything and the npm package (output in `release/worklyn/`), including the worker package teammates install from your server. Releases are published to npm from GitHub (see [Releasing](#releasing)).
 
 ### Run from source (cloned from GitHub)
 
@@ -234,6 +233,19 @@ packages/cli    the `worklyn` command (start, doctor)
 npx worklyn                                        # server + web UI + local worker
 npx worklyn worker --server <url> --token <token>  # add another machine
 ```
+
+## Releasing
+
+Releases are published to npm by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) when a version tag is pushed, with no npm token stored anywhere (npm trusted publishing), and each version carries provenance: proof it was built from this repository.
+
+1. Set the new version everywhere with `node scripts/version.mjs 0.2.0`, open a pull request, and merge it once CI passes.
+2. Tag that commit on `main` and push the tag:
+
+   ```bash
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, and creates a GitHub release with notes and the package attached.
 
 ## License
 
