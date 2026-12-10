@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { AUTO_AI, DEFAULT_HARNESS, type Project, type ReferenceAddInput } from '@worklyn/shared';
 import { git } from '@worklyn/worker';
@@ -135,7 +135,15 @@ async function isOwnRepository(folder: string): Promise<boolean> {
   ).trim();
   if (bare === 'true') return true;
   const top = (await git(folder, ['rev-parse', '--show-toplevel'], 15_000).catch(() => '')).trim();
-  return !!top && resolve(top).toLowerCase() === resolve(folder).toLowerCase();
+  // By full real names: Windows may name the same folder briefly (RUNNER~1) or by a link.
+  const real = (p: string) => {
+    try {
+      return realpathSync.native(p).toLowerCase();
+    } catch {
+      return resolve(p).toLowerCase();
+    }
+  };
+  return !!top && real(top) === real(folder);
 }
 
 /**

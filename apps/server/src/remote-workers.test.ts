@@ -32,11 +32,11 @@ const FAKE_CLAUDE = [
   fileURLToPath(new URL('../../worker/src/test-fixtures/fake-claude.mjs', import.meta.url)),
 ];
 
-function createRemoteRepo(): string {
+function createRemoteRepo(readme = '# Demo\n'): string {
   const dir = mkdtempSync(join(tmpdir(), 'worklyn-remote-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
   git('init', '--quiet', '-b', 'main');
-  writeFileSync(join(dir, 'README.md'), '# Demo\n');
+  writeFileSync(join(dir, 'README.md'), readme);
   git('add', '-A');
   git('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'init');
   return pathToFileURL(dir).href;
@@ -634,7 +634,8 @@ describe('remote workers over the server git mirror', () => {
     expect(await api('GET', '/api/me/project-folders')).toEqual({});
     await as('PUT', `/api/projects/${projectId}/my-folder`, { folder: null });
     expect((await as('GET', '/api/me/project-folders')).json()).toEqual({});
-    const other = fileURLToPath(createRemoteRepo());
+    // Different content: two identical commits made in the same second are the same commit.
+    const other = fileURLToPath(createRemoteRepo('# Another project\n'));
     const wrong = await as('POST', `/api/projects/${projectId}/my-folder/check`, {
       folder: other,
     });

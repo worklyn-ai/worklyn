@@ -391,6 +391,9 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
     ws.addEventListener('open', async () => {
       // A late answer on a connection given up after sleep must not replace the new one.
       if (abandoned.has(ws)) return void ws.close();
+      // The accounts this hello carries: only those count as sent, even if a newer check
+      // finishes while the hello is being put together (D122).
+      let helloAccounts: typeof accounts = null;
       ws.send(
         JSON.stringify({
           type: 'hello',
@@ -402,7 +405,8 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
               (await probePromise).installed.find((e) => e.id === 'claude')?.version ?? null,
             // With the latest accounts (D122), not the ones found at start.
             engines: (await probePromise).installed.map((e) => {
-              const latest = accounts?.find((a) => a.id === e.id);
+              helloAccounts = accounts;
+              const latest = helloAccounts?.find((a) => a.id === e.id);
               if (!latest) return e;
               const rest = { ...e };
               delete rest.account;
@@ -413,7 +417,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
             signIns: await signInsReady.then(() => {
               sentSignIns = signInsKey(signIns);
               // The hello carries the latest accounts, so the server is up to date.
-              if (accounts) sentAccounts = JSON.stringify(accounts);
+              if (helloAccounts) sentAccounts = JSON.stringify(helloAccounts);
               return signIns;
             }),
           },
