@@ -354,6 +354,59 @@ describe('automations (D110)', () => {
     expect(tasks.find((t) => t.title === 'Build and review')?.status).toBe('review');
   });
 
+  it('keeps a long flow run open while its step’s task or goal exists (D172)', async () => {
+    process.env.FAKE_RESULT_TEXT = 'Done.';
+    const auto = await create(owner, {
+      name: 'Long flow',
+      action: { kind: 'none' },
+      flow: [{ id: 's1', kind: 'agent', mode: 'job', role: 'backend', prompt: 'Add hello.txt' }],
+    });
+    await api(owner, 'POST', `/api/automations/${auto.id}/run`);
+    await settled(auto.id);
+    const task = (await api<Task[]>(owner, 'GET', '/api/tasks')).find(
+      (t) => t.title === 'Long flow',
+    )!;
+    // A run that started an hour ago and still waits for that task, as a long job does.
+    const old = await handle.db
+      .selectFrom('automation_runs')
+      .selectAll()
+      .where('automation_id', '=', auto.id)
+      .executeTakeFirstOrThrow();
+    const waitingOn = (wait: object) =>
+      handle.db
+        .updateTable('automation_runs')
+        .set({
+          status: 'running',
+          ended_at: null,
+          started_at: new Date(Date.now() - 3_600_000).toISOString(),
+          flow_state: JSON.stringify({ path: null, steps: {}, wait, trigger: {} }),
+        })
+        .where('id', '=', old.id)
+        .execute();
+    const runNow = async () => {
+      await call(owner, 'POST', `/api/automations/${auto.id}/run`);
+      return handle.db
+        .selectFrom('automation_runs')
+        .select(['status', 'note'])
+        .where('id', '=', old.id)
+        .executeTakeFirstOrThrow();
+    };
+
+    for (const wait of [
+      { stepId: 's1', on: 'task', taskId: task.id },
+      { stepId: 's1', on: 'approval', until: new Date(Date.now() + 3_600_000).toISOString() },
+    ]) {
+      await waitingOn(wait);
+      expect(await runNow()).toMatchObject({ status: 'running' });
+      const latest = (await get(auto.id)).runs[0]!;
+      expect(latest).toMatchObject({ status: 'skipped', note: 'The last run is still going' });
+    }
+
+    // Its work really gone: closed, so the automation is not blocked for ever.
+    await waitingOn({ stepId: 's1', on: 'task', taskId: '00000000-0000-4000-8000-000000000000' });
+    expect(await runNow()).toMatchObject({ status: 'failed', note: 'Its work was deleted' });
+  });
+
   it('sends work back with the reviewer’s feedback, then asks a person (D116)', async () => {
     process.env.FAKE_RESULT_TEXT = 'Add a test too.\nVERDICT: CHANGES';
     const auto = await create(owner, {

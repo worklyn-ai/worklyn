@@ -1,9 +1,54 @@
-# Worklyn
+<p align="center">
+  <a href="https://www.worklyn.team"><img src="docs/images/hero.png" alt="Worklyn: your AI kitchen. AI agents plan, build and review the work on your own machines; nothing ships without your yes." width="860"></a>
+</p>
 
-Open-source, install-in-one-command platform for supervised AI software teams.
-Give a goal → an AI Manager proposes a plan → specialist agents (Claude Code, Codex or Gemini CLI) build it across your machines → you approve every consequential step, while watching them work live.
+<h1 align="center">Worklyn</h1>
 
-[![npm](https://img.shields.io/npm/v/worklyn)](https://www.npmjs.com/package/worklyn) [![CI](https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml/badge.svg)](https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+<p align="center">
+  <b>Your AI software team: Claude Code, Codex and Gemini CLI plan, build and test.<br>You approve every step.</b>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/worklyn"><img src="https://img.shields.io/npm/v/worklyn" alt="npm"></a>
+  <a href="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml"><img src="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/worklyn-ai/worklyn/stargazers"><img src="https://img.shields.io/github/stars/worklyn-ai/worklyn?style=social" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.worklyn.team/#demo"><b>Try the live demo</b></a> (in your browser, nothing to install)
+  · <a href="https://www.worklyn.team">Website</a>
+  · <a href="https://www.worklyn.team/docs/getting-started">Docs</a>
+  · <a href="https://www.worklyn.team/changelog">Changelog</a>
+</p>
+
+```bash
+npx worklyn        # starts Worklyn on http://127.0.0.1:5690
+```
+
+Give a goal, and an AI manager plans it. Specialist agents build it across your own machines, an AI reviewer and a security check go over it, and **nothing merges or ships until a person says yes**: in the app, or with one tap on Telegram.
+
+## Why Worklyn
+
+A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around it:
+
+- **A team, not a chat.** A manager plans, specialists (backend, frontend, QA, security, or ones you describe) work in parallel, and you see every line they read, write and run.
+- **Every AI you have.** Claude Code, Codex and Gemini CLI, signed in with your own accounts. Mix them: plan with one, build with another, let a third review.
+- **People stay in charge.** Plans wait for approval, every change is reviewed line by line, and each attempt is kept. Approved work leaves as a pull request under your own git account.
+- **Your machines, your code.** Self-hosted and open source. Every PC, laptop or server you add runs agents; work survives sleep and restarts.
+- **Connected to your tools.** GitHub, GitLab, Jira, Linear, Notion, Sentry, Flow and any MCP server; automations on a schedule, a webhook or a new issue.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/plan.png" alt="A task's proposed plan, waiting for approval"><br><b>Approve the plan</b>: nothing changes until you say yes.</td>
+    <td width="50%"><img src="docs/images/review.png" alt="Reviewing a task's changes line by line"><br><b>Review line by line</b>: comment on any line and send it back.</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/telegram-approval.png" alt="The Approvals page and the same approval on Telegram"><br><b>Approve anywhere</b>: the same decision in the app or with one tap on Telegram.</td>
+  </tr>
+</table>
+
+> ⭐ **If Worklyn is useful to you, a star helps other people find it.** Questions and ideas are welcome in [Discussions](https://github.com/worklyn-ai/worklyn/discussions), bug reports in [Issues](https://github.com/worklyn-ai/worklyn/issues); to help build it, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Install
 

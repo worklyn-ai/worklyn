@@ -881,15 +881,34 @@ export class AutomationEngine {
     };
   }
 
-  /** A "running" run whose work was deleted meanwhile is closed, so it can't block for ever. */
+  /**
+   * A "running" run whose work was deleted meanwhile is closed, so it can't block for ever. A
+   * flow (D116) keeps the task or goal it waits for in its state, not in task_id (D172).
+   */
   private async settleIfOrphaned(run: Selectable<Database['automation_runs']>): Promise<boolean> {
-    const ids = [run.check_task_id, run.task_id].filter((x): x is string => !!x);
-    const alive = ids.length
-      ? await this.deps.db.selectFrom('tasks').select('id').where('id', 'in', ids).execute()
-      : [];
-    // Just started (no task yet) counts as alive for a few minutes.
+    let wait: FlowState['wait'] = null;
+    try {
+      wait = run.flow_state ? (JSON.parse(run.flow_state) as FlowState).wait : null;
+    } catch {
+      // Unreadable state: judged by the run's own ids below.
+    }
+    // Waiting for a person: the flow's own deadline closes it.
+    if (wait?.on === 'approval') return false;
+    const { db } = this.deps;
+    const taskIds = [run.check_task_id, run.task_id, wait?.taskId].filter((x): x is string => !!x);
+    const goalIds = [run.goal_id, wait?.goalId].filter((x): x is string => !!x);
+    const alive = [
+      ...(taskIds.length
+        ? await db.selectFrom('tasks').select('id').where('id', 'in', taskIds).execute()
+        : []),
+      ...(goalIds.length
+        ? await db.selectFrom('goals').select('id').where('id', 'in', goalIds).execute()
+        : []),
+    ];
+    // Just started, or between two flow steps (no work yet), counts as alive for a few minutes.
     const young = Date.now() - Date.parse(run.started_at) < 5 * 60_000;
-    if (alive.length > 0 || (ids.length === 0 && young)) return false;
+    const idle = taskIds.length + goalIds.length === 0;
+    if (alive.length > 0 || (idle && young)) return false;
     await this.deps.db
       .updateTable('automation_runs')
       .set({ status: 'failed', note: 'Its work was deleted', ended_at: nowIso() })

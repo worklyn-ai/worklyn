@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronsUpDown, KeyRound, LogOut, Moon, Sun, UserRound } from 'lucide-react';
+import { ChevronsUpDown, KeyRound, LogOut, Moon, Star, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProfileSheet } from '@/components/accounts/profile-sheet';
 import {
@@ -16,6 +16,9 @@ import { errorMessage } from '@/lib/api';
 import { useLogout, useMe } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+
+/** Worklyn's source. A quiet "star it" link in this menu, never a prompt (D173). */
+const REPO_URL = 'https://github.com/worklyn-ai/worklyn';
 
 /** `compact`: just the photo or initials, for the closed sidebar. */
 export function UserMenu({ compact = false }: { compact?: boolean }) {
@@ -73,6 +76,11 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
           <DropdownMenuItem onSelect={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}>
             {resolved === 'dark' ? <Sun /> : <Moon />}
             {resolved === 'dark' ? 'Light theme' : 'Dark theme'}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => window.open(REPO_URL, '_blank', 'noopener,noreferrer')}>
+            <Star className="text-amber-400" />
+            Star Worklyn on GitHub
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
