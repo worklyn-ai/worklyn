@@ -20,6 +20,7 @@
   · <a href="https://www.worklyn.team">Website</a>
   · <a href="https://www.worklyn.team/docs/getting-started">Docs</a>
   · <a href="https://www.worklyn.team/changelog">Changelog</a>
+  · <a href="docs/README.es.md">Leer en español</a>
 </p>
 
 ```bash
