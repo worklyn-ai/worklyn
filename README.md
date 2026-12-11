@@ -5,6 +5,10 @@
 <h1 align="center">Worklyn</h1>
 
 <p align="center">
+  <strong>English</strong> · <a href="docs/README.ko.md">한국어</a>
+</p>
+
+<p align="center">
   <b>Your AI software team: Claude Code, Codex and Gemini CLI plan, build and test.<br>You approve every step.</b>
 </p>
 
