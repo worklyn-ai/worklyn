@@ -1,6 +1,8 @@
-import { join } from 'node:path';
+import { win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findGitBash } from './find-bash.js';
+
+const { join } = win32;
 
 /** Only the listed files exist. */
 const files = (...paths: string[]) => {

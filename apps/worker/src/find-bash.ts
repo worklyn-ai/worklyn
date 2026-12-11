@@ -1,5 +1,8 @@
 import { existsSync } from 'node:fs';
-import { delimiter, dirname, join } from 'node:path';
+import { win32 } from 'node:path';
+
+// Windows paths, whatever system runs this (the tests run everywhere).
+const { delimiter, dirname, join } = win32;
 
 /**
  * Git Bash on Windows (D171), so an automation's check runs the same POSIX shell commands
