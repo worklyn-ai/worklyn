@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import type { RuntimeEvent } from '@worklyn/shared';
 import { lowerPriority } from './agent-process.js';
 import { agentEnv } from './agent-env.js';
+import { findGitBash } from './find-bash.js';
 import { killTree } from './process.js';
 
 /** Output kept for the run's summary (the end is where failures are). */
@@ -19,7 +20,8 @@ export interface CheckResult {
 
 /**
  * An automation's check (D110): run one command in the checkout, without an AI, and pass when
- * it exits with 0. It runs through the machine's shell (so "pnpm install && pnpm test" works),
+ * it exits with 0. It runs through a POSIX shell (so "pnpm install && pnpm test" and $(…) work):
+ * Git Bash on Windows (D171), else the machine's shell,
  * with the same cleaned environment as agents (no Worklyn tokens or secrets), at lower
  * priority when asked, and is stopped after the time limit. Only workspace owners can set the
  * command (checked by the server).
@@ -36,10 +38,11 @@ export function runCheck(opts: {
 }): Promise<CheckResult> {
   const started = Date.now();
   opts.emit({ type: 'log', level: 'info', text: `Running: ${opts.command}` });
+  const bash = findGitBash();
   return new Promise((resolve) => {
-    const child = spawn(opts.command, {
+    const child = spawn(bash ?? opts.command, bash ? ['-c', opts.command] : [], {
       cwd: opts.cwd,
-      shell: true,
+      shell: !bash,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       detached: process.platform !== 'win32',
@@ -137,7 +140,12 @@ export function runCheck(opts: {
           ? { status: 'succeeded', reason: null, output: '' }
           : {
               status: 'failed',
-              reason: `"${opts.command}" failed with exit code ${code ?? '?'}`,
+              reason: `"${opts.command}" failed with exit code ${code ?? '?'}${
+                // cmd.exe can't run shell syntax such as { … } or $(…).
+                !bash && process.platform === 'win32'
+                  ? '. It ran in cmd.exe: install Git for Windows so checks run in Git Bash.'
+                  : ''
+              }`,
               output: '',
             },
       );

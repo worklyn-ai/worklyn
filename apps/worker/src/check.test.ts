@@ -56,3 +56,20 @@ describe('automation checks (D110)', () => {
     expect(run.events.some((e) => e.type === 'done')).toBe(false);
   });
 });
+
+describe('checks run in a POSIX shell, Git Bash on Windows (D171)', () => {
+  it('runs shell syntax such as { …; }, $(…), [ … ] and grep', async () => {
+    const { done } = check(
+      `{ [ -n "$(echo ready)" ] && echo "branch main" | grep -qE 'main( |$)'; } && echo passed`,
+    );
+    const result = await done;
+    expect(result).toMatchObject({ status: 'succeeded' });
+    expect(result.output).toContain('passed');
+  });
+
+  it('fails with the command and its exit code when the shell command fails', async () => {
+    const result = await check(`[ -n "" ] || exit 7`).done;
+    expect(result.status).toBe('failed');
+    expect(result.reason).toContain('failed with exit code 7');
+  });
+});
