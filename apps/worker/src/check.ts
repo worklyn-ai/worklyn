@@ -145,6 +145,11 @@ export function runCheck(opts: {
                 !bash && process.platform === 'win32'
                   ? '. It ran in cmd.exe: install Git for Windows so checks run in Git Bash.'
                   : ''
+              }${
+                // The checkout's origin is Worklyn's copy, and checks carry no Worklyn sign-in.
+                /could not read Username for 'https?:/.test(tail)
+                  ? ". Worklyn fetches the project just before every check, so leave out git fetch or git pull: a check has no sign-in for Worklyn's copy of the project."
+                  : ''
               }`,
               output: '',
             },

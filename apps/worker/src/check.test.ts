@@ -73,3 +73,12 @@ describe('checks run in a POSIX shell, Git Bash on Windows (D171)', () => {
     expect(result.reason).toContain('failed with exit code 7');
   });
 });
+
+describe('a git fetch inside a check (D171)', () => {
+  it('explains that Worklyn already fetched when git asks for a sign-in', async () => {
+    const result = await check(
+      `echo "fatal: could not read Username for 'http://127.0.0.1:5690': No such file" >&2; exit 128`,
+    ).done;
+    expect(result.reason).toContain('leave out git fetch');
+  });
+});
