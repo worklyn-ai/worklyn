@@ -8,7 +8,7 @@ import { UserAvatar } from '@/components/user-avatar';
 import { EmptyMark } from '@/components/effects/empty-mark';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { RunTaskSheet } from '@/components/tasks/run-task-sheet';
-import { TaskStatusBadge, timeAgo } from '@/components/tasks/task-status';
+import { RelativeTime, TaskStatusBadge } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pager } from '@/components/ui/pager';
@@ -273,7 +273,7 @@ export function TasksPage() {
                           <AgentName role={t.role} agentId={t.agentId} />
                         </div>
                         <div className="truncate">
-                          {t.projectName} · {timeAgo(t.updatedAt)}
+                          {t.projectName} · <RelativeTime iso={t.updatedAt} />
                         </div>
                       </div>
                       {t.askedBy && people.members.length > 1 && (
@@ -311,7 +311,7 @@ export function TasksPage() {
                     <div className="truncate font-medium">{t.title}</div>
                     <div className="truncate text-xs text-muted-foreground">
                       <AgentName role={t.role} agentId={t.agentId} /> · {t.projectName} ·{' '}
-                      {timeAgo(t.updatedAt)}
+                      <RelativeTime iso={t.updatedAt} />
                     </div>
                   </div>
                   {t.askedBy && people.members.length > 1 && (

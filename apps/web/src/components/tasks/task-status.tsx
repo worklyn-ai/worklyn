@@ -65,3 +65,14 @@ export function timeAgo(iso: string): string {
   if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86_400)}d ago`;
 }
+
+/** Relative time ("5m ago") with the exact local date and time on hover. */
+export function RelativeTime({ iso, className }: { iso: string; className?: string }) {
+  const date = new Date(iso);
+  const exact = Number.isNaN(date.getTime()) ? undefined : date.toLocaleString();
+  return (
+    <time dateTime={iso} title={exact} className={className}>
+      {timeAgo(iso)}
+    </time>
+  );
+}
