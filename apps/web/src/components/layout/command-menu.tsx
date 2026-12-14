@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Laptop, Moon, Search, Sun } from 'lucide-react';
+import { Keyboard, Laptop, Moon, Search, Sun } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { KeyboardShortcutsDialog } from '@/components/layout/keyboard-shortcuts-dialog';
 import {
   CommandDialog,
   CommandEmpty,
@@ -11,6 +12,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
+import { shouldOpenShortcutsDialog } from '@/lib/keyboard-shortcuts';
 import { NAV_ITEMS } from '@/lib/nav';
 import { useTheme } from '@/lib/theme';
 
@@ -18,6 +20,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 
 export function CommandMenu() {
   const [open, setOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const navigate = useNavigate();
   const { setTheme } = useTheme();
 
@@ -26,6 +29,11 @@ export function CommandMenu() {
       if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((o) => !o);
+      } else if (shouldOpenShortcutsDialog(e)) {
+        // Do not stack the shortcuts dialog on top of another open dialog.
+        if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+        e.preventDefault();
+        setShortcutsOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -86,8 +94,21 @@ export function CommandMenu() {
               <CommandShortcut>auto</CommandShortcut>
             </CommandItem>
           </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Help">
+            <CommandItem
+              value="Keyboard shortcuts"
+              onSelect={() => run(() => setShortcutsOpen(true))}
+            >
+              <Keyboard />
+              Keyboard shortcuts
+              <CommandShortcut>?</CommandShortcut>
+            </CommandItem>
+          </CommandGroup>
         </CommandList>
       </CommandDialog>
+
+      <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </>
   );
 }
