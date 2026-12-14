@@ -172,6 +172,19 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     color: '#A788F8',
   },
   {
+    id: 'posthog',
+    name: 'PostHog',
+    category: 'Monitoring',
+    description: 'Product analytics, feature flags and experiments.',
+    features: [
+      'Read analytics, dashboards, feature flags and experiments',
+      'With changes allowed: create and update feature flags and experiments',
+    ],
+    url: 'https://mcp.posthog.com/mcp',
+    auth: ['oauth'],
+    color: '#1D4AFF',
+  },
+  {
     id: 'supabase',
     name: 'Supabase',
     category: 'Data & backend',

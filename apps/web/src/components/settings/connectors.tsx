@@ -93,6 +93,7 @@ const LOGOS = new Set([
   'gitlab',
   'huggingface',
   'sentry',
+  'posthog',
   'supabase',
   'neon',
   'stripe',
