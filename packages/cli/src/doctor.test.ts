@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkNodeVersion, formatChecks, parseVersion } from './doctor.js';
+import { checkGitBash, checkNodeVersion, formatChecks, parseVersion } from './doctor.js';
 
 describe('parseVersion', () => {
   it('extracts versions from typical CLI output', () => {
@@ -33,5 +33,30 @@ describe('formatChecks', () => {
     ]);
     expect(text).toContain('✔ git');
     expect(text).toContain('! Claude Code');
+  });
+});
+
+describe('checkGitBash', () => {
+  it('reports where Git Bash was found on Windows', () => {
+    const result = checkGitBash('win32', 'C:\\Program Files\\Git\\bin\\bash.exe');
+    expect(result).toEqual({
+      name: 'Git Bash',
+      ok: true,
+      detail: 'found at C:\\Program Files\\Git\\bin\\bash.exe',
+      required: true,
+    });
+  });
+
+  it('tells the user to install Git for Windows when Git Bash is missing', () => {
+    const result = checkGitBash('win32', null);
+    expect(result?.ok).toBe(false);
+    expect(result?.detail).toBe(
+      'not found — install Git for Windows so checks can run bash commands',
+    );
+  });
+
+  it('skips the check off Windows', () => {
+    expect(checkGitBash('linux', null)).toBeNull();
+    expect(checkGitBash('darwin', null)).toBeNull();
   });
 });

@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./find-bash": {
+      "types": "./dist/find-bash.d.ts",
+      "default": "./dist/find-bash.js"
     }
   },
   "files": [

@@ -2,6 +2,7 @@ import { exec } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { paint } from '@worklyn/shared/log';
+import { findGitBash } from '@worklyn/worker/find-bash';
 
 const execAsync = promisify(exec);
 
@@ -48,6 +49,22 @@ async function commandVersion(command: ProbedCommand): Promise<string | null> {
   }
 }
 
+/** Git Bash runs check commands on Windows (D171); other systems already have a POSIX shell. */
+export function checkGitBash(
+  platform: NodeJS.Platform = process.platform,
+  bash: string | null = findGitBash(),
+): CheckResult | null {
+  if (platform !== 'win32') return null;
+  return {
+    name: 'Git Bash',
+    ok: bash !== null,
+    detail: bash
+      ? `found at ${bash}`
+      : 'not found — install Git for Windows so checks can run bash commands',
+    required: true,
+  };
+}
+
 export async function runChecks(dataDir: string): Promise<CheckResult[]> {
   const [git, claude, codex, gemini] = await Promise.all([
     commandVersion('git'),
@@ -77,6 +94,7 @@ export async function runChecks(dataDir: string): Promise<CheckResult[]> {
   return [
     checkNodeVersion(),
     { name: 'git', ok: git !== null, detail: git ?? 'not found on PATH', required: true },
+    ...[checkGitBash()].filter((r): r is CheckResult => r !== null),
     ...(ais.length
       ? ais
       : [
