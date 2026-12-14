@@ -70,6 +70,14 @@ docker build -t worklyn .
 docker run -p 5690:5690 -v worklyn-data:/data worklyn
 ```
 
+**Docker Compose** (server only, same as above): a [`docker-compose.yml`](docker-compose.yml) at the repo root builds the image, publishes port 5690 and keeps data in a named volume, so it survives restarts:
+
+```bash
+docker compose up --build
+```
+
+It also includes a commented-out PostgreSQL variant if you would rather not use the built-in database.
+
 `pnpm build` builds everything and the npm package (output in `release/worklyn/`), including the worker package teammates install from your server. Releases are published to npm from GitHub (see [Releasing](#releasing)).
 
 ### Run from source (cloned from GitHub)

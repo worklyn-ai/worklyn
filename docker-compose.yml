@@ -1,0 +1,38 @@
+# Worklyn server with Docker Compose.
+#
+#   docker compose up --build
+#
+# Then open http://127.0.0.1:5690. Data lives in the named volume below, so it
+# survives `docker compose down` followed by `docker compose up`.
+# As with the plain Docker image, this runs the server only; agents run on
+# worker machines connected with `npx worklyn worker`.
+
+services:
+  worklyn:
+    build: .
+    ports:
+      - "5690:5690"
+    volumes:
+      - worklyn-data:/data
+    restart: unless-stopped
+    # To use PostgreSQL instead of the built-in SQLite database, uncomment
+    # the environment block and the db service below (and its volume).
+    # environment:
+    #   WORKLYN_DB_TYPE: postgres
+    #   WORKLYN_DB_URL: postgres://worklyn:worklyn@db:5432/worklyn
+    # depends_on:
+    #   - db
+
+  # db:
+  #   image: postgres:17-alpine
+  #   environment:
+  #     POSTGRES_USER: worklyn
+  #     POSTGRES_PASSWORD: worklyn
+  #     POSTGRES_DB: worklyn
+  #   volumes:
+  #     - worklyn-db:/var/lib/postgresql/data
+  #   restart: unless-stopped
+
+volumes:
+  worklyn-data:
+  # worklyn-db:
