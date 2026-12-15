@@ -42,6 +42,31 @@ if (resumeAt >= 0) {
 
 out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake-model' });
 
+// A shadow clone's review (D185): answers with FAKE_CLONE_VERDICT, saying what it was given.
+if (prompt.includes('## Whose clone you are')) {
+  const verdict = process.env.FAKE_CLONE_VERDICT ?? 'accept';
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: [
+      `Saw diff: ${prompt.includes('## The diff')}. Saw profile: ${prompt.includes('(their words)')}. Learned: ${prompt.includes('asked for in past reviews')}.`,
+      '',
+      '```worklyn-clone',
+      JSON.stringify({
+        verdict,
+        reason: verdict === 'accept' ? 'Meets the criteria.' : 'No test for the new file.',
+        feedback: verdict === 'accept' ? '' : 'Add a test for hello.txt.',
+      }),
+      '```',
+    ].join('\n'),
+    num_turns: 1,
+    total_cost_usd: 0,
+    usage: {},
+  });
+  process.exit(0);
+}
+
 // A skill session (D176) that asks before writing anything: it ends with a question.
 if (mode === 'skill-asks') {
   // Told to run the skill, or Worklyn's own kickoff (D177).

@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import type {
   AiChoice,
+  Clone,
+  CloneInput,
+  CloneReview,
   AiOverview,
   Attachment,
   Memory,
@@ -1552,5 +1555,30 @@ export function useSetChatChanges() {
     mutationFn: (chatChanges: ChatChanges) =>
       api<{ chatChanges: ChatChanges }>('PUT', '/api/settings/chat-changes', { chatChanges }),
     onSuccess: (s) => qc.setQueryData(['settings', 'chat-changes'], s),
+  });
+}
+
+/* ---------- Shadow clone (D185) ---------- */
+
+export function useClone() {
+  return useQuery({
+    queryKey: ['me', 'clone'],
+    queryFn: () => api<Clone>('GET', '/api/me/clone'),
+  });
+}
+
+export function useUpdateClone() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CloneInput) => api<Clone>('PUT', '/api/me/clone', input),
+    onSuccess: (c) => qc.setQueryData(['me', 'clone'], c),
+  });
+}
+
+/** The clone review of a task's latest attempt; refreshed with the task. */
+export function useCloneReview(taskId: string) {
+  return useQuery({
+    queryKey: ['tasks', 'clone-review', taskId],
+    queryFn: () => api<CloneReview | null>('GET', `/api/tasks/${taskId}/clone-review`),
   });
 }

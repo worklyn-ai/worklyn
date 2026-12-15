@@ -30,6 +30,7 @@ import { DeleteButton } from '@/components/delete-button';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { PeopleCard, usePeople } from '@/components/people/people';
 import { RunsOn } from '@/components/people/runs-on';
+import { CloneReviewCard } from '@/components/clone/clone-review';
 import { ActivityTimeline } from '@/components/tasks/activity-timeline';
 import { ConsoleView } from '@/components/tasks/console-view';
 import { ReworkDialog } from '@/components/tasks/rework-dialog';
@@ -643,6 +644,7 @@ export function TaskDetailPage() {
             </SpotlightCard>
           )}
 
+          {t.kind === 'work' && <CloneReviewCard task={t} />}
           <TryItCard task={t} events={events.data?.events ?? []} />
 
           {t.status === 'review' && (

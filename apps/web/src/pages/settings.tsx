@@ -23,6 +23,7 @@ import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { TeamSheet } from '@/components/team/team-sheet';
 import { UserAvatar } from '@/components/user-avatar';
 import { IntegrationsSection } from '@/components/settings/connectors';
+import { CloneCard } from '@/components/clone/clone-card';
 import { AiSettings } from '@/components/settings/ai-settings';
 import { TelegramCard } from '@/components/settings/telegram';
 import { Field } from '@/components/forms/field';
@@ -549,6 +550,7 @@ export function SettingsPage() {
         <h2 className="text-sm font-medium text-muted-foreground">Workspace</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <TeamCard />
+          <CloneCard />
           <TelegramCard />
           <AiToolsCard />
           <ChatChangesCard />

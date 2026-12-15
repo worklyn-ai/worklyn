@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { deleteGoal } from '../services/deletion.js';
 import { announceAssignment, assignGoal } from '../services/assign.js';
+import { recordHumanVerdict } from '../services/clone.js';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
@@ -143,7 +144,10 @@ export async function goalRoutes(
    * (never the default branch), which unlocks their dependents.
    */
   app.post<IdParams>('/api/tasks/:id/accept', async (request): Promise<Task> => {
-    assertNotPlan(await getTask(requireScope(request, db), request.params.id));
-    return acceptTask({ db, bus, fx, repos }, requireScope(request, db), request.params.id);
+    const scope = requireScope(request, db);
+    assertNotPlan(await getTask(scope, request.params.id));
+    // Compared with your clone's verdict (D185), before the accept changes the task.
+    await recordHumanVerdict(scope, request.params.id, 'accept');
+    return acceptTask({ db, bus, fx, repos }, scope, request.params.id);
   });
 }

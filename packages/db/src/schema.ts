@@ -558,7 +558,40 @@ export interface ShareLinksTable {
   views: Generated<number>;
 }
 
+/** A person's shadow clone (D185). */
+export interface ClonesTable {
+  user_id: string;
+  organization_id: string;
+  mode: Generated<string>;
+  profile: Generated<string>;
+  learned: Generated<string>;
+  compared: Generated<number>;
+  agreed: Generated<number>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One clone review of a task attempt, and what the person then decided (D185). */
+export interface CloneReviewsTable {
+  id: string;
+  organization_id: string;
+  task_id: string;
+  attempt: number;
+  user_id: string;
+  run_task_id: string;
+  status: Generated<string>;
+  verdict: string | null;
+  reason: Generated<string>;
+  feedback: Generated<string>;
+  acted: Generated<number>;
+  human_verdict: string | null;
+  agreed: number | null;
+  created_at: string;
+}
+
 export interface Database {
+  clones: ClonesTable;
+  clone_reviews: CloneReviewsTable;
   share_links: ShareLinksTable;
   task_notes: TaskNotesTable;
   project_secrets: ProjectSecretsTable;

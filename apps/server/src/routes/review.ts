@@ -26,6 +26,7 @@ import type { PullRequestOpener } from '../services/pull-requests.js';
 import type { SecretBox } from '../services/secrets.js';
 import { approvePlan, assertNotPlan, getTask, queueAttempt } from '../services/tasks.js';
 import { takeWaitingNotes } from '../services/task-notes.js';
+import { recordHumanVerdict } from '../services/clone.js';
 import {
   openGoalPullRequest,
   openTaskPullRequest,
@@ -176,6 +177,7 @@ export async function reviewRoutes(
     '/api/tasks/:id/approve-plan',
     async (request): Promise<Task> => {
       const scope = requireScope(request, db);
+      await recordHumanVerdict(scope, request.params.id, 'accept');
       await approvePlan(scope, request.params.id, String(request.body?.note ?? '').slice(0, 5000));
       bus.publish(scope.orgId, { type: 'task.updated', taskId: request.params.id });
       fx.dispatch();
@@ -202,6 +204,8 @@ export async function reviewRoutes(
             : 'Only a reviewed, conflicted, failed or accepted task can be reworked',
       );
     }
+    // Your clone learns from this, and its verdict is compared (D185).
+    await recordHumanVerdict(scope, task.id, 'changes', comment);
     // Notes queued while it ran (D148) go along, after the comment.
     const notes = await takeWaitingNotes(db, task.id);
     await queueAttempt(scope, task.id, {

@@ -345,6 +345,8 @@ export async function createTask(
     automationId?: string;
     /** Its id, made beforehand: its branch was prepared with files already (D162). */
     id?: string;
+    /** Runs only on this person's machines (a shadow clone's review, D185). */
+    pinnedUserId?: string;
   } = {},
 ): Promise<Task> {
   const kind = options.kind ?? 'work';
@@ -404,7 +406,12 @@ export async function createTask(
       .execute();
     await trx
       .insertInto('executions')
-      .values(newExecution(scope.orgId, id, 1, { planOnly: kind === 'work' && !!input.planFirst }))
+      .values(
+        newExecution(scope.orgId, id, 1, {
+          planOnly: kind === 'work' && !!input.planFirst,
+          ...(options.pinnedUserId && { pinnedUserId: options.pinnedUserId }),
+        }),
+      )
       .execute();
   });
   await audit(

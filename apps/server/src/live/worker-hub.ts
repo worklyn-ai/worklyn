@@ -30,6 +30,7 @@ import { nowIso } from '../services/context.js';
 import { COMMON } from '../services/default-agents.js';
 import { combineInstructions } from '../services/harness-agents.js';
 import { coAuthorFor } from '../services/connections.js';
+import { cloneRunFor } from '../services/clone.js';
 import { agentDesignerInstructions, chatInstructions } from '../services/chat.js';
 import {
   endingQuestion,
@@ -1767,6 +1768,8 @@ export class WorkerHub {
       taskTitle: string | null;
       baseBranch: string | null;
       designing: 'agent' | 'automation' | null;
+      /** A shadow clone's first-pass review (D185): its own instructions, on the task's branch. */
+      clone: string | null;
     } | null = null;
     if (row.kind === 'chat') {
       const about = await this.db
@@ -1790,10 +1793,12 @@ export class WorkerHub {
         .orderBy('name')
         .limit(30)
         .execute();
+      const clone = await cloneRunFor(this.db, row.taskId);
       chat = {
         agents,
-        taskTitle: about?.subject_title ?? null,
-        baseBranch: about?.subject_branch ?? null,
+        taskTitle: clone?.title ?? about?.subject_title ?? null,
+        baseBranch: clone?.branch ?? about?.subject_branch ?? null,
+        clone: clone?.instructions ?? null,
         // Drafting an agent (D100) or an automation (D110) with the AI.
         designing:
           about?.purpose === 'agent' || about?.purpose === 'automation' ? about.purpose : null,
@@ -1814,7 +1819,7 @@ export class WorkerHub {
     // Manager answers as itself. Never while drafting an agent or an automation.
     const answerRole = agentRoleSchema.parse(row.role);
     const specialist =
-      row.kind !== 'chat'
+      row.kind !== 'chat' || chat?.clone
         ? null
         : custom
           ? {
@@ -1954,8 +1959,9 @@ export class WorkerHub {
       agent: chat
         ? {
             role: agentRoleSchema.parse(row.role),
-            instructions:
-              chat.designing === 'agent'
+            instructions: chat.clone
+              ? chat.clone
+              : chat.designing === 'agent'
                 ? agentDesignerInstructions(row.project_name)
                 : chat.designing === 'automation'
                   ? automationDesignerInstructions(row.project_name, chat.agents)
@@ -1978,14 +1984,16 @@ export class WorkerHub {
                     ),
             allowedTools: ['Read', 'Grep', 'Glob'],
             // A draft needs only a quick look at the repo.
-            maxTurns: chat.designing
+            maxTurns: chat.clone
               ? 12
-              : specialist
-                ? Math.min(Math.max(specialist.maxTurns, 25), 40)
-                : // Room for a few changes in a service (D169); bigger work becomes a task.
-                  chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
-                  ? 40
-                  : 25,
+              : chat.designing
+                ? 12
+                : specialist
+                  ? Math.min(Math.max(specialist.maxTurns, 25), 40)
+                  : // Room for a few changes in a service (D169); bigger work becomes a task.
+                    chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
+                    ? 40
+                    : 25,
             engine,
             model,
             thinking: specialist ? thinking(specialist.thinking) : ('normal' as const),
