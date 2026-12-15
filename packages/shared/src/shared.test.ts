@@ -5,7 +5,7 @@ describe('healthResponseSchema', () => {
   it('accepts a valid health payload', () => {
     const parsed = healthResponseSchema.parse({
       status: 'ok',
-      version: '0.1.0',
+      version: '0.1.1',
       uptimeSeconds: 3,
     });
     expect(parsed.status).toBe('ok');

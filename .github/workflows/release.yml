@@ -1,6 +1,6 @@
 # Publishes the `worklyn` package to npm when a version tag is pushed (D170):
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v0.1.1 && git push origin v0.1.1
 #
 # npm trusted publishing: npm checks that the package was built by this workflow in this
 # repository, so no npm token is stored anywhere, and every version carries provenance.
