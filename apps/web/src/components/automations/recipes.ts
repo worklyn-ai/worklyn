@@ -96,7 +96,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'issue-to-review',
     icon: Workflow,
-    tint: 'from-blue-500/25 to-indigo-400/15 text-blue-600 dark:text-blue-300',
+    tint: 'bg-blue-500/12 text-blue-600 dark:text-blue-300',
     blurb:
       'A new issue in your tracker is built, checked by an AI reviewer, and opened as a pull request.',
     usesCommand: false,
@@ -159,7 +159,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'nightly-fix-reviewed',
     icon: Workflow,
-    tint: 'from-emerald-500/25 to-cyan-400/15 text-emerald-600 dark:text-emerald-300',
+    tint: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
     blurb: 'Tests every night; if they fail an agent fixes them and an AI reviewer checks the fix.',
     usesCommand: true,
     draft: {
@@ -208,7 +208,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'nightly-tests',
     icon: FlaskConical,
-    tint: 'from-emerald-500/25 to-teal-400/15 text-emerald-600 dark:text-emerald-300',
+    tint: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
     blurb: 'Runs your tests every night. Only when they fail does an agent fix them.',
     usesCommand: true,
     draft: {
@@ -232,7 +232,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'morning-brief',
     icon: Sunrise,
-    tint: 'from-amber-500/25 to-orange-400/15 text-amber-600 dark:text-amber-300',
+    tint: 'bg-amber-500/12 text-amber-600 dark:text-amber-300',
     blurb: 'A short summary of what changed, waiting in your Inbox each workday.',
     usesCommand: false,
     draft: {
@@ -253,7 +253,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'package-updates',
     icon: PackageCheck,
-    tint: 'from-sky-500/25 to-blue-400/15 text-sky-600 dark:text-sky-300',
+    tint: 'bg-sky-500/12 text-sky-600 dark:text-sky-300',
     blurb: 'Safe package updates each week, tested and ready for your review.',
     usesCommand: false,
     draft: {
@@ -277,7 +277,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'security-review',
     icon: ShieldCheck,
-    tint: 'from-rose-500/25 to-red-400/15 text-rose-600 dark:text-rose-300',
+    tint: 'bg-rose-500/12 text-rose-600 dark:text-rose-300',
     blurb: 'Every Friday, a read-only look at the week’s changes for security issues.',
     usesCommand: false,
     draft: {
@@ -298,7 +298,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'docs-in-sync',
     icon: BookOpenText,
-    tint: 'from-violet-500/25 to-fuchsia-400/15 text-violet-600 dark:text-violet-300',
+    tint: 'bg-teal-500/12 text-teal-600 dark:text-teal-300',
     blurb: 'Keeps the README and docs in step with the week’s code changes.',
     usesCommand: false,
     draft: {
@@ -323,7 +323,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'weekly-status',
     icon: ClipboardList,
-    tint: 'from-indigo-500/25 to-blue-400/15 text-indigo-600 dark:text-indigo-300',
+    tint: 'bg-blue-500/12 text-blue-600 dark:text-blue-300',
     blurb:
       'A weekly status report from the project and your tracker, posted where your team reads.',
     usesCommand: false,
@@ -348,7 +348,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'triage-issues',
     icon: Tags,
-    tint: 'from-cyan-500/25 to-teal-400/15 text-cyan-600 dark:text-cyan-300',
+    tint: 'bg-cyan-500/12 text-cyan-600 dark:text-cyan-300',
     blurb: 'New issues get a label, a priority and a suggested owner every morning.',
     usesCommand: false,
     draft: {
@@ -372,7 +372,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'release-notes',
     icon: ScrollText,
-    tint: 'from-pink-500/25 to-rose-400/15 text-pink-600 dark:text-pink-300',
+    tint: 'bg-pink-500/12 text-pink-600 dark:text-pink-300',
     blurb: 'Release notes drafted from the week’s changes, saved for your review.',
     usesCommand: false,
     draft: {
@@ -396,7 +396,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'stale-tasks',
     icon: Archive,
-    tint: 'from-slate-500/25 to-zinc-400/15 text-slate-600 dark:text-slate-300',
+    tint: 'bg-slate-500/12 text-slate-600 dark:text-slate-300',
     blurb: 'Tasks idle for a month get a friendly nudge in your tracker, every Monday.',
     usesCommand: false,
     draft: {
@@ -421,7 +421,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'review-commits',
     icon: GitCommitHorizontal,
-    tint: 'from-orange-500/25 to-amber-400/15 text-orange-600 dark:text-orange-300',
+    tint: 'bg-orange-500/12 text-orange-600 dark:text-orange-300',
     blurb: 'Every new commit on main gets a quick read-only review for bugs and risks.',
     usesCommand: false,
     draft: {
@@ -442,7 +442,7 @@ export const RECIPES: Recipe[] = [
   {
     id: 'explain-failures',
     icon: LifeBuoy,
-    tint: 'from-red-500/25 to-orange-400/15 text-red-600 dark:text-red-300',
+    tint: 'bg-red-500/12 text-red-600 dark:text-red-300',
     blurb: 'When a task fails, get a plain explanation of why and what to do next.',
     usesCommand: false,
     draft: {

@@ -105,7 +105,7 @@ export function AutomationDesigner({
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
         {messages.length === 0 ? (
           <div className="m-auto flex max-w-md flex-col items-center text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/30 to-primary/20 ring-1 ring-amber-400/30">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-400/30">
               <Sparkles className="size-5 text-amber-600 dark:text-amber-300" aria-hidden />
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Say what should happen</p>

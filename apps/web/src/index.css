@@ -6,69 +6,61 @@
 /* ---------- Design tokens ---------- */
 
 :root {
+  /* Calm and neutral (D179): greys without a tint, ink buttons like the logo's black, and the
+     logo's ember for the few brand touches (focus, progress, selection). */
   --radius: 0.875rem;
-  --background: oklch(0.985 0.003 280);
-  --foreground: oklch(0.2 0.02 280);
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.18 0 0);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.02 280);
+  --card-foreground: oklch(0.18 0 0);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.02 280);
-  --primary: oklch(0.56 0.23 300);
+  --popover-foreground: oklch(0.18 0 0);
+  --primary: oklch(0.2 0 0);
   --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.008 280);
-  --secondary-foreground: oklch(0.27 0.02 280);
-  --muted: oklch(0.96 0.008 280);
-  --muted-foreground: oklch(0.52 0.02 280);
-  --accent: oklch(0.95 0.02 300);
-  --accent-foreground: oklch(0.32 0.1 300);
+  --secondary: oklch(0.965 0 0);
+  --secondary-foreground: oklch(0.22 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.2 0 0);
   --destructive: oklch(0.58 0.22 27);
   --success: oklch(0.64 0.17 155);
   --warning: oklch(0.78 0.16 75);
-  --border: oklch(0.2 0.02 280 / 9%);
-  --input: oklch(0.885 0.003 286);
-  --ring: oklch(0.56 0.23 300);
-  --sidebar: oklch(0.975 0.004 280 / 75%);
-  --glass: oklch(1 0 0 / 70%);
-  --glass-highlight: oklch(1 0 0 / 80%);
-  --aurora-1: oklch(0.72 0.17 300 / 22%);
-  --aurora-2: oklch(0.78 0.13 200 / 20%);
-  --aurora-3: oklch(0.8 0.14 52 / 16%);
+  --border: oklch(0 0 0 / 8%);
+  --input: oklch(0.9 0 0);
+  --ring: oklch(0.68 0.19 45);
+  --sidebar: oklch(0.975 0 0);
+  --glass: oklch(1 0 0);
+  --glass-highlight: transparent;
   /* The logo's ember (D158), as on worklyn.team. */
   --ember: #e8590c;
-  --grid-line: oklch(0.2 0.02 280 / 5%);
-  --spotlight: oklch(0.56 0.23 300 / 10%);
 }
 
 .dark {
-  --background: oklch(0.13 0.012 280);
-  --foreground: oklch(0.96 0.005 280);
-  --card: oklch(0.175 0.014 280);
-  --card-foreground: oklch(0.96 0.005 280);
-  --popover: oklch(0.18 0.014 280);
-  --popover-foreground: oklch(0.96 0.005 280);
-  --primary: oklch(0.7 0.18 300);
-  --primary-foreground: oklch(0.14 0.02 280);
-  --secondary: oklch(0.23 0.016 280);
-  --secondary-foreground: oklch(0.96 0.005 280);
-  --muted: oklch(0.23 0.016 280);
-  --muted-foreground: oklch(0.68 0.018 280);
-  --accent: oklch(0.26 0.04 300);
-  --accent-foreground: oklch(0.93 0.04 300);
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.96 0 0);
+  --card: oklch(0.18 0 0);
+  --card-foreground: oklch(0.96 0 0);
+  --popover: oklch(0.19 0 0);
+  --popover-foreground: oklch(0.96 0 0);
+  --primary: oklch(0.96 0 0);
+  --primary-foreground: oklch(0.17 0 0);
+  --secondary: oklch(0.23 0 0);
+  --secondary-foreground: oklch(0.96 0 0);
+  --muted: oklch(0.23 0 0);
+  --muted-foreground: oklch(0.7 0 0);
+  --accent: oklch(0.24 0 0);
+  --accent-foreground: oklch(0.96 0 0);
   --destructive: oklch(0.66 0.2 25);
   --success: oklch(0.74 0.16 155);
   --warning: oklch(0.82 0.15 80);
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 10%);
-  --ring: oklch(0.7 0.18 300);
-  --sidebar: oklch(0.15 0.013 280 / 70%);
-  --glass: oklch(0.19 0.015 280 / 55%);
-  --glass-highlight: oklch(1 0 0 / 7%);
-  --aurora-1: oklch(0.55 0.22 300 / 28%);
-  --aurora-2: oklch(0.6 0.14 210 / 20%);
-  --aurora-3: oklch(0.66 0.18 50 / 16%);
+  --ring: oklch(0.72 0.17 50);
+  --sidebar: oklch(0.16 0 0);
+  --glass: oklch(0.18 0 0);
+  --glass-highlight: transparent;
   --ember: #ff7a1a;
-  --grid-line: oklch(1 0 0 / 4%);
-  --spotlight: oklch(0.7 0.18 300 / 12%);
 }
 
 @theme inline {
@@ -122,106 +114,16 @@
       'cv11' 1;
   }
   ::selection {
-    background: color-mix(in oklab, var(--primary) 30%, transparent);
+    background: color-mix(in oklab, var(--ember) 28%, transparent);
   }
 }
 
 /* ---------- Premium utilities ---------- */
 
-/* Frosted glass surface: hairline border + 1px top highlight. No drop shadow — depth comes
-   from surface contrast, which reads cleaner and more premium. */
+/* A card surface: solid, with a hairline border and no shadow (D179). */
 @utility glass {
   background: var(--glass);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 0 var(--glass-highlight);
-}
-
-/* Brand gradient text. */
-@utility text-gradient {
-  background: linear-gradient(
-    100deg,
-    var(--foreground) 10%,
-    color-mix(in oklab, var(--primary) 85%, var(--foreground)) 55%,
-    oklch(0.75 0.14 210) 95%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* Cursor-following highlight: set --x/--y on the element (see SpotlightCard). */
-.spotlight {
-  position: relative;
-  isolation: isolate;
-}
-.spotlight::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  opacity: 0;
-  transition: opacity 300ms ease;
-  background: radial-gradient(
-    420px circle at var(--x, 50%) var(--y, 50%),
-    var(--spotlight),
-    transparent 45%
-  );
-}
-.spotlight:hover::before {
-  opacity: 1;
-}
-
-/* ---------- Ambient background ---------- */
-
-.backdrop-grid {
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black 30%, transparent 75%);
-}
-
-.aurora-blob {
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(80px);
-  will-change: transform;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .aurora-blob {
-    animation: aurora-drift 22s ease-in-out infinite alternate;
-  }
-  .aurora-blob:nth-child(2) {
-    animation-duration: 28s;
-    animation-delay: -6s;
-  }
-  .aurora-blob:nth-child(3) {
-    animation-duration: 34s;
-    animation-delay: -12s;
-  }
-}
-
-@keyframes aurora-drift {
-  0% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(6%, 4%, 0) scale(1.12);
-  }
-  100% {
-    transform: translate3d(-5%, 8%, 0) scale(0.95);
-  }
-}
-
-/* Subtle film grain to avoid gradient banding. */
-.noise {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
-  opacity: 0.035;
-  mix-blend-mode: overlay;
 }
 
 /* Thin, unobtrusive scrollbars. */
@@ -242,50 +144,6 @@
   opacity: 0.08;
 }
 
-/* A light that travels around a card's hairline border. */
-@property --beam-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
-.border-beam {
-  position: relative;
-}
-.border-beam::before {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: conic-gradient(
-    from var(--beam-angle),
-    transparent 0deg,
-    transparent 270deg,
-    var(--primary) 320deg,
-    oklch(0.78 0.13 200) 350deg,
-    transparent 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .border-beam::before {
-    animation: beam-spin 7s linear infinite;
-  }
-}
-@keyframes beam-spin {
-  to {
-    --beam-angle: 360deg;
-  }
-}
-
 /* Loading placeholders: a soft shimmer, not a blinking block. */
 .skeleton {
   background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
@@ -304,7 +162,7 @@
   position: absolute;
   inset: 0;
   width: 40%;
-  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  background: linear-gradient(90deg, transparent, var(--ember), transparent);
 }
 @media (prefers-reduced-motion: no-preference) {
   .skeleton {

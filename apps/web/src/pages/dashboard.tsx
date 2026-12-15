@@ -138,7 +138,7 @@ function GettingStarted({
       </div>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-muted">
         <motion.div
-          className="h-full rounded-full bg-gradient-to-r from-primary to-ember"
+          className="h-full rounded-full bg-ember"
           initial={{ width: 0 }}
           animate={{ width: `${(doneCount / steps.length) * 100}%` }}
           transition={{ duration: 1, ease: [0.22, 1, 0.36, 1], delay: 0.3 }}
@@ -271,7 +271,7 @@ export function DashboardPage() {
           <Sparkles className="h-3.5 w-3.5" />
           AI workforce, human in control
         </div>
-        <h1 className="text-gradient mt-4 text-4xl font-semibold tracking-tight md:text-5xl">
+        <h1 className="mt-4 text-4xl font-semibold tracking-tight md:text-5xl">
           {greeting()}
           {firstName ? `, ${firstName}` : ''}.
         </h1>

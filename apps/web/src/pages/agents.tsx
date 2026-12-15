@@ -88,7 +88,7 @@ function Grid({ agents, onEdit }: { agents: Agent[]; onEdit: (a: Agent) => void 
 const SAMPLE_LOOKS = [
   { body: 'qa', color: '#f87171' },
   { body: 'frontend', color: '#f472b6' },
-  { body: 'manager', color: '#a78bfa' },
+  { body: 'manager', color: '#94a3b8' },
 ] as const;
 
 export function AgentsPage() {

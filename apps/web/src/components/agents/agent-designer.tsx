@@ -129,8 +129,8 @@ export function AgentDesigner({
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
         {messages.length === 0 ? (
           <div className="m-auto flex max-w-md flex-col items-center text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/25 to-teal-400/20 ring-1 ring-primary/20">
-              <Sparkles className="size-5 text-primary" aria-hidden />
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-muted ring-1 ring-border">
+              <Sparkles className="size-5 text-ember" aria-hidden />
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Describe the agent you want</p>
             <p className="mt-1 text-sm text-muted-foreground">

@@ -67,7 +67,7 @@ export function ProgressBar({ merged, total }: { merged: number; total: number }
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-muted">
       <motion.div
-        className="h-full rounded-full bg-gradient-to-r from-primary to-ember"
+        className="h-full rounded-full bg-ember"
         initial={{ width: 0 }}
         animate={{ width: `${pct}%` }}
         transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}

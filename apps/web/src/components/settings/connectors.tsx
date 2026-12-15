@@ -124,7 +124,7 @@ export function ConnectorTile({
         size === 'lg' ? 'size-11 rounded-[13px] text-base' : 'size-9 rounded-[10px] text-[13px]',
       )}
       style={{
-        background: `linear-gradient(145deg, ${entry.color}, color-mix(in oklab, ${entry.color} 78%, black))`,
+        background: entry.color,
         color: inkOn(entry.color),
       }}
     >

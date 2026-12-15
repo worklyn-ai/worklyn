@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 
 /** One accent color per role: head tint, signal lights, eyes and live glows. */
 export const ROLE_STYLE: Record<AgentRole, { glow: string; icon: LucideIcon }> = {
-  manager: { glow: '#a78bfa', icon: Crown },
+  manager: { glow: '#ff7a1a', icon: Crown },
   architect: { glow: '#38bdf8', icon: Ruler },
   backend: { glow: '#34d399', icon: Server },
   frontend: { glow: '#fb923c', icon: Palette },

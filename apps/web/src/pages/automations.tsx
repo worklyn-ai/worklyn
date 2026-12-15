@@ -176,7 +176,7 @@ function AutomationCard({ automation: a, onOpen }: { automation: Automation; onO
           className={cn(
             'relative flex size-11 shrink-0 items-center justify-center rounded-2xl ring-1 transition-colors',
             a.enabled
-              ? 'bg-gradient-to-br from-amber-400/25 to-primary/15 text-amber-600 ring-amber-400/30 dark:text-amber-300'
+              ? 'bg-amber-400/15 text-amber-600 ring-amber-400/30 dark:text-amber-300'
               : 'bg-muted text-muted-foreground ring-border',
           )}
         >
@@ -328,7 +328,7 @@ function RecipeCard({ recipe, onPick }: { recipe: Recipe; onPick: () => void }) 
     >
       <span
         className={cn(
-          'flex size-10 items-center justify-center rounded-xl bg-gradient-to-br ring-1 ring-border',
+          'flex size-10 items-center justify-center rounded-xl ring-1 ring-border',
           recipe.tint,
         )}
       >

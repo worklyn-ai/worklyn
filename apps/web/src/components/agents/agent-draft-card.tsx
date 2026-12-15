@@ -81,7 +81,7 @@ export function AgentDraftCard({
         aria-hidden
         className="pointer-events-none absolute inset-x-0 top-0 h-16 opacity-60"
         style={{
-          background: `linear-gradient(180deg, ${draftLook(draft).color}1f, transparent)`,
+          background: `${draftLook(draft).color}14`,
         }}
       />
       <div className="relative flex items-start gap-3">

@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import { Cpu, GitBranch, LockKeyhole, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { AGENT_ROLES } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { Backdrop } from '@/components/effects/backdrop';
 import { AgentOrbit } from '@/components/effects/agent-orbit';
 import { RobotField } from '@/components/effects/robot-field';
 import { Logo } from '@/components/layout/logo';
@@ -25,7 +24,6 @@ export function AuthLayout({
 }) {
   return (
     <div className="relative flex min-h-screen items-start justify-center px-4 pb-10 pt-[8vh] lg:pt-[14vh]">
-      <Backdrop />
       <RobotField />
       <div className="grid w-full max-w-5xl items-start gap-12 lg:grid-cols-2">
         <motion.section
@@ -36,7 +34,7 @@ export function AuthLayout({
         >
           <Logo />
           <div>
-            <h1 className="text-gradient text-5xl font-semibold leading-[1.05] tracking-tight">
+            <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight">
               Your AI software team, supervised.
             </h1>
             <p className="mt-4 max-w-md text-lg text-muted-foreground">
@@ -63,7 +61,7 @@ export function AuthLayout({
         </motion.section>
 
         <motion.section
-          className="glass border-beam mx-auto w-full max-w-md rounded-3xl p-8 sm:p-10"
+          className="glass mx-auto w-full max-w-md rounded-3xl p-8 sm:p-10"
           initial={{ opacity: 0, y: 16, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}

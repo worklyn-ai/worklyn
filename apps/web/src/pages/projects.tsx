@@ -50,7 +50,7 @@ import { CardsLoading } from '@/components/ui/loading';
 
 /** Monogram accents (ring + letter color), picked by name. */
 const TONES = [
-  'ring-violet-400/60 text-violet-500 dark:text-violet-300',
+  'ring-stone-400/60 text-stone-600 dark:text-stone-300',
   'ring-sky-400/60 text-sky-600 dark:text-sky-300',
   'ring-emerald-400/60 text-emerald-600 dark:text-emerald-300',
   'ring-orange-400/60 text-orange-600 dark:text-orange-300',

@@ -71,7 +71,7 @@ export const KINDS: { kind: Kind; label: string; hint: string; icon: typeof Bot;
       label: 'If',
       hint: 'Go one way or the other',
       icon: GitBranch,
-      tint: 'text-violet-600 bg-violet-500/10 dark:text-violet-400',
+      tint: 'text-teal-600 bg-teal-500/10 dark:text-teal-400',
     },
     {
       kind: 'tool',
@@ -85,7 +85,7 @@ export const KINDS: { kind: Kind; label: string; hint: string; icon: typeof Bot;
       label: 'Ship',
       hint: 'Open a pull request, or accept the work',
       icon: GitPullRequest,
-      tint: 'text-indigo-600 bg-indigo-500/10 dark:text-indigo-400',
+      tint: 'text-emerald-600 bg-emerald-500/10 dark:text-emerald-400',
     },
     {
       kind: 'notify',
@@ -849,7 +849,7 @@ function StepList({
             </motion.div>
 
             {step.kind === 'if' && (
-              <div className="mt-2 ml-4 grid gap-3 border-l-2 border-violet-500/30 pl-4 sm:grid-cols-2">
+              <div className="mt-2 ml-4 grid gap-3 border-l-2 border-teal-500/30 pl-4 sm:grid-cols-2">
                 {(['then', 'else'] as const).map((branch) => (
                   <div key={branch} className="flex min-w-0 flex-col gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Backdrop } from '@/components/effects/backdrop';
 import { LogoMark } from '@/components/layout/logo';
 import { Button } from '@/components/ui/button';
 import { useMe, useSetupStatus } from '@/lib/queries';
@@ -12,7 +11,6 @@ import { SetupPage } from '@/pages/auth/setup-page';
 function Splash() {
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <Backdrop />
       <div role="status" aria-label="Loading Worklyn">
         <LogoMark size={64} working />
       </div>
@@ -23,7 +21,6 @@ function Splash() {
 function Unreachable({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
-      <Backdrop />
       <div className="text-lg font-semibold">Can't reach the Worklyn server</div>
       <p className="max-w-sm text-sm text-muted-foreground">
         Make sure <code className="font-mono">worklyn</code> is running, then try again.

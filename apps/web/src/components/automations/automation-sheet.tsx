@@ -517,7 +517,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
   return (
     <>
       <SheetHeader className="flex-row items-center gap-4 border-b">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/30 to-primary/20 ring-1 ring-amber-400/30">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-400/30">
           <CalendarSync className="size-5 text-amber-600 dark:text-amber-300" aria-hidden />
         </span>
         <div className="min-w-0">

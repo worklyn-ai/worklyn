@@ -4,7 +4,6 @@ import { useLocation, useOutlet, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { MyAccountsSheet } from '@/components/accounts/my-accounts-sheet';
 import { useMyAccountsOpen } from '@/lib/accounts';
-import { Backdrop } from '@/components/effects/backdrop';
 import { AppSidebar } from '@/components/layout/app-sidebar';
 import { CommandMenu } from '@/components/layout/command-menu';
 import { ConnectionBanner } from '@/components/layout/connection-banner';
@@ -57,12 +56,11 @@ export function AppShell() {
   return (
     <AgentDirectoryProvider agents={agents.data}>
       <div className="relative flex min-h-screen">
-        <Backdrop />
         <ConnectionBanner status={status} recovered={recovered} />
         <AppSidebar status={status} {...(version !== undefined && { version })} />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-20 flex items-center gap-4 border-b bg-background/40 px-4 py-3 backdrop-blur-xl md:px-8">
+          <header className="sticky top-0 z-20 flex items-center gap-4 border-b bg-background/85 px-4 py-3 backdrop-blur-md md:px-8">
             <div className="md:hidden">
               <Logo />
             </div>

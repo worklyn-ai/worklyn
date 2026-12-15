@@ -161,7 +161,7 @@ const TEMPLATES: { label: string; values: Partial<FormValues> }[] = [
       role: 'architect',
       ai: { engine: 'claude', model: 'opus' },
       thinking: 'deep',
-      look: { body: 'manager', color: '#a78bfa' },
+      look: { body: 'manager', color: '#94a3b8' },
       allowedTools: ['Read', 'Glob', 'Grep', 'Write'],
       instructions: `You handle the hardest design questions on this team.
 
