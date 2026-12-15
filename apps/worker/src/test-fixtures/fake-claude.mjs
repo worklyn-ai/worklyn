@@ -42,6 +42,34 @@ if (resumeAt >= 0) {
 
 out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake-model' });
 
+// A skill session (D176) that asks before writing anything: it ends with a question.
+if (mode === 'skill-asks') {
+  const told = prompt.includes('## Run the skill /plan-project');
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: [
+      `Told to run the skill: ${told}. Which users first?`,
+      '',
+      '```worklyn-proposal',
+      JSON.stringify({
+        kind: 'choices',
+        question: 'Who uses it first?',
+        options: [
+          { label: 'Staff', description: 'Internal', recommended: true },
+          { label: 'Customers', description: 'External' },
+        ],
+      }),
+      '```',
+    ].join('\n'),
+    num_turns: 1,
+    total_cost_usd: 0,
+    usage: {},
+  });
+  process.exit(0);
+}
+
 // /commands in chat (D175): say what the run was given to run skills with.
 if (mode === 'skills') {
   const allow = settings.permissions?.allow ?? [];

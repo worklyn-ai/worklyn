@@ -19,6 +19,7 @@ import {
   Square,
   Timer,
   ListChecks,
+  HelpCircle,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -49,6 +50,7 @@ import {
   useRetryTask,
   useTask,
   useTaskAction,
+  useConversation,
   useTaskConversation,
   useSetTaskAi,
   useTaskEvents,
@@ -109,6 +111,34 @@ function TaskChat({
       onConversation={() => void conv.refetch()}
       className="-mx-5 -mb-5 h-[620px] lg:h-auto lg:min-h-0 lg:flex-1"
     />
+  );
+}
+
+/**
+ * A skill session waiting for the person (D176): the agent ended its run with a question, which
+ * is in the task's chat as options to click. Shown until it is answered.
+ */
+function WaitingQuestion({ taskId, onAnswer }: { taskId: string; onAnswer: () => void }) {
+  const conv = useTaskConversation(taskId);
+  const detail = useConversation(conv.data?.id ?? null);
+  const last = detail.data?.messages.at(-1);
+  if (!last || last.role !== 'assistant' || last.proposal?.kind !== 'choices') return null;
+  if (last.proposalResult?.choice) return null;
+  return (
+    <SpotlightCard className="min-w-0 border-primary/40 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-primary">
+            <HelpCircle className="h-4 w-4" />
+            The agent is waiting for your answer
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">{last.proposal.question}</p>
+        </div>
+        <Button size="sm" onClick={onAnswer}>
+          Answer
+        </Button>
+      </div>
+    </SpotlightCard>
   );
 }
 
@@ -571,7 +601,9 @@ export function TaskDetailPage() {
                 <MessageSquareReply className="h-4 w-4" />
                 {/^(Your previous attempt|Continue this task\.)/.test(e.feedback)
                   ? `Carrying on in attempt ${e.attempt}`
-                  : `Your feedback for attempt ${e.attempt}`}
+                  : e.feedback.startsWith('Your question: ')
+                    ? `Your answer for attempt ${e.attempt}`
+                    : `Your feedback for attempt ${e.attempt}`}
               </h2>
               <p className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground">{e.feedback}</p>
             </SpotlightCard>
@@ -579,6 +611,9 @@ export function TaskDetailPage() {
 
           <TryItCard task={t} events={events.data?.events ?? []} />
 
+          {t.status === 'review' && (
+            <WaitingQuestion taskId={t.id} onAnswer={() => setView('chat')} />
+          )}
           {e?.summary && <AgentSummary text={e.summary} plan={e.planOnly} />}
           <SecretRequestCard task={t} />
           <TaskNotes task={t} />

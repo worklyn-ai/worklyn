@@ -64,6 +64,24 @@ interface Row {
   result?: ToolResult;
 }
 
+/**
+ * An agent's message without the machine-readable block a question or suggestion is sent in
+ * (D174, D176): a question shows as its text, anything else as a pointer to the chat.
+ */
+export function readableMessage(text: string): string {
+  return text.replace(/```worklyn-proposal\s*\n([\s\S]*?)\n```/g, (_, body: string) => {
+    try {
+      const p = JSON.parse(body) as { kind?: unknown; question?: unknown };
+      if (p.kind === 'choices' && typeof p.question === 'string') {
+        return `**Question for you:** ${p.question} (answer it in the Chat tab)`;
+      }
+    } catch {
+      /* not JSON: shown as a suggestion */
+    }
+    return '(A suggestion: see the Chat tab)';
+  });
+}
+
 /** Pairs tool results with their tool call so each action reads as one row. */
 function toRows(events: ExecutionEvent[]): Row[] {
   const rows: Row[] = [];
@@ -200,7 +218,7 @@ function EventRow({ row, live }: { row: Row; live: boolean }) {
     case 'tool_use':
       return <ToolRow use={e} result={row.result} live={live} />;
     case 'message':
-      return <TextRow icon={MessageSquare} text={e.text} />;
+      return <TextRow icon={MessageSquare} text={readableMessage(e.text)} />;
     case 'thinking':
       return <TextRow icon={Brain} text={e.text} tone="muted" />;
     case 'started':

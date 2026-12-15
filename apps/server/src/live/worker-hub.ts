@@ -31,6 +31,12 @@ import { COMMON } from '../services/default-agents.js';
 import { combineInstructions } from '../services/harness-agents.js';
 import { coAuthorFor } from '../services/connections.js';
 import { agentDesignerInstructions, chatInstructions } from '../services/chat.js';
+import {
+  endingQuestion,
+  skillAnswerPrompt,
+  skillCommand,
+  skillSessionNote,
+} from '../services/skill-sessions.js';
 import { automationDesignerInstructions } from '../services/automation-designer.js';
 import { handoffBlock } from '../services/handoff.js';
 import { memoryBlock, REMEMBER_INSTRUCTION } from '../services/memory.js';
@@ -1089,6 +1095,16 @@ export class WorkerHub {
           msg.status === 'succeeded' &&
           msg.changes.length === 0 &&
           Number(e.plan_only) !== 1 &&
+          // A skill session that asked a question waits for the answer (D176).
+          !endingQuestion(
+            (
+              await this.db
+                .selectFrom('executions')
+                .select('summary')
+                .where('id', '=', e.id)
+                .executeTakeFirst()
+            )?.summary ?? null,
+          ) &&
           !!(await this.db
             .selectFrom('tasks')
             .select('id')
@@ -1394,7 +1410,13 @@ export class WorkerHub {
       // An automation's run takes only an idle machine, one at a time (D110).
       // A machine's load counts runs being prepared for it too (D133).
       // A chat follow-up prefers the machine holding its earlier session (D137).
-      const session = q.kind === 'chat' ? await this.chatSession(q.task_id) : null;
+      // A skill session's answer (D176) continues the session that asked, the same way.
+      const session =
+        q.kind === 'chat'
+          ? await this.chatSession(q.task_id)
+          : q.kind === 'work' && q.attempt > 1
+            ? await this.skillSession(q.task_id, q.id)
+            : null;
       const conn = eligible
         .filter((c) => (q.automation_id ? this.load(c) === 0 : this.load(c) < c.maxConcurrency))
         .sort(
@@ -1499,6 +1521,68 @@ export class WorkerHub {
    * The earlier answer in the same chat (D137), when its AI session can be continued: same
    * agent, finished well, with a session id. The new prompt is only the new message.
    */
+  /**
+   * The AI session a skill session's next attempt continues (D176): the attempt before it,
+   * if it finished, and the answer to send it.
+   */
+  private async skillSession(
+    taskId: string,
+    executionId: string,
+  ): Promise<{ workerId: string; engine: string; sessionId: string; prompt: string } | null> {
+    const task = await this.db
+      .selectFrom('tasks')
+      .innerJoin('projects', 'projects.id', 'tasks.project_id')
+      .select(['tasks.description', 'projects.harness_enabled'])
+      .where('tasks.id', '=', taskId)
+      .executeTakeFirst();
+    if (!task || task.harness_enabled !== 1 || !skillCommand(task.description)) return null;
+    const now = await this.db
+      .selectFrom('executions')
+      .select(['attempt', 'feedback', 'plan_only'])
+      .where('id', '=', executionId)
+      .executeTakeFirst();
+    if (!now?.feedback?.trim() || Number(now.plan_only) === 1) return null;
+    const before = await this.db
+      .selectFrom('executions')
+      .select(['id', 'status', 'worker_id', 'engine'])
+      .where('task_id', '=', taskId)
+      .where('attempt', '<', now.attempt)
+      .orderBy('attempt', 'desc')
+      .executeTakeFirst();
+    if (before?.status !== 'succeeded' || !before.worker_id || !before.engine) return null;
+    const sessionId = await this.sessionIdOf(before.id);
+    if (!sessionId) return null;
+    return {
+      workerId: before.worker_id,
+      engine: before.engine,
+      sessionId,
+      prompt: skillAnswerPrompt(now.feedback.trim()),
+    };
+  }
+
+  /** The AI session id a run reported in its "started" event, among its first few. */
+  private async sessionIdOf(executionId: string): Promise<string | null> {
+    const first = await this.db
+      .selectFrom('execution_events')
+      .select('event')
+      .where('execution_id', '=', executionId)
+      .orderBy('seq')
+      .limit(20)
+      .execute();
+    for (const row of first) {
+      try {
+        const ev = JSON.parse(row.event) as { type?: unknown; sessionId?: unknown };
+        if (ev.type === 'started') {
+          const id = typeof ev.sessionId === 'string' ? ev.sessionId : null;
+          return id && /^[A-Za-z0-9_.:-]{1,200}$/.test(id) ? id : null;
+        }
+      } catch {
+        /* not JSON: skip */
+      }
+    }
+    return null;
+  }
+
   private async chatSession(taskId: string): Promise<{
     workerId: string;
     engine: string;
@@ -1550,27 +1634,8 @@ export class WorkerHub {
       .orderBy('attempt', 'desc')
       .executeTakeFirst();
     if (!run?.worker_id || !run.engine) return null;
-    // The session id comes in the run's "started" event, among its first few.
-    const first = await this.db
-      .selectFrom('execution_events')
-      .select('event')
-      .where('execution_id', '=', run.id)
-      .orderBy('seq')
-      .limit(20)
-      .execute();
-    let sessionId: string | null = null;
-    for (const row of first) {
-      try {
-        const ev = JSON.parse(row.event) as { type?: unknown; sessionId?: unknown };
-        if (ev.type === 'started') {
-          sessionId = typeof ev.sessionId === 'string' ? ev.sessionId : null;
-          break;
-        }
-      } catch {
-        /* not JSON: skip */
-      }
-    }
-    if (!sessionId || !/^[A-Za-z0-9_.:-]{1,200}$/.test(sessionId)) return null;
+    const sessionId = await this.sessionIdOf(run.id);
+    if (!sessionId) return null;
     return {
       workerId: run.worker_id,
       engine: run.engine,
@@ -1809,6 +1874,16 @@ export class WorkerHub {
     }
     if (row.kind === 'work' && row.goal_title) {
       description += `\n\n## Context\nThis task is one part of the goal "${row.goal_title}". Other agents handle the other parts; stay within this task.`;
+    }
+    // A skill session (D176): run the /command, and ask the person by ending with a question.
+    const command = skillCommand(row.description);
+    if (
+      row.kind === 'work' &&
+      Number(row.plan_only) !== 1 &&
+      row.harness_enabled === 1 &&
+      command
+    ) {
+      description += `\n\n${skillSessionNote(command)}`;
     }
     // What the tasks it waits for did, so it doesn't rediscover it (D106).
     if (row.kind === 'work' && row.goal_id) {

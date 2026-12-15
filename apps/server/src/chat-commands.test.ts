@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
-import type { ChatCommand, Conversation, ConversationDetail, Worker } from '@worklyn/shared';
+import type { ChatCommand, Conversation, ConversationDetail, Task, Worker } from '@worklyn/shared';
 import { buildApp } from './app.js';
 import { LocalWorker } from './live/local-worker.js';
 import { OWNER, sessionCookie } from './test-utils.js';
@@ -148,6 +148,71 @@ describe('/commands in chat (D175)', () => {
       harness: { enabled: true, mcpServers: [], plugins: ['kit'] },
     });
     expect((await commands()).every((c) => c.available)).toBe(true);
+  });
+
+  it('runs a skill session: it asks with options, and the answer continues it (D176)', async () => {
+    await api('PATCH', `/api/projects/${projectId}`, {
+      harness: { enabled: true, mcpServers: [], plugins: [] },
+    });
+    process.env.FAKE_CLAUDE_MODE = 'skill-asks';
+    const task = await api<Task>('POST', '/api/tasks', {
+      projectId,
+      role: 'backend',
+      title: 'Plan the project',
+      description: '/plan-project for a notes app',
+    });
+    // It asked before changing anything: it waits for the answer instead of closing.
+    const asked = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => t.status === 'review' || t.status === 'accepted' || t.status === 'failed',
+    );
+    expect(asked.status).toBe('review');
+    expect(asked.latestExecution?.summary).toBe(
+      'Told to run the skill: true. Which users first?\n\n**Waiting for your answer:** Who uses it first?',
+    );
+
+    // The question is in the task's chat, as options to click.
+    const conv = await api<Conversation>('POST', '/api/conversations', {
+      projectId,
+      taskId: task.id,
+    });
+    const before = await api<ConversationDetail>('GET', `/api/conversations/${conv.id}`);
+    const question = before.messages.at(-1)!;
+    expect(question.proposal).toMatchObject({ kind: 'choices', question: 'Who uses it first?' });
+
+    // Answering starts the next attempt, which continues the same AI session.
+    const after = await api<ConversationDetail>(
+      'POST',
+      `/api/conversations/${conv.id}/messages/${question.id}/choose`,
+      { choice: 'Staff' },
+    );
+    expect(after.messages.find((m) => m.id === question.id)?.proposalResult?.choice).toBe('Staff');
+    const next = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      // The fake skill finishes without files: nothing to review, so it is done (D114).
+      (t) => t.latestExecution?.attempt === 2 && t.status === 'accepted',
+    );
+    expect(next.latestExecution?.feedback).toBe(
+      "Your question: Who uses it first?\nThe person's answer: Staff",
+    );
+    expect(next.latestExecution?.summary).toMatch(
+      /^Continued sess-1\. Sent: ## The person's answer\n\nYour question: Who uses it first\?/,
+    );
+  });
+
+  it('makes a /command in "Make changes" one skill task, never a goal (D176)', async () => {
+    process.env.FAKE_CLAUDE_MODE = 'skill-asks';
+    const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+    const sent = await api<ConversationDetail>('POST', `/api/conversations/${conv.id}/messages`, {
+      content: '/plan-project for a notes app',
+      mode: 'change',
+      role: 'manager',
+    });
+    const reply = sent.messages.at(-1)!;
+    expect(reply.kind).toBe('task_created');
+    const task = await api<Task>('GET', `/api/tasks/${reply.taskId}`);
+    expect(task).toMatchObject({ role: 'architect', goalId: null });
+    expect(task.description.startsWith('/plan-project for a notes app')).toBe(true);
   });
 
   it('runs a /command with the skills loaded, and still only reads', async () => {

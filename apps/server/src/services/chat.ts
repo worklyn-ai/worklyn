@@ -18,6 +18,7 @@ import { audit, newId, nowIso, type Scope } from './context.js';
 import { createGoal } from './goals.js';
 import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
 import { splitRemember } from './memory.js';
+import { skillCommand } from './skill-sessions.js';
 import { createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
 import { listSpecialists } from './agents.js';
 
@@ -52,7 +53,7 @@ function slashRule(skills: boolean): string {
     return '- A message starting with /name asks for a skill or command. Skills are not loaded in this project\'s chat: say so, and that an owner can turn on "Use this repo\'s agent harness" in Edit project to run them here.';
   }
   return `- A message starting with /name (optionally followed by details) asks you to run that skill or command: run it with the Skill tool and follow its instructions. Plugin skills are named plugin:name; when the person leaves out the plugin part (/plan-project for kit:plan-project), use the one skill whose name matches.
-- This chat only reads. Do the reading, analysis and questions the skill needs here. If it must create or change files, say which, then end with a proposal of a task that runs it: its description starts with the same /command and carries what the person already answered.
+- This chat only reads. Do the reading, analysis and questions the skill needs here. If it must create or change files, say which, then end with a proposal of one task (kind tasks, not a goal) that runs it: its description starts with the same /command and carries what the person already answered. That task runs the skill on its own branch and asks the person its remaining questions.
 - When the skill asks the person to decide or confirm something, ask it with a question block (options to click), one question at a time.`;
 }
 
@@ -398,6 +399,8 @@ export async function sendMessage(
     agentId?: string | undefined;
     attachmentIds?: string[];
     ai?: AiChoice | undefined;
+    /** What the agent gets as feedback in a task chat, if not the message itself (D176). */
+    feedback?: string;
   },
   /** For automations (D110, D111): who answers, and which automation asked. */
   options: {
@@ -521,14 +524,22 @@ export async function sendMessage(
         .execute();
     }
     if (ai) await setTaskAi(scope, task.id, ai);
-    await queueAttempt(scope, task.id, { feedback: input.content + attachedNote });
+    await queueAttempt(scope, task.id, {
+      feedback: (input.feedback ?? input.content) + attachedNote,
+    });
     await reply(
       'rework',
       `Sent to the agent as attempt ${(task.latestExecution?.attempt ?? 0) + 1}.`,
       task.id,
       false,
     );
-  } else if (input.mode === 'change' && input.role === 'manager' && !input.agentId) {
+  } else if (
+    input.mode === 'change' &&
+    input.role === 'manager' &&
+    !input.agentId &&
+    // A /command runs as one skill session (D176), not a goal split into tasks.
+    !skillCommand(input.content)
+  ) {
     // Project chat, Manager: a goal; the Manager plans it into tasks and you approve the plan.
     const goal = await createGoal(scope, {
       projectId: conv.project_id,
@@ -549,7 +560,8 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
       scope,
       {
         projectId: conv.project_id,
-        role: input.role,
+        // A skill session asked of the Manager is done by the architect, who may write.
+        role: input.role === 'manager' && !input.agentId ? 'architect' : input.role,
         agentId: input.agentId,
         ai,
         title: firstLine(input.content || fileNames.join(', '), 100),
@@ -594,10 +606,13 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
   const msg = await db
     .selectFrom('messages')
     .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+    .innerJoin('tasks', 'tasks.id', 'messages.task_id')
     .select(['messages.id', 'messages.conversation_id', 'conversations.organization_id'])
     .where('messages.task_id', '=', taskId)
     .where('messages.kind', '=', 'text')
     .where('messages.role', '=', 'assistant')
+    // Only chat answers: a work task's question (D176) is its own message.
+    .where('tasks.kind', '=', 'chat')
     .executeTakeFirst();
   if (!msg) return;
   const e = await db
@@ -718,7 +733,7 @@ export async function answerChoice(
   messageId: string,
   choice: string,
 ): Promise<ConversationDetail> {
-  await conversationRow(scope, conversationId);
+  const conv = await conversationRow(scope, conversationId);
   const answer = choice.trim();
   if (!answer || answer.length > 2000) {
     throw new HttpError(400, 'validation_error', 'Pick an option or write your answer', [
@@ -745,12 +760,28 @@ export async function answerChoice(
   if (later) {
     throw new HttpError(409, 'conflict', 'The conversation moved on: write your answer instead');
   }
+  // A task's question (a skill session, D176): the answer is the agent's next attempt, on the
+  // same branch. A chat's: the next message.
+  await sendMessage(
+    scope,
+    bus,
+    conversationId,
+    conv.task_id
+      ? {
+          content: answer,
+          mode: 'change',
+          role: 'manager',
+          feedback: `Your question: ${question.data.question}\nThe person's answer: ${answer}`,
+        }
+      : { content: answer, mode: 'ask', role: 'manager' },
+  );
   await scope.db
     .updateTable('messages')
     .set({ proposal_result: JSON.stringify({ goalId: null, taskIds: [], choice: answer }) })
     .where('id', '=', messageId)
     .execute();
-  return sendMessage(scope, bus, conversationId, { content: answer, mode: 'ask', role: 'manager' });
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+  return getConversation(scope, conversationId);
 }
 
 /**

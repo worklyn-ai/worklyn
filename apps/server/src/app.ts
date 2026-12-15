@@ -29,6 +29,7 @@ import { memoryRoutes } from './routes/memory.js';
 import { attachmentRoutes } from './routes/attachments.js';
 import { attachmentFiles } from './services/attachments.js';
 import { handleChatSettled } from './services/chat.js';
+import { postSkillQuestion } from './services/skill-sessions.js';
 import { meRoutes } from './routes/me.js';
 import { profileRoutes } from './routes/profile.js';
 import type { GithubFetch } from './services/github.js';
@@ -155,6 +156,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   hub.onTaskSettled = async (taskId) => {
     await handleTaskSettled(db, fx, taskId);
     await handleChatSettled(db, bus, taskId);
+    // A skill session that asked a question (D176) waits for the answer: never merged meanwhile.
+    const asked = await postSkillQuestion(db, bus, taskId);
     // Notes queued while it ran go back to the agent right away (D148), before any auto-merge.
     if (await sendWaitingNotes(db, taskId)) {
       const org = await db
@@ -165,7 +168,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (org) bus.publish(org.organization_id, { type: 'task.updated', taskId });
       void hub.dispatch();
     }
-    await autoMergeFinished(taskId);
+    if (!asked) await autoMergeFinished(taskId);
     await automations.onTaskSettled(taskId);
     // Whatever now waits for a person reaches their Inbox, and their Telegram (D159).
     await alertSettled(db, bus, taskId).catch((err: unknown) =>
