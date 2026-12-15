@@ -4,8 +4,8 @@ import { useReducedMotion } from 'motion/react';
 /**
  * The sign-in intro (D184), made of the logo: a pen draws the Worklyn "W" across the page, and
  * at each corner one of the mark's tiles lands, one per step of the way work goes. When the pen
- * is done the line fades away; the five tiles stay, the mark spread across the page, and pass
- * one ripple along like work handed down the team. It plays once, then rests.
+ * is done the line fades away, and after a moment the tiles leave one by one, left to right,
+ * like work handed down the team. It plays once and leaves the page clean.
  */
 
 /** The W's corners in a 1920×940 frame, flatter than the mark, under the brand and the form, clear of the divider. */
@@ -28,11 +28,13 @@ const AT = (() => {
   return [0, ...lengths.map((l) => (run += l) / total)];
 })();
 
-const DURATION = 3600;
-const START = 400;
+const DURATION = 6000;
+const START = 600;
+/** How long the finished W stays before the tiles leave. */
+const HOLD = 1400;
 const SIDE = 26;
-/** Slow in, glide, slow out: a pen settling at the end. */
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+/** A soft start and a soft landing, with no rush in between. */
+const ease = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 export function FlowLine({ className }: { className?: string }) {
   const still = useReducedMotion() ?? false;
@@ -49,14 +51,15 @@ export function FlowLine({ className }: { className?: string }) {
     const total = path.getTotalLength();
     const land = (i: number) => tiles.current[i]?.classList.add('flow-tile-on');
 
+    // Reduced motion: nothing to watch, so nothing is shown.
     if (still) {
-      CORNERS.forEach((_, i) => land(i));
-      path.style.opacity = '0';
+      svg.style.display = 'none';
       return;
     }
 
     let frame = 0;
     let begin = 0;
+    let leave = 0;
     const tick = (now: number) => {
       begin ||= now;
       const t = Math.min(1, Math.max(0, (now - begin - START) / DURATION));
@@ -64,19 +67,23 @@ export function FlowLine({ className }: { className?: string }) {
       path.style.strokeDashoffset = String(1 - k);
       const p = path.getPointAtLength(k * total);
       pen.setAttribute('transform', `translate(${p.x} ${p.y})`);
-      pen.style.opacity = t > 0 && t < 1 ? '1' : '0';
+      pen.style.opacity = t > 0 && t < 0.985 ? '1' : '0';
       AT.forEach((at, i) => {
         if (t > 0 && k >= at - 0.003) land(i);
       });
       if (t < 1) {
         frame = requestAnimationFrame(tick);
       } else {
-        // Done: the line goes, the tiles stay and pass one ripple along.
+        // Done: the line goes, then the tiles leave one by one.
         svg.classList.add('flow-done');
+        leave = window.setTimeout(() => svg.classList.add('flow-gone'), HOLD);
       }
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(leave);
+    };
   }, [still]);
 
   return (
@@ -129,6 +136,7 @@ export function FlowLine({ className }: { className?: string }) {
           <text
             y={-34}
             textAnchor="middle"
+            style={{ ['--i' as string]: i }}
             className="flow-label fill-muted-foreground text-[13px] font-medium"
           >
             {c.label}
@@ -137,7 +145,7 @@ export function FlowLine({ className }: { className?: string }) {
       ))}
 
       {/* The pen tip, leading the stroke. */}
-      <g ref={tip} style={{ opacity: 0 }}>
+      <g ref={tip} className="flow-tip" style={{ opacity: 0 }}>
         <circle r={16} fill="url(#flow-tip)" />
         <circle r={3} className="fill-ember" />
       </g>
