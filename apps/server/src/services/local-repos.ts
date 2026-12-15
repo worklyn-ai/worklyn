@@ -46,6 +46,32 @@ async function isBare(folder: string): Promise<boolean> {
   return out.trim() === 'true';
 }
 
+/**
+ * A local project's folder must still be a git repository before Worklyn commits to it: a
+ * folder that was moved, emptied, or whose .git was deleted or damaged (by a cleanup tool, a
+ * sync app or by hand) gets a plain explanation, never git's own "not a git repository".
+ */
+export async function assertUsableRepository(folder: string): Promise<void> {
+  if (!existsSync(folder)) {
+    throw new HttpError(
+      409,
+      'folder_missing',
+      `The project folder ${folder} no longer exists. Put it back, or change the project's folder in its settings.`,
+    );
+  }
+  const ok = await git(folder, ['rev-parse', '--git-dir'], 15_000)
+    .then(() => true)
+    .catch(() => false);
+  if (ok) return;
+  throw new HttpError(
+    409,
+    'not_a_repository',
+    existsSync(join(folder, '.git'))
+      ? `The git data of ${folder} is damaged: its .git folder is missing files (HEAD, config), often after a cleanup or sync tool removed them. Restore the folder from a backup, or clone the repository there again.`
+      : `${folder} is no longer a git repository: its .git folder was removed. Restore it, or clone the repository there again.`,
+  );
+}
+
 async function hasCommits(repo: string): Promise<boolean> {
   try {
     await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 15_000);
@@ -152,6 +178,7 @@ export async function saveFolderChanges(folder: string, branch: string): Promise
  * branch to work from (D182).
  */
 export async function ensureFirstCommit(folder: string): Promise<void> {
+  await assertUsableRepository(folder);
   if (await isBare(folder)) return;
   if (!(await hasCommits(folder))) await firstCommit(folder, 'First commit, made by Worklyn');
 }

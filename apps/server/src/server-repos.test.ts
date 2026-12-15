@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -104,5 +104,26 @@ describe('local folders get the work (D182)', () => {
     expect(result.headSha).toBeTruthy();
     expect(result.error).toMatch(/^Merged in Worklyn, but your folder wasn't updated/);
     expect(readFileSync(join(origin.dir, 'feature.txt'), 'utf8')).toBe('mine\n');
+  });
+});
+
+describe('a local project folder that is no longer a repository', () => {
+  it('says the .git data is damaged instead of failing on git add', async () => {
+    const origin = await remote();
+    const repos = new ServerRepos(mkdtempSync(join(tmpdir(), 'worklyn-data-')));
+    const project = { id: 'p-broken', repoUrl: origin.url, defaultBranch: 'main' };
+    // What a cleanup tool leaves behind: the folders of .git, without its files.
+    rmSync(join(origin.dir, '.git', 'HEAD'));
+    rmSync(join(origin.dir, '.git', 'config'));
+    await expect(repos.prepare(project)).rejects.toThrow(/git data of .* is damaged/);
+  });
+
+  it('says so when the .git folder is gone', async () => {
+    const origin = await remote();
+    const repos = new ServerRepos(mkdtempSync(join(tmpdir(), 'worklyn-data-')));
+    rmSync(join(origin.dir, '.git'), { recursive: true, force: true });
+    await expect(
+      repos.prepare({ id: 'p-plain', repoUrl: origin.url, defaultBranch: 'main' }),
+    ).rejects.toThrow(/no longer a git repository/);
   });
 });
