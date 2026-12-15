@@ -27,7 +27,7 @@
 </p>
 
 ```bash
-npx worklyn        # http://127.0.0.1:5690에서 Worklyn 실행
+npx worklyn@latest        # http://127.0.0.1:5690에서 최신 Worklyn 실행
 ```
 
 목표를 입력하면 AI 매니저가 작업 계획을 세웁니다. 분야별 에이전트는 직접 관리하는 여러 컴퓨터에서 작업하고, AI 리뷰어와 보안 검사 단계에서 변경 사항을 점검합니다. **병합과 배포는 사람이 승인한 뒤에만 진행됩니다.** 앱이나 텔레그램에서 버튼을 한 번 눌러 승인할 수 있습니다.
@@ -57,10 +57,12 @@ npx worklyn        # http://127.0.0.1:5690에서 Worklyn 실행
 ## 설치
 
 ```bash
-npx worklyn                # Worklyn을 다운로드하고 바로 실행
+npx worklyn@latest         # 최신 Worklyn을 다운로드하고 바로 실행
 npm install -g worklyn     # 전역으로 설치한 뒤 worklyn 명령으로 실행
 npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중지
 ```
+
+`@latest`를 붙여 실행하세요. `npx worklyn`만 입력하면 npx가 처음 저장한 버전을 계속 사용합니다. 새 버전이 나오면 Worklyn이 터미널과 앱에서 알려 줍니다(`WORKLYN_UPDATE_CHECK=off`로 끌 수 있습니다).
 
 <http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
 

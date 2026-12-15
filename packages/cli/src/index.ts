@@ -10,6 +10,7 @@ import { WORKLYN_VERSION } from '@worklyn/shared';
 import { createLogger, paint, parseLogLevel, type Logger } from '@worklyn/shared/log';
 import { printBanner, type BannerRow } from './banner.js';
 import { playIntro } from './intro.js';
+import { updateNotice } from './update-notice.js';
 import {
   canAutoUpdateFrom,
   FATAL_EXIT_CODE,
@@ -145,7 +146,7 @@ program
           ? Promise.resolve()
           : playIntro(`v${WORKLYN_VERSION}`);
       // Loaded only here, so the supervisor above stays small (it just watches).
-      const { loadConfig, startServer } = await import('@worklyn/server');
+      const { availableUpdate, loadConfig, startServer } = await import('@worklyn/server');
       const config = loadConfig({
         ...process.env,
         ...(opts.port !== undefined && { WORKLYN_PORT: opts.port }),
@@ -226,6 +227,11 @@ program
           'Teammates can reach this server, and its built-in worker runs their tasks on this PC with your files and accounts. Only share it with people you trust, or start with WORKLYN_LOCAL_WORKER=false.',
         );
       }
+
+      // A newer Worklyn on npm (D188): said once, after the banner; offline says nothing.
+      void availableUpdate().then((latest) => {
+        if (latest) for (const line of updateNotice(latest)) log.warn(line);
+      });
 
       if (opts.open) {
         const { default: open } = await import('open');

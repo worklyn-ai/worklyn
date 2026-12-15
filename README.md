@@ -27,7 +27,7 @@
 </p>
 
 ```bash
-npx worklyn        # starts Worklyn on http://127.0.0.1:5690
+npx worklyn@latest        # starts the newest Worklyn on http://127.0.0.1:5690
 ```
 
 Give a goal, and an AI manager plans it. Specialist agents build it across your own machines, an AI reviewer and a security check go over it, and **nothing merges or ships until a person says yes**: in the app, or with one tap on Telegram.
@@ -57,10 +57,12 @@ A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around i
 ## Install
 
 ```bash
-npx worklyn                # try it: downloads and starts Worklyn
+npx worklyn@latest         # try it: downloads and starts the newest Worklyn
 npm install -g worklyn     # or install it, then run: worklyn
 npx worklyn stop           # stop it, even if its terminal was closed
 ```
+
+Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first time. Worklyn also tells you, in the terminal and in the app, when a newer version is out (`WORKLYN_UPDATE_CHECK=off` turns that check off).
 
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [Gemini CLI](https://github.com/google-gemini/gemini-cli) (see [Coding AIs](#coding-ais)).
 
@@ -197,6 +199,7 @@ Configuration (environment variables):
 | `WORKLYN_KEEP_AWAKE`    | `true`       | `false` to let this computer sleep while agents work                                         |
 | `WORKLYN_BACKUPS`       | `true`       | `false` to stop the daily database copies in `<data>/backups`                                |
 | `WORKLYN_SUPERVISE`     | `true`       | `false` to not restart the server by itself after a crash                                    |
+| `WORKLYN_UPDATE_CHECK`  | `on`         | `off` to not ask npm (at most every 6 hours) whether a newer Worklyn is out                  |
 
 ## Coding AIs
 
@@ -281,7 +284,7 @@ packages/cli    the `worklyn` command (start, doctor)
 ## Planned usage
 
 ```bash
-npx worklyn                                        # server + web UI + local worker
+npx worklyn@latest                                 # server + web UI + local worker
 npx worklyn worker --server <url> --token <token>  # add another machine
 ```
 

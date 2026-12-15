@@ -4,9 +4,10 @@ import { networkInterfaces } from 'node:os';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { WORKLYN_VERSION, type ServerInfo } from '@worklyn/shared';
+import { installKind, updateSteps, WORKLYN_VERSION, type ServerInfo } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { notFound } from '../http/errors.js';
+import { knownUpdate } from '../services/update-check.js';
 
 /** IPv4 addresses other machines on the network can use to reach this one. */
 export function lanAddresses(): string[] {
@@ -43,6 +44,8 @@ export async function serverInfoRoutes(
       reachableFromNetwork: onNetwork,
       networkUrls: port ? lanAddresses().map((ip) => `http://${ip}:${port}`) : [],
       workerPackage: Boolean(workerPackage && existsSync(workerPackage)),
+      update: knownUpdate(),
+      updateSteps: updateSteps(installKind(process.argv[1] ?? '')),
     };
   });
 

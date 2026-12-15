@@ -19,3 +19,4 @@ export * from './setup.js';
 export * from './scripts.js';
 export * from './share.js';
 export * from './clone.js';
+export * from './update.js';

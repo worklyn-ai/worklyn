@@ -5,6 +5,7 @@ import { Logo, LogoMark } from '@/components/layout/logo';
 import { StatusCounters } from '@/components/layout/status-counters';
 import { UserMenu } from '@/components/layout/user-menu';
 import { statusText, StatusPill } from '@/components/status-pill';
+import { UpdateNote } from '@/components/layout/update-note';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ServerStatus } from '@/hooks/use-health';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
@@ -243,14 +244,18 @@ export function AppSidebar({ status, version }: { status: ServerStatus; version?
 
       <div className={cn('flex flex-col gap-2 border-t pt-3', collapsed && 'items-center')}>
         {collapsed ? (
-          <SideTip show label={statusLabel(status, version)}>
-            <span className="flex h-6 w-10 items-center justify-center">
-              <StatusPill status={status} bare compact />
-            </span>
-          </SideTip>
+          <>
+            <SideTip show label={statusLabel(status, version)}>
+              <span className="flex h-6 w-10 items-center justify-center">
+                <StatusPill status={status} bare compact />
+              </span>
+            </SideTip>
+            <UpdateNote compact />
+          </>
         ) : (
           <div className="px-2">
             <StatusPill status={status} {...(version !== undefined && { version })} bare />
+            <UpdateNote />
           </div>
         )}
         <UserMenu compact={collapsed} />
