@@ -68,13 +68,13 @@ describe('Worklyn over MCP for your own AI tools (D146)', () => {
       }),
     );
     const { tools } = await client.listTools();
-    expect(tools.map((x) => x.name)).toEqual([
-      'worklyn_list_projects',
-      'worklyn_list_tasks',
-      'worklyn_get_task',
-      'worklyn_create_task',
-      'worklyn_request_changes',
-    ]);
+    expect(tools.length).toBeGreaterThanOrEqual(30);
+    // Each one is marked as only reading, or not.
+    expect(tools.every((x) => typeof x.annotations?.readOnlyHint === 'boolean')).toBe(true);
+    // Shipping, pushing, deleting and settings stay with people.
+    expect(
+      tools.map((x) => x.name).filter((n) => /ship|push|delete|secret|token|invite/.test(n)),
+    ).toEqual([]);
     expect(text(await client.callTool({ name: 'worklyn_list_projects', arguments: {} }))).toContain(
       project.body.id,
     );
@@ -95,6 +95,94 @@ describe('Worklyn over MCP for your own AI tools (D146)', () => {
       arguments: { id: made.id, comment: 'x' },
     });
     expect(refused.isError).toBe(true);
+
+    // The rest of Worklyn, as its owner (D187).
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      expect(r.isError, `${name}: ${text(r)}`).toBeFalsy();
+      return JSON.parse(text(r)) as unknown;
+    };
+    const pid = project.body.id;
+    expect(await call('worklyn_get_project', { projectId: pid })).toMatchObject({ id: pid });
+    expect(await call('worklyn_list_team')).toEqual([expect.objectContaining({ role: 'owner' })]);
+    expect(JSON.stringify(await call('worklyn_list_team'))).not.toContain('@');
+    expect(await call('worklyn_list_agents')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ role: 'backend' })]),
+    );
+    await call('worklyn_list_machines');
+    await call('worklyn_get_usage');
+    await call('worklyn_list_approvals');
+    await call('worklyn_get_inbox', { unreadOnly: true });
+    await call('worklyn_mark_inbox_read');
+    await call('worklyn_list_automations', { projectId: pid });
+    await call('worklyn_list_task_attempts', { id: made.id });
+    await call('worklyn_get_task_activity', { id: made.id, last: 5 });
+    expect(
+      await call('worklyn_list_tasks', { projectId: pid, status: 'ready,queued' }),
+    ).toMatchObject({ total: 1 });
+
+    await call('worklyn_add_task_note', { id: made.id, text: 'Check the mobile layout' });
+    expect(JSON.stringify(await call('worklyn_list_task_notes', { id: made.id }))).toContain(
+      'mobile layout',
+    );
+    await call('worklyn_add_memory', { projectId: pid, text: 'Use plain CSS', kind: 'convention' });
+    expect(await call('worklyn_list_memories', { projectId: pid })).toEqual([
+      expect.objectContaining({ text: 'Use plain CSS', kind: 'convention' }),
+    ]);
+    expect(await call('worklyn_cancel_task', { id: made.id })).toMatchObject({
+      status: 'cancelled',
+    });
+
+    const goal = (await call('worklyn_create_goal', {
+      projectId: pid,
+      title: 'A contact page',
+      prompt: 'Add a contact page with a form.',
+    })) as { id: string };
+    expect(await call('worklyn_list_goals', { projectId: pid })).toEqual([
+      expect.objectContaining({ id: goal.id, title: 'A contact page' }),
+    ]);
+    expect(await call('worklyn_get_goal', { id: goal.id })).toMatchObject({
+      prompt: 'Add a contact page with a form.',
+    });
+
+    const asked = (await call('worklyn_send_chat_message', {
+      projectId: pid,
+      message: 'What does this project do?',
+      wait: 0,
+    })) as { conversation: { id: string }; messages: { content: string }[] };
+    expect(asked.messages[0]?.content).toBe('What does this project do?');
+    expect(await call('worklyn_list_chats', { projectId: pid })).toEqual([
+      expect.objectContaining({ id: asked.conversation.id }),
+    ]);
+    await call('worklyn_get_chat', { id: asked.conversation.id, last: 5 });
+    const noProject = (await client.callTool({
+      name: 'worklyn_send_chat_message',
+      arguments: { message: 'hi' },
+    })) as CallToolResult;
+    expect(noProject.isError).toBe(true);
+
+    // The rest need work in a certain state; each still reaches a real route of the API.
+    const nope = { id: 'nope', runId: 'nope', conversationId: 'nope', messageId: 'nope' };
+    for (const [name, args] of [
+      ['worklyn_get_task_diff', {}],
+      ['worklyn_accept_task', {}],
+      ['worklyn_approve_task_plan', {}],
+      ['worklyn_retry_task', {}],
+      ['worklyn_assign_task', { assigneeId: 'nope' }],
+      ['worklyn_approve_goal_plan', {}],
+      ['worklyn_replan_goal', { feedback: 'x' }],
+      ['worklyn_add_goal_task', { key: 'a-1', title: 'A', description: 'B' }],
+      ['worklyn_run_automation', {}],
+      ['worklyn_decide_automation_run', { approve: false }],
+      ['worklyn_answer_question', { choice: 'Staff' }],
+    ] as const) {
+      const r = (await client.callTool({
+        name,
+        arguments: { ...nope, ...args },
+      })) as CallToolResult;
+      expect(r.isError, name).toBe(true);
+      expect(text(r), name).not.toMatch(/Route .* not found/i);
+    }
     await client.close();
 
     // The token is not a key to the rest of the API.
