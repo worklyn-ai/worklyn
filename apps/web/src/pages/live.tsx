@@ -1,30 +1,85 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Maximize2, MonitorPlay, Pin, PinOff, X } from 'lucide-react';
+import { ListTree, Maximize2, MonitorPlay, Pin, PinOff, SquareTerminal, X } from 'lucide-react';
 import { Link } from 'react-router';
 import { type Task } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { EmptyMark } from '@/components/effects/empty-mark';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { ActivityTimeline } from '@/components/tasks/activity-timeline';
+import { ConsoleView } from '@/components/tasks/console-view';
 import { TaskStatusBadge } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
-import { useTaskEvents, useTaskPage } from '@/lib/queries';
+import { useMe, useTaskEvents, useTaskPage } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { AgentName } from '@/lib/agent-directory';
 
 const MAX_PANES = 4;
 
+/** How each pane shows its run (D180): like a terminal (default), or as a list of steps. */
+type LiveView = 'terminal' | 'activity';
+const VIEW_KEY = 'worklyn.live.view';
+
+function useLiveView(): [LiveView, (v: LiveView) => void] {
+  const [view, setView] = useState<LiveView>(() =>
+    localStorage.getItem(VIEW_KEY) === 'activity' ? 'activity' : 'terminal',
+  );
+  return [
+    view,
+    (v) => {
+      setView(v);
+      localStorage.setItem(VIEW_KEY, v);
+    },
+  ];
+}
+
+/** The Terminal / Activity switch, top right of the page. */
+function LiveViewSwitch({ value, onChange }: { value: LiveView; onChange: (v: LiveView) => void }) {
+  const options = [
+    { id: 'terminal', label: 'Terminal', Icon: SquareTerminal },
+    { id: 'activity', label: 'Activity', Icon: ListTree },
+  ] as const;
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Show agents' work as"
+      className="flex h-9 shrink-0 items-center gap-0.5 rounded-md border p-0.5"
+    >
+      {options.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            'flex h-full items-center gap-1.5 rounded px-2.5 text-sm transition-colors',
+            value === id
+              ? 'bg-accent text-foreground'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Icon className="h-4 w-4" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Pane({
   task,
   pinned,
   onTogglePin,
+  view,
 }: {
   task: Task;
   pinned: boolean;
   onTogglePin: () => void;
+  view: LiveView;
 }) {
   const events = useTaskEvents(task.id);
+  const { data: me } = useMe();
   const live = task.status === 'running' || task.status === 'ready';
   return (
     <motion.div
@@ -73,7 +128,23 @@ function Pane({
           </Button>
         </div>
         <div className="mt-3 flex-1 border-t pt-2">
-          <ActivityTimeline events={events.data?.events ?? []} live={live} heightClass="h-[38vh]" />
+          {view === 'terminal' ? (
+            <ConsoleView
+              events={events.data?.events ?? []}
+              live={live}
+              taskId={task.id}
+              projectId={task.projectId}
+              projectName={task.projectName}
+              ownMachine={Boolean(me && task.latestExecution?.workerOwnerId === me.user.id)}
+              heightClass="h-[38vh]"
+            />
+          ) : (
+            <ActivityTimeline
+              events={events.data?.events ?? []}
+              live={live}
+              heightClass="h-[38vh]"
+            />
+          )}
         </div>
       </SpotlightCard>
     </motion.div>
@@ -86,6 +157,7 @@ export function LivePage() {
   const page = useTaskPage({ page: 0, pageSize: 50 });
   const tasks = { data: page.data?.items };
   const [pinned, setPinned] = useState<string[]>([]);
+  const [view, setView] = useLiveView();
   const work = useMemo(
     () => (tasks.data ?? []).filter((t) => t.kind === 'work' || t.status === 'running'),
     [tasks.data],
@@ -108,12 +180,15 @@ export function LivePage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Live</h1>
-        <p className="mt-1 text-muted-foreground">
-          Watch up to four agents side by side. Running agents appear automatically; pin any task to
-          keep it here.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Live</h1>
+          <p className="mt-1 text-muted-foreground">
+            Watch up to four agents side by side. Running agents appear automatically; pin any task
+            to keep it here.
+          </p>
+        </div>
+        <LiveViewSwitch value={view} onChange={setView} />
       </header>
 
       {panes.length === 0 ? (
@@ -135,6 +210,7 @@ export function LivePage() {
                 task={t}
                 pinned={pinned.includes(t.id)}
                 onTogglePin={() => togglePin(t.id)}
+                view={view}
               />
             ))}
           </AnimatePresence>
