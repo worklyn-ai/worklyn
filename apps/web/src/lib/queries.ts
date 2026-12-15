@@ -1582,3 +1582,17 @@ export function useCloneReview(taskId: string) {
     queryFn: () => api<CloneReview | null>('GET', `/api/tasks/${taskId}/clone-review`),
   });
 }
+
+/** "Use this answer" (D186): answer the agent with your clone's suggestion. */
+export function useUseCloneAnswer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: string) =>
+      api<{ ok: true }>('POST', `/api/tasks/${taskId}/clone-review/use`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: taskKeys.all });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+      void qc.invalidateQueries({ queryKey: ['me', 'clone'] });
+    },
+  });
+}

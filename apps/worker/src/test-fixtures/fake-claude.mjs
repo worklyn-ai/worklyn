@@ -43,6 +43,29 @@ if (resumeAt >= 0) {
 out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake-model' });
 
 // A shadow clone's review (D185): answers with FAKE_CLONE_VERDICT, saying what it was given.
+if (prompt.includes('## Whose clone you are') && prompt.includes("## The agent's question")) {
+  // Answering a question (D186): FAKE_CLONE_ANSWER, sure when FAKE_CLONE_SURE is set.
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: [
+      `Learned: ${prompt.includes('asked for and decided before')}.`,
+      '',
+      '```worklyn-clone',
+      JSON.stringify({
+        answer: process.env.FAKE_CLONE_ANSWER ?? 'Small business owners',
+        confident: process.env.FAKE_CLONE_SURE === '1',
+        reason: 'They decided this for the project before.',
+      }),
+      '```',
+    ].join('\n'),
+    num_turns: 1,
+    total_cost_usd: 0,
+    usage: {},
+  });
+  process.exit(0);
+}
 if (prompt.includes('## Whose clone you are')) {
   const verdict = process.env.FAKE_CLONE_VERDICT ?? 'accept';
   out({
@@ -50,7 +73,7 @@ if (prompt.includes('## Whose clone you are')) {
     subtype: 'success',
     is_error: false,
     result: [
-      `Saw diff: ${prompt.includes('## The diff')}. Saw profile: ${prompt.includes('(their words)')}. Learned: ${prompt.includes('asked for in past reviews')}.`,
+      `Saw diff: ${prompt.includes('## The diff')}. Saw profile: ${prompt.includes('(their words)')}. Learned: ${prompt.includes('asked for and decided before')}.`,
       '',
       '```worklyn-clone',
       JSON.stringify({

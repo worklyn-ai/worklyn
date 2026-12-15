@@ -567,6 +567,7 @@ export interface ClonesTable {
   learned: Generated<string>;
   compared: Generated<number>;
   agreed: Generated<number>;
+  auto_accept: Generated<number>;
   created_at: string;
   updated_at: string;
 }
@@ -586,6 +587,9 @@ export interface CloneReviewsTable {
   acted: Generated<number>;
   human_verdict: string | null;
   agreed: number | null;
+  kind: Generated<string>;
+  question: Generated<string>;
+  confident: Generated<number>;
   created_at: string;
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Ghost, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { CloneMode } from '@worklyn/shared';
+import { CLONE_SMALL, CLONE_TRUST, type CloneMode } from '@worklyn/shared';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +11,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { useClone, useUpdateClone } from '@/lib/queries';
@@ -26,7 +27,7 @@ const MODES: { value: CloneMode; label: string; hint: string }[] = [
   {
     value: 'act',
     label: 'Act',
-    hint: 'Also sends clear problems back to the agent by itself (twice at most per task). Accepting, merging and shipping stay with you.',
+    hint: 'Also sends clear problems back (twice at most per task) and answers agents when it’s sure. Accepting stays with you unless you allow small accepts; shipping always does.',
   },
 ];
 
@@ -129,6 +130,37 @@ function CloneSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
           {c && <p className="text-xs text-muted-foreground">{agreement(c.compared, c.agreed)}</p>}
         </section>
 
+        {c && (
+          <section className="flex flex-col gap-2 px-4">
+            <div className="flex items-start justify-between gap-4 rounded-xl border p-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-medium">Allow small accepts</span>
+                <span className="text-xs text-muted-foreground">
+                  In Act, it may accept small results by itself: quick tasks, or up to{' '}
+                  {CLONE_SMALL.files} files and {CLONE_SMALL.lines} changed lines. Never shipping,
+                  never your main branch.
+                </span>
+                {!c.canAutoAccept && (
+                  <span className="mt-1 text-xs text-muted-foreground">
+                    Unlocks after {CLONE_TRUST.decisions} decisions at{' '}
+                    {Math.round(CLONE_TRUST.agreement * 100)}% agreement or more (now {c.compared}{' '}
+                    of {CLONE_TRUST.decisions}
+                    {c.compared ? `, ${Math.round((c.agreed / c.compared) * 100)}%` : ''}).
+                  </span>
+                )}
+              </div>
+              <Switch
+                aria-label="Allow small accepts"
+                checked={c.autoAccept}
+                disabled={!c.canAutoAccept || update.isPending}
+                onCheckedChange={(on) =>
+                  save({ autoAccept: on }, on ? 'Small accepts on' : 'Small accepts off')
+                }
+              />
+            </div>
+          </section>
+        )}
+
         <section className="flex flex-col gap-2 px-4">
           <h3 className="text-sm font-medium">How you work</h3>
           <p className="text-xs text-muted-foreground">
@@ -147,7 +179,8 @@ function CloneSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
         <section className="flex flex-col gap-2 px-4 pb-6">
           <h3 className="text-sm font-medium">Learned from you</h3>
           <p className="text-xs text-muted-foreground">
-            What you wrote when you asked for changes. Remove anything it shouldn’t keep.
+            Your Request changes comments, the decisions from your chats, and your answers to
+            agents. A [Project] line only applies there. Remove anything it shouldn’t keep.
           </p>
           {c?.learned.length ? (
             <ul className="flex flex-col divide-y rounded-xl border">
@@ -169,7 +202,7 @@ function CloneSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
             </ul>
           ) : (
             <p className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
-              Nothing yet. It learns when you use Request changes with the clone on.
+              Nothing yet. It learns from your reviews, chat decisions and answers while it’s on.
             </p>
           )}
         </section>

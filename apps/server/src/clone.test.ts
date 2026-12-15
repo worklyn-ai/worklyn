@@ -9,7 +9,7 @@ import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
 import type { Clone, CloneReview, Task } from '@worklyn/shared';
 import { buildApp } from './app.js';
 import { LocalWorker } from './live/local-worker.js';
-import { parseCloneAnswer } from './services/clone.js';
+import { decisionsOf, parseCloneAnswer, parseCloneReply } from './services/clone.js';
 import { OWNER, sessionCookie } from './test-utils.js';
 
 const FAKE_CLAUDE = [
@@ -46,6 +46,22 @@ describe('shadow clone (D185)', () => {
     ).toEqual({ verdict: 'changes', reason: 'No test.', feedback: 'Add one.' });
     expect(parseCloneAnswer('No block here')).toBeNull();
     expect(parseCloneAnswer('```worklyn-clone\n{"verdict":"maybe"}\n```')).toBeNull();
+  });
+
+  it('reads an answer block, unsure unless it says so (D186)', () => {
+    expect(parseCloneReply('```worklyn-clone\n{"answer":"Staff","reason":"x"}\n```')).toEqual({
+      answer: 'Staff',
+      confident: false,
+      reason: 'x',
+    });
+  });
+
+  it('takes the decisions out of a chat brief, one per bullet (D186)', () => {
+    expect(
+      decisionsOf(
+        '## Decisions\n- PUT /api/settings takes { theme }\n* Dark mode by default\n1. No new dependencies\nSome prose here\n- ok',
+      ),
+    ).toEqual(['PUT /api/settings takes { theme }', 'Dark mode by default', 'No new dependencies']);
   });
 });
 
@@ -91,6 +107,8 @@ describe('shadow clone reviews on the owner’s machine (D185)', () => {
 
   afterEach(async () => {
     delete process.env.FAKE_CLONE_VERDICT;
+    delete process.env.FAKE_CLAUDE_MODE;
+    delete process.env.FAKE_CLONE_SURE;
     await worker.stop();
     await app.close();
     await handle.destroy();
@@ -174,5 +192,72 @@ describe('shadow clone reviews on the owner’s machine (D185)', () => {
     );
     expect(r).toMatchObject({ verdict: 'changes', acted: false });
     expect((await task(t.id)).status).toBe('review');
+  });
+
+  it('suggests an answer to an agent’s question; using it counts and is learned (D186)', async () => {
+    process.env.FAKE_CLAUDE_MODE = 'skill-asks';
+    await api('PUT', '/api/me/clone', { mode: 'shadow' });
+    const t = await newTask('Asks first');
+    const r = await waitFor(
+      () => review(t.id),
+      (x) => x?.kind === 'answer' && x.status === 'done',
+    );
+    expect(r).toMatchObject({
+      question: 'Who uses it first?',
+      feedback: 'Small business owners',
+      confident: false,
+      acted: false,
+    });
+    // It only suggested: the agent still waits.
+    expect((await task(t.id)).latestExecution?.attempt).toBe(1);
+    process.env.FAKE_CLAUDE_MODE = 'ok';
+    await api('POST', `/api/tasks/${t.id}/clone-review/use`);
+    const next = await waitFor(
+      () => task(t.id),
+      (x) => x.latestExecution?.attempt === 2,
+    );
+    expect(next.latestExecution?.feedback).toContain("The person's answer: Small business owners");
+    const c = await api<Clone>('GET', '/api/me/clone');
+    expect(c).toMatchObject({ compared: 1, agreed: 1 });
+    expect(c.learned[0]).toBe('[Demo] Who uses it first? → Small business owners');
+  });
+
+  it('answers by itself in act mode when it is sure, labelled as the clone (D186)', async () => {
+    process.env.FAKE_CLAUDE_MODE = 'skill-asks';
+    process.env.FAKE_CLONE_SURE = '1';
+    await api('PUT', '/api/me/clone', { mode: 'act' });
+    const t = await newTask('Answered for me');
+    const next = await waitFor(
+      () => task(t.id),
+      (x) => (x.latestExecution?.attempt ?? 0) >= 2,
+    );
+    expect(next.latestExecution?.feedback).toContain(
+      'clone (answering in their place): Small business owners',
+    );
+    process.env.FAKE_CLAUDE_MODE = 'ok';
+  });
+
+  it('accepts small results only once trusted and allowed, and never ships (D186)', async () => {
+    await api('PUT', '/api/me/clone', { mode: 'act' });
+    const early = await app.inject({
+      method: 'PUT',
+      url: '/api/me/clone',
+      headers: { cookie },
+      payload: { autoAccept: true },
+    });
+    expect(early.statusCode).toBe(409);
+    // Earned: 20 decisions, all agreed.
+    await handle.db.updateTable('clones').set({ compared: 20, agreed: 19 }).execute();
+    expect(await api<Clone>('PUT', '/api/me/clone', { autoAccept: true })).toMatchObject({
+      autoAccept: true,
+      canAutoAccept: true,
+    });
+    const t = await newTask('Tiny change');
+    const done = await waitFor(
+      () => task(t.id),
+      (x) => x.status === 'accepted',
+    );
+    expect(done.status).toBe('accepted');
+    expect(await review(t.id)).toMatchObject({ verdict: 'accept', acted: true });
   });
 });

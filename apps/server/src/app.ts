@@ -28,8 +28,8 @@ import { chatRoutes } from './routes/chat.js';
 import { memoryRoutes } from './routes/memory.js';
 import { attachmentRoutes } from './routes/attachments.js';
 import { attachmentFiles } from './services/attachments.js';
-import { handleChatSettled } from './services/chat.js';
-import { onCloneRunSettled, startCloneReview } from './services/clone.js';
+import { answerChoice, handleChatSettled } from './services/chat.js';
+import { onCloneRunSettled, startCloneAnswer, startCloneReview } from './services/clone.js';
 import { postSkillQuestion } from './services/skill-sessions.js';
 import { meRoutes } from './routes/me.js';
 import { profileRoutes } from './routes/profile.js';
@@ -173,14 +173,26 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!asked) await autoMergeFinished(taskId);
     // Shadow clone (D185): a clone's review came back, or a result now waits for its reviewer,
     // whose clone (if on) looks first.
-    const cloned = await onCloneRunSettled(db, bus, taskId).catch(() => null);
+    const cloned = await onCloneRunSettled(db, bus, taskId, {
+      accept: (scope, id) => acceptTask({ db, bus, fx, repos }, scope, id),
+      answer: (scope, q, answer, by) =>
+        answerChoice(scope, bus, q.conversationId, q.messageId, answer, by),
+    }).catch((err: unknown) => {
+      log.warn('A shadow clone could not finish', {
+        task: taskId,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    });
     if (cloned?.sentBack) {
       bus.publish(cloned.orgId, { type: 'task.updated', taskId: cloned.taskId });
       void hub.dispatch();
     }
-    if (!asked && (await startCloneReview(db, repos, taskId).catch(() => null))) {
-      void hub.dispatch();
-    }
+    // An agent asked its person something (D176): their clone answers first (D186).
+    const started = asked
+      ? await startCloneAnswer(db, taskId).catch(() => null)
+      : await startCloneReview(db, repos, taskId).catch(() => null);
+    if (started) void hub.dispatch();
     await automations.onTaskSettled(taskId);
     // Whatever now waits for a person reaches their Inbox, and their Telegram (D159).
     await alertSettled(db, bus, taskId).catch((err: unknown) =>
@@ -376,7 +388,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(worklynMcpRoutes, { db });
   await app.register(projectSecretRoutes, { db, secrets });
   await app.register(taskNoteRoutes, { db, bus });
-  await app.register(cloneRoutes, { db });
+  await app.register(cloneRoutes, { db, bus, dispatch: () => void hub.dispatch() });
   await app.register(shareLinkRoutes, { db, repos });
   await app.register(diagnosticsRoutes, { db, dataDir });
   await app.register(taskRoutes, { db, hub, bus });

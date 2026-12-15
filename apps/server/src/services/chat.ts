@@ -16,6 +16,7 @@ import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import { toChoice } from './ai.js';
 import { announceAssignment } from './assign.js';
+import { learnFromBrief, recordHumanAnswer } from './clone.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { createGoal } from './goals.js';
 import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
@@ -708,6 +709,8 @@ export async function acceptProposal(
       assigneeId: assignee,
     });
     await announceAssignment(scope, bus, { what: 'goal', id: goal.id });
+    // Your clone learns what you decided here, for this project (D186).
+    await learnFromBrief(scope, conv.project_id, proposal.brief);
     result = { goalId: goal.id, taskIds: [] };
   } else {
     const ids: string[] = [];
@@ -757,6 +760,8 @@ export async function answerChoice(
   conversationId: string,
   messageId: string,
   choice: string,
+  /** Answered by this person's shadow clone (D186), not by them. */
+  byClone?: string,
 ): Promise<ConversationDetail> {
   const conv = await conversationRow(scope, conversationId);
   const answer = choice.trim();
@@ -787,19 +792,24 @@ export async function answerChoice(
   }
   // A task's question (a skill session, D176): the answer is the agent's next attempt, on the
   // same branch. A chat's: the next message.
+  const who = byClone ? `${byClone}'s clone (answering in their place)` : "The person's answer";
   await sendMessage(
     scope,
     bus,
     conversationId,
     conv.task_id
       ? {
-          content: answer,
+          content: byClone ? `${answer}\n\n_Answered by ${byClone}'s clone._` : answer,
           mode: 'change',
           role: 'manager',
-          feedback: `Your question: ${question.data.question}\nThe person's answer: ${answer}`,
+          feedback: `Your question: ${question.data.question}\n${who}: ${answer}`,
         }
       : { content: answer, mode: 'ask', role: 'manager' },
   );
+  // Your own answer: compared with your clone's, and learned for this project (D186).
+  if (conv.task_id && !byClone) {
+    await recordHumanAnswer(scope, conv.task_id, question.data.question, answer);
+  }
   await scope.db
     .updateTable('messages')
     .set({ proposal_result: JSON.stringify({ goalId: null, taskIds: [], choice: answer }) })
