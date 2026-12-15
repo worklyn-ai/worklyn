@@ -128,12 +128,6 @@ export function AgentOrbit() {
         )),
       )}
 
-      {/* Core: soft breathing glow behind the Manager */}
-      <motion.div
-        className="absolute left-1/2 top-1/2 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 blur-2xl"
-        animate={{ scale: [1, 1.15, 1], opacity: [0.7, 1, 0.7] }}
-        transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
-      />
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
         <AgentAvatar role="manager" size={CENTER} badge={false} />
       </div>

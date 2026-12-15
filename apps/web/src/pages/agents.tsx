@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Brain, Pencil, Plus, Repeat, Wrench } from 'lucide-react';
 import { AGENT_ROLE_LABELS, aiLabel, type Agent } from '@worklyn/shared';
 import { AiLogo } from '@/components/ai/ai-logo';
-import { AgentAvatar, ROLE_STYLE } from '@/components/agent-avatar';
+import { AgentAvatar } from '@/components/agent-avatar';
 import { AgentSheet } from '@/components/agents/agent-sheet';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
@@ -22,10 +22,6 @@ function Chip({ children }: { children: React.ReactNode }) {
 function AgentCard({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
   return (
     <SpotlightCard className="group relative flex h-full flex-col overflow-clip p-6">
-      <div
-        className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full opacity-0 blur-3xl transition-opacity duration-500 group-hover:opacity-15"
-        style={{ background: agent.look?.color ?? ROLE_STYLE[agent.role].glow }}
-      />
       <div className="flex items-start justify-between">
         <AgentAvatar role={agent.role} agentId={agent.id} size={56} />
         <Button variant="ghost" size="sm" onClick={onEdit}>

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { AGENT_ROLE_LABELS, AGENT_ROLES, type AgentState } from '@worklyn/shared';
-import { AgentAvatar, ROLE_STYLE } from '@/components/agent-avatar';
+import { AgentAvatar } from '@/components/agent-avatar';
 import { AnimatedNumber } from '@/components/effects/animated-number';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import {
@@ -364,10 +364,6 @@ export function DashboardPage() {
                 whileHover={{ y: -4 }}
                 className="group relative flex flex-col items-center gap-4 overflow-clip rounded-2xl border bg-background/30 px-3 pb-4 pt-7 text-center"
               >
-                <div
-                  className="pointer-events-none absolute inset-x-0 -top-10 h-24 opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-20"
-                  style={{ background: ROLE_STYLE[role].glow }}
-                />
                 <AgentAvatar role={role} state={live.get(role) ?? preview} />
                 <div className="relative">
                   <div className="text-sm font-semibold">{AGENT_ROLE_LABELS[role]}</div>
