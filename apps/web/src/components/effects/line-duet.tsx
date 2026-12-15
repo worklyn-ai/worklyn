@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 /**
  * The sign-in drawing (D184): a person and a robot reaching toward each other over a desk, a
  * small code mark lighting up between their hands. Drawn as one continuous line, stroke after
- * stroke, then it breathes: the robot blinks and the spark pulses. Still for reduced motion.
+ * stroke, then the robot blinks once and the spark lights. Drawn once; still for reduced motion.
  */
 
 const EASE = [0.65, 0, 0.35, 1] as const;
@@ -88,23 +88,17 @@ export function LineDuet({ className }: { className?: string }) {
           animate={still ? { opacity: 1 } : { opacity: 1, scaleY: [1, 1, 0.15, 1] }}
           transition={{
             opacity: { delay: 1.5, duration: 0.3 },
-            scaleY: { delay: done, duration: 4, repeat: Infinity, times: [0, 0.9, 0.95, 1] },
+            scaleY: { delay: done, duration: 0.6, times: [0, 0.4, 0.7, 1] },
           }}
         />
       ))}
 
-      {/* The spark where their hands meet, breathing once the drawing is done. */}
+      {/* The spark where their hands meet, lighting once the drawing is done. */}
       <motion.g
         style={{ transformOrigin: '182px 160px', transformBox: 'view-box' }}
         initial={still ? false : { opacity: 0, scale: 0.4 }}
-        animate={still ? { opacity: 1 } : { opacity: [0, 1, 0.55, 1], scale: [0.4, 1.1, 0.95, 1] }}
-        transition={{
-          delay: 2.3,
-          duration: 2.6,
-          repeat: still ? 0 : Infinity,
-          repeatDelay: 0.8,
-          ease: 'easeInOut',
-        }}
+        animate={still ? { opacity: 1 } : { opacity: [0, 1, 1], scale: [0.4, 1.15, 1] }}
+        transition={{ delay: 2.3, duration: 1.2, ease: 'easeInOut' }}
       >
         <path
           d="M182 146 v-6 M182 174 v6 M168 160 h-6 M196 160 h6"

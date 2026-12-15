@@ -259,63 +259,44 @@
   }
 }
 
-/* The sign-in flow line (D184): a light travelling the line, each step glowing as it passes. */
-.flow-comet {
-  stroke-dasharray: 0.05 1.2;
-  stroke-dashoffset: 0.05;
+/* The sign-in intro line (D184): steps fade up as the pen reaches them; Ship glows once. */
+.flow-step {
   opacity: 0;
-  animation:
-    flow-comet var(--flow-loop) linear var(--flow-delay) infinite,
-    flow-in 0.8s ease var(--flow-delay) forwards;
-}
-@keyframes flow-comet {
-  from {
-    stroke-dashoffset: 0.05;
-  }
-  to {
-    stroke-dashoffset: -1;
-  }
-}
-@keyframes flow-in {
-  to {
-    opacity: 1;
-  }
-}
-.flow-node {
-  fill: var(--background);
-  animation: flow-node 9s ease-out infinite;
-}
-@keyframes flow-node {
-  0%,
-  14%,
-  100% {
-    fill: var(--background);
-  }
-  2% {
-    fill: var(--ember);
-  }
-}
-.flow-ring {
-  opacity: 0;
+  transform: translateY(6px) scale(0.85);
   transform-box: fill-box;
   transform-origin: center;
-  animation: flow-ring 9s ease-out infinite;
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes flow-ring {
+.flow-step-on .flow-step {
+  opacity: 1;
+  transform: none;
+}
+.flow-step-on .flow-ship-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: flow-ship 1.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s 1 both;
+}
+@keyframes flow-ship {
   0% {
-    opacity: 0.9;
-    transform: scale(1);
-  }
-  12%,
-  100% {
     opacity: 0;
-    transform: scale(3.2);
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.6);
+  }
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .flow-comet,
-  .flow-node,
-  .flow-ring {
+  .flow-step {
+    transition: none;
+  }
+  .flow-step-on .flow-ship-glow {
     animation: none;
   }
 }
