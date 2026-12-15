@@ -10,6 +10,12 @@ import {
   withRepoLock,
   type MergeOutcome,
 } from '@worklyn/worker';
+import {
+  deliverToFolder,
+  ensureFirstCommit,
+  saveFolderChanges,
+  workingFolderOf,
+} from '../services/local-repos.js';
 
 export interface ProjectRef {
   id: string;
@@ -62,6 +68,13 @@ export class ServerRepos {
 
   private refresh(project: ProjectRef, repo: string): Promise<void> {
     return withRepoLock(repo, async () => {
+      // A local folder (D182): a first commit if it has none, and the person's own edits
+      // saved when Worklyn tracks the folder for them, so agents start from what is there.
+      const folder = await workingFolderOf(project.repoUrl);
+      if (folder) {
+        await ensureFirstCommit(folder);
+        await saveFolderChanges(folder, project.defaultBranch);
+      }
       await prepareRepo(repo, project.repoUrl);
       if (!this.configured.has(repo)) {
         // Workers may only add or fast-forward branches. The checked-out default branch
@@ -166,17 +179,58 @@ export class ServerRepos {
     return runMerge({ project, goalBranch, taskBranch, message }, { dataDir: this.base });
   }
 
-  ship(
+  async ship(
     project: ProjectRef,
     goalBranch: string,
     message: string,
     push: boolean,
   ): Promise<MergeOutcome> {
-    return runShip({ project, goalBranch, message, push }, { dataDir: this.base });
+    const folder = await workingFolderOf(project.repoUrl);
+    if (!folder) return runShip({ project, goalBranch, message, push }, { dataDir: this.base });
+    // A local folder (D182): merge here, then bring the result into the folder, then push the
+    // folder's branch to its own remote if asked.
+    await saveFolderChanges(folder, project.defaultBranch).catch(() => undefined);
+    const merged = await runShip(
+      { project, goalBranch, message, push: false },
+      { dataDir: this.base },
+    );
+    if (!merged.ok) return merged;
+    return this.intoFolder(project, folder, push, merged.headSha);
   }
 
-  push(project: ProjectRef, branch: string): Promise<MergeOutcome> {
+  async push(project: ProjectRef, branch: string): Promise<MergeOutcome> {
+    const folder = await workingFolderOf(project.repoUrl);
+    if (folder && branch === project.defaultBranch) {
+      const head = (
+        await git(this.repoDir(project.id), ['rev-parse', branch]).catch(() => '')
+      ).trim();
+      return this.intoFolder(project, folder, true, head || null);
+    }
     return runPush({ project, branch }, { dataDir: this.base });
+  }
+
+  /** The default branch into the local folder, and on to the folder's own origin if asked. */
+  private async intoFolder(
+    project: ProjectRef,
+    folder: string,
+    push: boolean,
+    headSha: string | null,
+  ): Promise<MergeOutcome> {
+    const branch = project.defaultBranch;
+    const delivered = await deliverToFolder(folder, this.repoDir(project.id), branch);
+    if (!delivered.ok) return { ok: false, headSha, conflicts: [], error: delivered.error };
+    if (push) {
+      const origin = (await git(folder, ['remote', 'get-url', 'origin']).catch(() => '')).trim();
+      if (origin) {
+        try {
+          await git(folder, ['push', '--quiet', 'origin', branch], 10 * 60_000);
+        } catch (err) {
+          const text = err instanceof Error ? err.message : String(err);
+          return { ok: false, headSha, conflicts: [], error: text };
+        }
+      }
+    }
+    return { ok: true, headSha, conflicts: [], error: null };
   }
 
   /**

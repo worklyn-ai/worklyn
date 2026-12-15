@@ -1,5 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { existsSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join, parse, resolve } from 'node:path';
 import type { FolderListing } from '@worklyn/shared';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FolderError, git, listFolders as listFoldersHere } from '@worklyn/worker';
@@ -20,31 +21,166 @@ export function localFolderOf(repoUrl: string): string | null {
   }
 }
 
-/**
- * Local projects (D67): a folder on the Worklyn PC becomes a file:// URL after checking that
- * it is a git repository. Remote URLs pass through unchanged.
- */
-export async function normalizeRepoUrl(input: string): Promise<string> {
-  const value = input.trim();
-  if (!looksLikeLocalPath(value) && !value.startsWith('file://')) return value;
+/** A folder typed or picked by a person, checked to exist on the Worklyn PC. */
+function existingFolder(value: string): string {
   const folder = value.startsWith('file://') ? localFolderOf(value) : value;
   if (!folder || !isAbsolute(folder) || !existsSync(folder) || !statSync(folder).isDirectory()) {
     throw new HttpError(400, 'invalid', 'That folder does not exist on the Worklyn PC', [
       { path: 'repoUrl', message: 'Folder not found on the PC that runs Worklyn' },
     ]);
   }
-  // A bare repository (no working folder) is used as it is.
-  const bare = (
-    await git(folder, ['rev-parse', '--is-bare-repository'], 15_000).catch(() => '')
-  ).trim();
-  if (bare === 'true') return pathToFileURL(folder).href;
-  let top: string;
+  return folder;
+}
+
+/** The repository a folder belongs to: its top folder, or null when it isn't in git. */
+async function repositoryOf(folder: string): Promise<string | null> {
   try {
-    top = (await git(folder, ['rev-parse', '--show-toplevel'], 15_000)).trim();
+    return resolve((await git(folder, ['rev-parse', '--show-toplevel'], 15_000)).trim());
   } catch {
-    throw new HttpError(400, 'invalid', 'That folder is not a git repository', [
-      { path: 'repoUrl', message: 'Not a git repository (run git init or clone it first)' },
+    return null;
+  }
+}
+
+async function isBare(folder: string): Promise<boolean> {
+  const out = await git(folder, ['rev-parse', '--is-bare-repository'], 15_000).catch(() => '');
+  return out.trim() === 'true';
+}
+
+async function hasCommits(repo: string): Promise<boolean> {
+  try {
+    await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 15_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------- Plain folders become git repositories (D182) ---------- */
+
+const WORKLYN = ['-c', 'user.name=Worklyn', '-c', 'user.email=worklyn@worklyn.local'];
+
+/** Set in a folder Worklyn put under git: it saves the person's edits before work starts. */
+const AUTOSAVE = 'worklyn.autosave';
+
+/** What a folder Worklyn starts tracking leaves out, unless it already has a .gitignore. */
+const GITIGNORE = [
+  '# Added by Worklyn when it started tracking this folder. Edit it freely.',
+  'node_modules/',
+  'bower_components/',
+  '.venv/',
+  'venv/',
+  '__pycache__/',
+  '*.pyc',
+  'dist/',
+  'build/',
+  'out/',
+  'target/',
+  'bin/',
+  'obj/',
+  '.next/',
+  '.nuxt/',
+  '.gradle/',
+  '.idea/',
+  '.vs/',
+  '*.log',
+  '.env',
+  '.env.*',
+  '.DS_Store',
+  'Thumbs.db',
+  '',
+].join('\n');
+
+/** A drive or the home folder is never a project: everything in it would be committed. */
+function assertProjectSized(folder: string) {
+  const full = resolve(folder);
+  const root = parse(full).root;
+  if (full === root || full === resolve(homedir())) {
+    throw new HttpError(400, 'invalid', 'Pick the project’s own folder', [
+      {
+        path: 'repoUrl',
+        message: `${full} is a whole ${full === root ? 'drive' : 'home folder'}: pick the folder of one project inside it`,
+      },
     ]);
+  }
+}
+
+/** The first commit of whatever the folder holds, by Worklyn (also for "git init" with no commits). */
+async function firstCommit(repo: string, message: string) {
+  await git(repo, ['add', '-A'], 10 * 60_000);
+  await git(repo, [...WORKLYN, 'commit', '--quiet', '--allow-empty', '-m', message], 10 * 60_000);
+}
+
+/**
+ * A plain folder becomes a git repository so agents can work in it (D182): a hidden .git
+ * folder, a .gitignore if it has none, and one commit of what is there. The files themselves
+ * are not changed. Worklyn then saves the person's later edits before work starts.
+ */
+async function startTracking(folder: string) {
+  assertProjectSized(folder);
+  await git(folder, ['init', '--quiet'], 60_000);
+  await git(folder, ['symbolic-ref', 'HEAD', 'refs/heads/main'], 15_000);
+  const ignore = join(folder, '.gitignore');
+  if (!existsSync(ignore)) writeFileSync(ignore, GITIGNORE);
+  await git(folder, ['config', AUTOSAVE, 'true'], 15_000);
+  await firstCommit(folder, 'Start tracking this folder with Worklyn');
+}
+
+/**
+ * Before work starts in a folder Worklyn put under git (D182): the person's own edits are
+ * committed, so agents start from what is really there and results land without conflicts.
+ * Folders people manage with git themselves are never committed to.
+ */
+export async function saveFolderChanges(folder: string, branch: string): Promise<void> {
+  const on = (await git(folder, ['config', '--get', AUTOSAVE], 15_000).catch(() => '')).trim();
+  if (on !== 'true') return;
+  const current = (
+    await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 15_000).catch(() => '')
+  ).trim();
+  if (current !== branch) return;
+  const changes = (await git(folder, ['status', '--porcelain'], 60_000)).trim();
+  if (!changes) return;
+  await git(folder, ['add', '-A'], 10 * 60_000);
+  await git(
+    folder,
+    [...WORKLYN, 'commit', '--quiet', '-m', 'Your changes, saved by Worklyn'],
+    10 * 60_000,
+  );
+}
+
+/**
+ * A local project folder whose repository has no commits yet gets a first one, so it has a
+ * branch to work from (D182).
+ */
+export async function ensureFirstCommit(folder: string): Promise<void> {
+  if (await isBare(folder)) return;
+  if (!(await hasCommits(folder))) await firstCommit(folder, 'First commit, made by Worklyn');
+}
+
+/**
+ * Local projects (D67): a folder on the Worklyn PC becomes a file:// URL. With startTracking
+ * (adding or editing a project, D182) a plain folder is put under git and a repository with no
+ * commits gets its first one, instead of an error. Remote URLs pass through unchanged.
+ */
+export async function normalizeRepoUrl(
+  input: string,
+  options: { startTracking?: boolean } = {},
+): Promise<string> {
+  const value = input.trim();
+  if (!looksLikeLocalPath(value) && !value.startsWith('file://')) return value;
+  const folder = existingFolder(value);
+  // A bare repository (no working folder) is used as it is.
+  if (await isBare(folder)) return pathToFileURL(folder).href;
+  let top = await repositoryOf(folder);
+  if (!top) {
+    if (!options.startTracking) {
+      throw new HttpError(400, 'invalid', 'That folder is not a git repository', [
+        { path: 'repoUrl', message: 'Not a git repository yet' },
+      ]);
+    }
+    await startTracking(folder);
+    top = resolve(folder);
+  } else if (options.startTracking && !(await hasCommits(top))) {
+    await firstCommit(top, 'First commit, made by Worklyn');
   }
   return pathToFileURL(top).href;
 }
@@ -60,34 +196,79 @@ export interface RepoInspection {
   /** Branch to suggest: the folder's current branch, or the remote's default. */
   defaultBranch: string | null;
   branches: string[];
+  /**
+   * Local folders (D182): ready, a plain folder Worklyn will put under git, or a repository
+   * with no commits that gets a first one.
+   */
+  git: 'ready' | 'none' | 'no-commits';
+  /** The picked folder sits inside this bigger repository, which is what gets used. */
+  insideRepo: string | null;
+  /** Files changed but not committed in the folder (agents start from the last commit). */
+  uncommitted: number;
 }
 
-/** Look at a repository before adding it, to fill in the form (D67). */
+/** Look at a repository before adding it, to fill in the form (D67, D182). Changes nothing. */
 export async function inspectRepo(input: string): Promise<RepoInspection> {
-  const repoUrl = await normalizeRepoUrl(input);
-  const folder = localFolderOf(repoUrl);
-  if (folder) {
+  const value = input.trim();
+  if (looksLikeLocalPath(value) || value.startsWith('file://')) {
+    const picked = resolve(existingFolder(value));
+    const base = { local: true, upstreamUrl: null, branches: [], insideRepo: null, uncommitted: 0 };
+    if (await isBare(picked)) {
+      return {
+        ...base,
+        repoUrl: pathToFileURL(picked).href,
+        folder: picked,
+        defaultBranch: null,
+        git: 'ready',
+      };
+    }
+    const top = await repositoryOf(picked);
+    if (!top) {
+      assertProjectSized(picked);
+      return {
+        ...base,
+        repoUrl: pathToFileURL(picked).href,
+        folder: picked,
+        defaultBranch: 'main',
+        git: 'none',
+      };
+    }
     const current = (
-      await git(folder, ['branch', '--show-current'], 15_000).catch(() => '')
+      await git(top, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 15_000).catch(() => '')
     ).trim();
     const branches = (
-      await git(folder, ['branch', '--format=%(refname:short)'], 15_000).catch(() => '')
+      await git(top, ['branch', '--format=%(refname:short)'], 15_000).catch(() => '')
     )
       .split('\n')
       .map((b) => b.trim())
       .filter(Boolean);
     const upstream = (
-      await git(folder, ['remote', 'get-url', 'origin'], 15_000).catch(() => '')
+      await git(top, ['remote', 'get-url', 'origin'], 15_000).catch(() => '')
     ).trim();
+    const status = await git(top, ['status', '--porcelain'], 60_000).catch(() => '');
+    // Real paths: git reports long names, while a picked path may be a short or linked one.
+    const real = (x: string) => {
+      let r: string;
+      try {
+        r = realpathSync.native(x);
+      } catch {
+        r = resolve(x);
+      }
+      return process.platform === 'win32' ? r.toLowerCase() : r;
+    };
     return {
-      repoUrl,
+      repoUrl: pathToFileURL(top).href,
       local: true,
-      folder,
+      folder: top,
       upstreamUrl: upstream || null,
       defaultBranch: current || branches[0] || null,
       branches,
+      git: (await hasCommits(top)) ? 'ready' : 'no-commits',
+      insideRepo: real(top) === real(picked) ? null : top,
+      uncommitted: status.split('\n').filter((l) => l.trim()).length,
     };
   }
+  const repoUrl = value;
   // Remote: ask for its default branch without cloning (uses this PC's git credentials).
   const out = await git(
     process.cwd(),
@@ -102,7 +283,60 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
     upstreamUrl: null,
     defaultBranch: head,
     branches: [],
+    git: 'ready',
+    insideRepo: null,
+    uncommitted: 0,
   };
+}
+
+/** A local project's working folder (not a bare repository), or null. */
+export async function workingFolderOf(repoUrl: string): Promise<string | null> {
+  const folder = localFolderOf(repoUrl);
+  if (!folder || !existsSync(folder) || (await isBare(folder))) return null;
+  return folder;
+}
+
+/**
+ * Brings a shipped branch from the mirror into the person's own folder (D182), the way
+ * "git pull" would: fast-forward only, and git itself refuses to overwrite edits that aren't
+ * committed. Pushing can't do it: git refuses to update the branch a folder has checked out.
+ */
+export async function deliverToFolder(
+  folder: string,
+  mirror: string,
+  branch: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await git(folder, ['fetch', '--quiet', '--', mirror, `refs/heads/${branch}`], 10 * 60_000);
+    const target = (await git(folder, ['rev-parse', 'FETCH_HEAD'], 15_000)).trim();
+    const current = (
+      await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 15_000).catch(() => '')
+    ).trim();
+    if (current === branch) {
+      await git(folder, ['merge', '--ff-only', '--quiet', target], 10 * 60_000);
+      return { ok: true };
+    }
+    const old = (
+      await git(folder, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 15_000).catch(
+        () => '',
+      )
+    ).trim();
+    if (old) {
+      await git(folder, ['merge-base', '--is-ancestor', old, target], 15_000);
+      await git(folder, ['update-ref', `refs/heads/${branch}`, target, old], 15_000);
+    } else {
+      await git(folder, ['update-ref', `refs/heads/${branch}`, target], 15_000);
+    }
+    return { ok: true };
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    const why = /would be overwritten|local changes/i.test(text)
+      ? `you have changes to the same files that aren't committed. Commit or stash them, then run in ${folder}: git pull "${mirror}" ${branch}`
+      : /not possible to fast-forward|is-ancestor|Not possible/i.test(text) || !text
+        ? `${branch} in your folder has commits Worklyn doesn't have yet. Run in ${folder}: git pull "${mirror}" ${branch}`
+        : text.split('\n')[0];
+    return { ok: false, error: `Merged in Worklyn, but your folder wasn't updated: ${why}` };
+  }
 }
 
 /** Where pull requests for a project go: the local folder's origin, or the project URL. */

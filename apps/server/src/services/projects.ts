@@ -129,7 +129,11 @@ export async function getProject(scope: Scope, id: string): Promise<Project> {
 
 export async function createProject(scope: Scope, data: ProjectData): Promise<Project> {
   await assertNameFree(scope, data.name);
-  data = { ...data, repoUrl: await normalizeRepoUrl(data.repoUrl) };
+  // A project to read is never written to (D163); a work project folder is put under git (D182).
+  data = {
+    ...data,
+    repoUrl: await normalizeRepoUrl(data.repoUrl, { startTracking: !data.referenceOnly }),
+  };
   if (data.references?.length) await checkReferences(scope, '', data.references);
   const now = nowIso();
   const row: ProjectRow = {
@@ -165,7 +169,10 @@ export async function updateProject(
   data: Partial<ProjectData> & ProjectUpdateInput,
 ): Promise<Project> {
   const existing = await getProject(scope, id);
-  if (data.repoUrl !== undefined) data = { ...data, repoUrl: await normalizeRepoUrl(data.repoUrl) };
+  if (data.repoUrl !== undefined) {
+    const startTracking = !(data.referenceOnly ?? existing.referenceOnly);
+    data = { ...data, repoUrl: await normalizeRepoUrl(data.repoUrl, { startTracking }) };
+  }
   if (data.name !== undefined && data.name !== existing.name) {
     await assertNameFree(scope, data.name, id);
   }

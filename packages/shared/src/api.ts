@@ -111,6 +111,12 @@ export const repoInspectionSchema = z.object({
   upstreamUrl: z.string().nullable(),
   defaultBranch: z.string().nullable(),
   branches: z.array(z.string()),
+  /** Local folders (D182): ready, a plain folder Worklyn will put under git, or no commits yet. */
+  git: z.enum(['ready', 'none', 'no-commits']),
+  /** The picked folder is inside this bigger repository, which is what gets used. */
+  insideRepo: z.string().nullable(),
+  /** Files changed in the folder but not committed. */
+  uncommitted: z.number().int(),
 });
 export type RepoInspection = z.infer<typeof repoInspectionSchema>;
 

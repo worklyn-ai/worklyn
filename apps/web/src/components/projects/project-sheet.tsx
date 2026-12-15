@@ -90,10 +90,41 @@ const SOURCES: { value: Source; label: string; description: string; icon: Lucide
   {
     value: 'folder',
     label: 'Folder on this PC',
-    description: 'A git repository already on the computer that runs Worklyn.',
+    description: 'Any folder on the computer that runs Worklyn, in git or not yet.',
     icon: FolderGit2,
   },
 ];
+
+/**
+ * What Worklyn will do with a local folder (D182), said before anything happens: start
+ * tracking it with git, make its first commit, or use the bigger repository around it.
+ */
+function FolderNotes({ found }: { found: RepoInspection }) {
+  if (!found.local) return null;
+  const note = (text: string) => <span className="text-foreground/80">{text}</span>;
+  if (found.git === 'none') {
+    return note(
+      'Not in git yet. When you add it, Worklyn starts tracking it with git for you: a hidden .git folder, a .gitignore if it has none, and a first commit. Your files stay as they are, and your own edits are saved before each piece of work starts.',
+    );
+  }
+  if (found.git === 'no-commits') {
+    return note(
+      'This repository has no commits yet: Worklyn makes the first one with what is there.',
+    );
+  }
+  return (
+    <>
+      {found.insideRepo &&
+        note(
+          `This folder is inside the git repository at ${found.insideRepo}: that whole repository becomes the project.`,
+        )}
+      {found.uncommitted > 0 &&
+        note(
+          `${found.uncommitted} ${found.uncommitted === 1 ? 'file has' : 'files have'} changes that aren't committed. Agents start from your last commit, so commit what they should see.`,
+        )}
+    </>
+  );
+}
 
 /** A folder path rather than a URL: C:\x, C:/x, \\server\share, /home/x or file://. */
 const looksLocal = (v: string) => /^([A-Za-z]:[\\/]|\\\\|\/|file:\/\/)/.test(v.trim());
@@ -736,21 +767,29 @@ function ProjectForm({
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking…
                 </span>
               ) : found ? (
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {found.local ? <FolderGit2 className="h-3 w-3" /> : <Globe className="h-3 w-3" />}
-                  {found.local ? 'Local folder' : 'Remote repository'}
-                  {found.defaultBranch && <> · branch {found.defaultBranch}</>}
-                  {found.local &&
-                    (found.upstreamUrl ? (
-                      <> · pull requests go to {found.upstreamUrl}</>
+                <span className="flex flex-col gap-1">
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    {found.local ? (
+                      <FolderGit2 className="h-3 w-3" />
                     ) : (
-                      <> · no origin remote, so no pull requests</>
-                    ))}
+                      <Globe className="h-3 w-3" />
+                    )}
+                    {found.local ? 'Local folder' : 'Remote repository'}
+                    {found.defaultBranch && <> · branch {found.defaultBranch}</>}
+                    {found.local &&
+                      found.git === 'ready' &&
+                      (found.upstreamUrl ? (
+                        <> · pull requests go to {found.upstreamUrl}</>
+                      ) : (
+                        <> · no origin remote, so no pull requests</>
+                      ))}
+                  </span>
+                  <FolderNotes found={found} />
                 </span>
               ) : source === 'git' ? (
                 'An https or ssh URL from GitHub, GitLab, Bitbucket or your own git server.'
               ) : (
-                'A git repository on the PC that runs Worklyn. Teammates don’t need it on their machines.'
+                'Any folder on the PC that runs Worklyn. Not in git yet? Worklyn sets that up for you.'
               )
             }
           >

@@ -296,12 +296,18 @@ export async function reviewRoutes(
     );
     fx.publish(scope.orgId, goal.id);
     onGoalDelivered?.(goal.id, `merged into ${goal.defaultBranch}${pushed ? ' and pushed' : ''}`);
-    if (push && !result.ok) {
-      throw new HttpError(
-        502,
-        'push_failed',
-        `Merged locally, but the push failed: ${result.error ?? 'unknown error'}`,
-      );
+    if (!result.ok) {
+      // A local folder that couldn't take the result says so itself (D182).
+      const folder = result.error?.startsWith('Merged in Worklyn') ?? false;
+      if (folder || push) {
+        throw new HttpError(
+          502,
+          folder ? 'folder_not_updated' : 'push_failed',
+          folder
+            ? result.error!
+            : `Merged locally, but the push failed: ${result.error ?? 'unknown error'}`,
+        );
+      }
     }
     return getGoal(scope, goal.id);
   });

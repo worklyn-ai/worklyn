@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,5 +50,59 @@ describe('server mirror refreshes (D105)', () => {
     await repos.ensureGoalBranch(project, 'worklyn/goal-1');
     expect(await repos.hasBranch('p2', 'worklyn/goal-1')).toBe(true);
     expect(await repos.hasBranch('p2', 'worklyn/goal-2')).toBe(false);
+  });
+});
+
+describe('local folders get the work (D182)', () => {
+  /** A person's folder with main checked out, as Worklyn would track it. */
+  async function folder(autosave: boolean) {
+    const origin = await remote();
+    if (autosave) await git(origin.dir, ['config', 'worklyn.autosave', 'true']);
+    const repos = new ServerRepos(mkdtempSync(join(tmpdir(), 'worklyn-data-')));
+    const project = {
+      id: `p${Math.random()}`.replace('.', ''),
+      repoUrl: origin.url,
+      defaultBranch: 'main',
+    };
+    await repos.prepare(project);
+    const mirror = repos.repoDir(project.id);
+    // A finished goal: one commit on its branch in the mirror.
+    await git(mirror, ['checkout', '-q', '-b', 'worklyn/goal-1']);
+    writeFileSync(join(mirror, 'feature.txt'), 'done\n');
+    await git(mirror, ['add', '-A']);
+    await git(mirror, ['-c', 'user.name=A', '-c', 'user.email=a@a', 'commit', '-qm', 'feature']);
+    await git(mirror, ['checkout', '-q', 'main']);
+    return { origin, repos, project };
+  }
+
+  it('brings a shipped goal into the folder that has main checked out', async () => {
+    const { origin, repos, project } = await folder(false);
+    const result = await repos.ship(project, 'worklyn/goal-1', 'Merge goal', false);
+    expect(result).toMatchObject({ ok: true, error: null });
+    expect(existsSync(join(origin.dir, 'feature.txt'))).toBe(true);
+    const head = await git(origin.dir, ['log', '-1', '--format=%s']);
+    expect(head.trim()).toBe('Merge goal');
+  });
+
+  it('saves the edits in a folder Worklyn tracks before work starts, and still delivers', async () => {
+    const { origin, repos, project } = await folder(true);
+    writeFileSync(join(origin.dir, 'README.md'), 'my own edit\n');
+    const result = await repos.ship(project, 'worklyn/goal-1', 'Merge goal', false);
+    expect(result.ok).toBe(true);
+    const log = await git(origin.dir, ['log', '--format=%s', '-3']);
+    expect(log).toContain('Your changes, saved by Worklyn');
+    expect(readFileSync(join(origin.dir, 'README.md'), 'utf8')).toBe('my own edit\n');
+    expect(existsSync(join(origin.dir, 'feature.txt'))).toBe(true);
+  });
+
+  it('never commits in a folder people manage themselves, and says how to finish', async () => {
+    const { origin, repos, project } = await folder(false);
+    // An uncommitted file in the way of the goal's own file.
+    writeFileSync(join(origin.dir, 'feature.txt'), 'mine\n');
+    const result = await repos.ship(project, 'worklyn/goal-1', 'Merge goal', false);
+    expect(result.ok).toBe(false);
+    expect(result.headSha).toBeTruthy();
+    expect(result.error).toMatch(/^Merged in Worklyn, but your folder wasn't updated/);
+    expect(readFileSync(join(origin.dir, 'feature.txt'), 'utf8')).toBe('mine\n');
   });
 });
