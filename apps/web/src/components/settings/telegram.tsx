@@ -1,16 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import {
-  Check,
-  ChevronRight,
-  ExternalLink,
-  Loader2,
-  Send,
-  TriangleAlert,
-  Unplug,
-} from 'lucide-react';
+import { Check, ExternalLink, Loader2, Send, TriangleAlert, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { telegramBotInputSchema, type TelegramSend } from '@worklyn/shared';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { RowStatus, SettingsRow } from '@/components/settings/settings-row';
 import { Field } from '@/components/forms/field';
 import { PasswordInput } from '@/components/forms/password-input';
 import { SubmitButton } from '@/components/forms/submit-button';
@@ -72,59 +64,21 @@ export function TelegramCard() {
   const label = !s?.bot ? 'Not set up' : s.me.linked ? 'Linked' : 'Not linked';
   return (
     <>
-      <SpotlightCard
-        role="button"
-        tabIndex={0}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="group flex cursor-pointer flex-col gap-4 p-5 transition-colors outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2.5">
-            <TelegramMark className="size-7" />
-            <span className="text-lg font-semibold tracking-tight">Telegram</span>
-          </span>
-          <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Your Inbox in a chat: approve flows with a button, and start automations with a message.
-        </p>
-        <div className="mt-auto flex items-center justify-between border-t pt-3">
-          {status.isPending ? (
-            <Shimmer className="h-3 w-20" />
+      <SettingsRow
+        icon={<TelegramMark className="size-6 rounded-md" />}
+        title="Telegram"
+        description="Your Inbox in a chat: approve flows with a button, start automations with a message."
+        onOpen={() => setOpen(true)}
+        status={
+          status.isPending ? (
+            <Shimmer className="h-3 w-16" />
           ) : (
-            <span
-              className={cn(
-                'inline-flex items-center gap-1.5 text-xs',
-                s?.bot?.lastError
-                  ? 'text-destructive'
-                  : s?.me.linked
-                    ? 'text-success'
-                    : 'text-muted-foreground',
-              )}
-            >
-              {(s?.me.linked || s?.bot?.lastError) && (
-                <span
-                  className={cn(
-                    'h-1.5 w-1.5 rounded-full',
-                    s.bot?.lastError ? 'bg-destructive' : 'bg-success',
-                  )}
-                />
-              )}
+            <RowStatus tone={s?.bot?.lastError ? 'danger' : s?.me.linked ? 'success' : 'muted'}>
               {s?.bot?.lastError ? 'Bot issue' : label}
-            </span>
-          )}
-          <span className="text-xs font-medium text-foreground/80">
-            {s?.me.linked ? 'Manage' : s?.bot ? 'Link' : 'Set up'}
-          </span>
-        </div>
-      </SpotlightCard>
+            </RowStatus>
+          )
+        }
+      />
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="w-full gap-0 sm:max-w-md">

@@ -15,11 +15,13 @@ import {
   RefreshCw,
   TriangleAlert,
   Unplug,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router';
 import { FLOW_DEFAULT_URL, flowSettingsInputSchema } from '@worklyn/shared';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { SettingsList, SettingsRow } from '@/components/settings/settings-row';
 import { TeamSheet } from '@/components/team/team-sheet';
 import { UserAvatar } from '@/components/user-avatar';
 import { IntegrationsSection } from '@/components/settings/connectors';
@@ -494,43 +496,28 @@ function TeamCard() {
   const members = team.data?.members ?? [];
   return (
     <>
-      <SpotlightCard
-        role="button"
-        tabIndex={0}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="group flex cursor-pointer flex-col gap-4 p-5 transition-colors outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-lg font-semibold tracking-tight">Team</span>
-          <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Invite teammates with their own sign-in. Everyone sees every agent at work.
-        </p>
-        <div className="mt-auto flex items-center justify-between border-t pt-3">
-          <div className="flex -space-x-2">
-            {members.slice(0, 5).map((m) => (
-              <span key={m.id} title={m.name} className="rounded-full ring-2 ring-background">
-                <UserAvatar
-                  name={m.name}
-                  url={m.avatarUrl}
-                  className="size-7 bg-background text-[10px]"
-                />
-              </span>
-            ))}
-          </div>
-          <span className="text-xs text-muted-foreground">
+      <SettingsRow
+        icon={<Users className="h-4 w-4" strokeWidth={1.75} />}
+        title="Team"
+        description="Invite teammates with their own sign-in. Everyone sees every agent at work."
+        onOpen={() => setOpen(true)}
+        status={
+          <>
+            <span className="hidden -space-x-1.5 sm:flex">
+              {members.slice(0, 4).map((m) => (
+                <span key={m.id} title={m.name} className="rounded-full ring-2 ring-card">
+                  <UserAvatar
+                    name={m.name}
+                    url={m.avatarUrl}
+                    className="size-5 bg-background text-[8px]"
+                  />
+                </span>
+              ))}
+            </span>
             {members.length} {members.length === 1 ? 'person' : 'people'}
-          </span>
-        </div>
-      </SpotlightCard>
+          </>
+        }
+      />
       <TeamSheet open={open} onOpenChange={setOpen} />
     </>
   );
@@ -548,15 +535,15 @@ export function SettingsPage() {
       <AiSettings />
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-medium text-muted-foreground">Workspace</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <SettingsList label="Workspace">
           <TeamCard />
           <CloneCard />
           <TelegramCard />
-          <AiToolsCard />
-          <ChatChangesCard />
-          <StorageHealthCard />
           <ThisBrowserCard />
-        </div>
+          <ChatChangesCard />
+          <AiToolsCard />
+          <StorageHealthCard />
+        </SettingsList>
       </section>
       <IntegrationsSection flowCard={<FlowCard key="flow" />} />
     </div>

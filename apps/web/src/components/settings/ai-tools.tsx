@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { ChevronRight, KeyRound, Loader2, Trash2 } from 'lucide-react';
+import { KeyRound, Loader2, SquareTerminal, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccessToken, CreatedAccessToken } from '@worklyn/shared';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { SettingsRow } from '@/components/settings/settings-row';
 import { Command } from '@/components/tasks/command-block';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,34 +45,13 @@ export function AiToolsCard() {
   const count = tokens.data?.length ?? 0;
   return (
     <>
-      <SpotlightCard
-        role="button"
-        tabIndex={0}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="group flex cursor-pointer flex-col gap-4 p-5 transition-colors outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-lg font-semibold tracking-tight">Your AI tools</span>
-          <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Let Claude Code or another MCP tool in your terminal see tasks, give agents work and send
-          results back, as you.
-        </p>
-        <div className="mt-auto flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-          <KeyRound className="h-4 w-4" />
-          <span>
-            {count} {count === 1 ? 'token' : 'tokens'}
-          </span>
-        </div>
-      </SpotlightCard>
+      <SettingsRow
+        icon={<SquareTerminal className="h-4 w-4" strokeWidth={1.75} />}
+        title="Your AI tools"
+        description="Let Claude Code or another MCP tool in your terminal see tasks, give work and send results back, as you."
+        onOpen={() => setOpen(true)}
+        status={`${count} ${count === 1 ? 'token' : 'tokens'}`}
+      />
       <AiToolsSheet open={open} onOpenChange={setOpen} tokens={tokens.data ?? []} />
     </>
   );

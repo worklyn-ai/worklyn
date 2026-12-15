@@ -1,7 +1,7 @@
-import { Bell, BellOff, MonitorDown } from 'lucide-react';
+import { BellRing } from 'lucide-react';
 import { toast } from 'sonner';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
-import { Button } from '@/components/ui/button';
+import { SettingsRow } from '@/components/settings/settings-row';
+import { Switch } from '@/components/ui/switch';
 import {
   canNotify,
   disableNotifications,
@@ -14,53 +14,31 @@ export function ThisBrowserCard() {
   const on = useNotifyEnabled();
   const secure = canNotify();
   return (
-    <SpotlightCard className="flex flex-col gap-3 p-5">
-      <span className="text-lg font-semibold tracking-tight">This browser</span>
-      {secure ? (
-        <>
-          <p className="text-sm text-muted-foreground">
-            Get a notification when a result, plan or conflict waits for you and Worklyn isn&apos;t
-            in front. Install it as an app from the browser&apos;s address bar (the install icon) or
-            its menu.
-          </p>
-          <div className="mt-auto flex items-center gap-2 border-t pt-3">
-            {on ? (
-              <Button size="sm" variant="outline" onClick={disableNotifications}>
-                <BellOff className="h-3.5 w-3.5" />
-                Turn notifications off
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() =>
-                  void enableNotifications().then((ok) =>
-                    ok
-                      ? toast.success('Notifications on for this browser')
-                      : toast.error(
-                          'The browser blocked notifications: allow them in site settings',
-                        ),
-                  )
-                }
-              >
-                <Bell className="h-3.5 w-3.5" />
-                Turn notifications on
-              </Button>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-sm text-muted-foreground">
-            Browsers only allow notifications and installing as an app over HTTPS (or on the
-            server&apos;s own computer). The tab title still shows how many things wait for you, and
-            Telegram can alert you when Worklyn is closed.
-          </p>
-          <div className="mt-auto flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
-            <MonitorDown className="h-4 w-4" />
-            Set up HTTPS to turn these on
-          </div>
-        </>
-      )}
-    </SpotlightCard>
+    <SettingsRow
+      icon={<BellRing className="h-4 w-4" strokeWidth={1.75} />}
+      title="This browser"
+      description={
+        secure
+          ? 'Alerts when a result, plan or conflict waits for you. Install as an app from the address bar.'
+          : 'Alerts and installing as an app need HTTPS, or the server’s own computer.'
+      }
+      status={secure ? (on ? 'On' : 'Off') : 'Needs HTTPS'}
+      action={
+        secure ? (
+          <Switch
+            aria-label="Notifications in this browser"
+            checked={on}
+            onCheckedChange={(next) => {
+              if (!next) return disableNotifications();
+              void enableNotifications().then((ok) =>
+                ok
+                  ? toast.success('Notifications on for this browser')
+                  : toast.error('The browser blocked notifications: allow them in site settings'),
+              );
+            }}
+          />
+        ) : null
+      }
+    />
   );
 }

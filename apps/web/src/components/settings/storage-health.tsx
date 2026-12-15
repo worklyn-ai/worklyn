@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, HardDrive, Loader2 } from 'lucide-react';
+import { HardDrive, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CleanupResult, Diagnostics } from '@worklyn/shared';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { SettingsRow } from '@/components/settings/settings-row';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -41,30 +41,12 @@ export function StorageHealthCard() {
   if (!isOwner) return null;
   return (
     <>
-      <SpotlightCard
-        role="button"
-        tabIndex={0}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="group flex cursor-pointer flex-col gap-4 p-5 transition-colors outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-lg font-semibold tracking-tight">Storage &amp; health</span>
-          <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-        </div>
-        <p className="text-sm text-muted-foreground">
-          What this server keeps, free disk space, and a cleanup of old run logs.
-        </p>
-        <div className="mt-auto flex items-center border-t pt-3 text-xs text-muted-foreground">
-          <HardDrive className="h-4 w-4" />
-        </div>
-      </SpotlightCard>
+      <SettingsRow
+        icon={<HardDrive className="h-4 w-4" strokeWidth={1.75} />}
+        title="Storage & health"
+        description="What this server keeps, free disk space, and a cleanup of old run logs."
+        onOpen={() => setOpen(true)}
+      />
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
           <SheetHeader className="border-b">

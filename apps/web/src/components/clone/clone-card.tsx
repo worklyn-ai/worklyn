@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Ghost, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { CLONE_SMALL, CLONE_TRUST, type CloneMode } from '@worklyn/shared';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { RowStatus, SettingsRow } from '@/components/settings/settings-row';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -48,32 +48,19 @@ export function CloneCard() {
   const mode = MODES.find((m) => m.value === (c?.mode ?? 'off'))!;
   return (
     <>
-      <SpotlightCard className="flex flex-col gap-3 p-5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <Ghost className="h-4 w-4 text-ember" strokeWidth={1.75} />
-            Your shadow clone
-          </span>
-          <span
-            className={cn(
-              'rounded-full border px-2 py-0.5 text-xs',
-              c?.mode === 'off' || !c ? 'text-muted-foreground' : 'border-success/40 text-success',
-            )}
-          >
-            {mode.label}
-          </span>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Reviews your tasks first, the way you would, so you only look at work that already passed
-          you.
-        </p>
-        {c && c.mode !== 'off' && (
-          <p className="text-xs text-muted-foreground">{agreement(c.compared, c.agreed)}</p>
-        )}
-        <Button variant="outline" size="sm" className="self-start" onClick={() => setOpen(true)}>
-          {c?.mode === 'off' || !c ? 'Set it up' : 'Teach and tune'}
-        </Button>
-      </SpotlightCard>
+      <SettingsRow
+        icon={<Ghost className="h-4 w-4 text-ember" strokeWidth={1.75} />}
+        title="Your shadow clone"
+        description="Reviews your tasks first, the way you would, so you only look at work that already passed you."
+        onOpen={() => setOpen(true)}
+        status={
+          <RowStatus tone={c && c.mode !== 'off' ? 'success' : 'muted'}>
+            {c && c.mode !== 'off' && c.compared > 0
+              ? `${mode.label} · ${Math.round((c.agreed / c.compared) * 100)}% agree`
+              : mode.label}
+          </RowStatus>
+        }
+      />
       <CloneSheet open={open} onOpenChange={setOpen} />
     </>
   );
