@@ -59,6 +59,7 @@ A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around i
 ```bash
 npx worklyn                # try it: downloads and starts Worklyn
 npm install -g worklyn     # or install it, then run: worklyn
+npx worklyn stop           # stop it, even if its terminal was closed
 ```
 
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [Gemini CLI](https://github.com/google-gemini/gemini-cli) (see [Coding AIs](#coding-ais)).
@@ -173,6 +174,7 @@ pnpm dev          # API on :5690 + Vite UI with hot reload (open the URL Vite pr
 pnpm build        # build all packages
 pnpm worklyn      # run the built CLI: server + UI on http://127.0.0.1:5690
 pnpm worklyn doctor
+pnpm worklyn stop # stop a Worklyn still running from a closed terminal
 pnpm lint && pnpm typecheck && pnpm test
 ```
 

@@ -26,6 +26,15 @@ import {
   uninstallSteps,
 } from './service.js';
 import { asSupervisedServer, superviseServer } from './supervise.js';
+import {
+  clearStopRequest,
+  cliName,
+  forgetRunning,
+  recordRunning,
+  stopRequested,
+  stopWorklyn,
+  worklynOnPort,
+} from './running.js';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -52,13 +61,38 @@ function resolveWorkerPackage(): string | null {
 }
 
 /** Turn a failed start into one clear line with what to do, not a stack trace. */
-function reportStartFailure(log: Logger, err: unknown, port: number) {
+async function reportStartFailure(
+  log: Logger,
+  err: unknown,
+  port: number,
+  where: { dataDir: string; sqlite: boolean },
+) {
   const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  const cli = cliName();
+  const portFlag = port === 5690 ? '' : ` --port ${port}`;
   if (code === 'EADDRINUSE') {
-    log.error(`Port ${port} is already in use: Worklyn (or another app) is already running.`);
-    log.info(`Open http://localhost:${port}, or start on another port: worklyn --port ${port + 1}`);
+    // Often an earlier Worklyn whose terminal was closed, still running unseen (D178).
+    const running = await worklynOnPort(port);
+    if (running) {
+      log.error(
+        `Worklyn${running.version ? ` v${running.version}` : ''} is already running on port ${port}, maybe from a terminal that was closed or stopped without stopping it.`,
+      );
+      log.info(`Open http://localhost:${port}, or stop it first: ${cli} stop${portFlag}`);
+    } else {
+      log.error(`Port ${port} is already in use by another app.`);
+      log.info(`Start on another port: ${cli} --port ${port + 1}`);
+    }
   } else if (code === 'EACCES') {
-    log.error(`Not allowed to use port ${port}. Try another one: worklyn --port 5690`);
+    log.error(`Not allowed to use port ${port}. Try another one: ${cli} --port 5690`);
+  } else if (err instanceof Error && err.name === 'NewerDatabaseError') {
+    // The data was last used by a newer Worklyn, e.g. a source checkout ahead of the release.
+    log.error(
+      `${where.sqlite ? `The data in ${where.dataDir}` : 'The database'} was last used by a newer Worklyn than this one (v${WORKLYN_VERSION}), so this one can't open it.`,
+    );
+    log.info(
+      `Start the newer Worklyn again, or update this one (npx worklyn@latest). To keep both, give this one its own folder: WORKLYN_DATA_DIR=<another folder>`,
+    );
+    log.debug(err.message);
   } else {
     log.error('Worklyn could not start', err);
   }
@@ -95,6 +129,7 @@ program
       publicUrl?: string;
       trustProxy?: boolean | string;
       open: boolean;
+      service?: boolean;
       supervised?: boolean;
     }) => {
       const startedAt = Date.now();
@@ -129,7 +164,10 @@ program
         });
       } catch (err) {
         await intro;
-        reportStartFailure(log, err, config.port);
+        await reportStartFailure(log, err, config.port, {
+          dataDir: config.dataDir,
+          sqlite: config.db.type === 'sqlite',
+        });
         process.exitCode = 1;
         return;
       }
@@ -194,9 +232,21 @@ program
         await open(server.setupUrl ?? server.url).catch(() => undefined);
       }
 
+      // So `worklyn stop` finds this server even after its terminal is gone (D178).
+      clearStopRequest(config.dataDir);
+      recordRunning(config.dataDir, {
+        pid: process.pid,
+        supervisor: opts.supervised ? process.ppid : null,
+        port: Number(new URL(server.url).port) || Number(config.port),
+        version: WORKLYN_VERSION,
+        service: !!opts.service,
+      });
+
       const shutdown = async () => {
         log.info('Stopping…');
         await server.close();
+        forgetRunning(config.dataDir, process.pid);
+        clearStopRequest(config.dataDir);
         log.success('Stopped. See you soon.');
         process.exit(0);
       };
@@ -209,8 +259,44 @@ program
       process.once('SIGINT', () => void once());
       process.once('SIGTERM', () => void once());
       if (opts.supervised) asSupervisedServer(log, once);
+      // `worklyn stop` asks through a file: Windows has no signal it could send (D178).
+      setInterval(() => {
+        if (stopRequested(config.dataDir, process.pid)) void once();
+      }, 1_000).unref();
     },
   );
+
+program
+  .command('stop')
+  .description('Stop the Worklyn server running on this PC, even one whose terminal is gone')
+  .addOption(new Option('-p, --port <port>', 'the port it runs on').env('WORKLYN_PORT'))
+  .action(async (opts: { port?: string }) => {
+    const log = createLogger('server');
+    const { loadConfig } = await import('@worklyn/server');
+    const config = loadConfig({
+      ...process.env,
+      ...(opts.port !== undefined && { WORKLYN_PORT: opts.port }),
+    });
+    const result = await stopWorklyn({ dataDir: config.dataDir, port: Number(config.port) });
+    const cli = cliName();
+    if (result.kind === 'none') {
+      log.info(`No Worklyn is running on port ${config.port}.`);
+    } else if (result.kind === 'service') {
+      log.warn(
+        `The Worklyn on port ${result.port} runs as the background service, which starts it again. Stop it with: ${cli} service uninstall server`,
+      );
+      process.exitCode = 1;
+    } else if (result.kind === 'stopped') {
+      log.success(
+        `Stopped Worklyn${result.version ? ` v${result.version}` : ''} on port ${result.port}.`,
+      );
+    } else {
+      log.error(
+        `Could not stop the Worklyn on port ${result.port}${result.pid ? ` (process ${result.pid})` : ''}. Stop it with: ${process.platform === 'win32' ? `taskkill /PID ${result.pid || '<pid>'} /T /F` : `kill ${result.pid || '<pid>'}`}`,
+      );
+      process.exitCode = 1;
+    }
+  });
 
 program
   .command('doctor')

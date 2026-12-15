@@ -1,6 +1,12 @@
 import { sql } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
-import { connect, migrateToLatest, type DbConfig, type DbHandle } from './index.js';
+import {
+  connect,
+  migrateToLatest,
+  NewerDatabaseError,
+  type DbConfig,
+  type DbHandle,
+} from './index.js';
 
 // SQLite always; PostgreSQL when WORKLYN_TEST_PG_URL is set (CI provides it).
 const configs: [string, DbConfig][] = [['sqlite', { type: 'sqlite', file: ':memory:' }]];
@@ -98,6 +104,17 @@ describe.each(configs)('database (%s)', (name, config) => {
       .where('id', '=', 'p1')
       .executeTakeFirstOrThrow();
     expect(project).toMatchObject({ name: 'Web', push_policy: 'ask', flow_project_id: null });
+  });
+
+  it('refuses a database a newer Worklyn changed, and says which changes (D178)', async () => {
+    handle = connect(config);
+    await migrateToLatest(handle.db);
+    await sql`insert into kysely_migration (name, timestamp) values ('9999_from_the_future', '2030-01-01T00:00:00.000Z')`.execute(
+      handle.db,
+    );
+    const err = await migrateToLatest(handle.db).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NewerDatabaseError);
+    expect((err as NewerDatabaseError).unknown).toEqual(['9999_from_the_future']);
   });
 
   it('enforces unique project names per organization', async () => {

@@ -59,6 +59,7 @@ npx worklyn        # http://127.0.0.1:5690에서 Worklyn 실행
 ```bash
 npx worklyn                # Worklyn을 다운로드하고 바로 실행
 npm install -g worklyn     # 전역으로 설치한 뒤 worklyn 명령으로 실행
+npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중지
 ```
 
 <http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.

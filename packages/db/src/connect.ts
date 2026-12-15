@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect, SqliteDialect } from 'kysely';
+import { Kysely, PostgresDialect, SqliteDialect, sql } from 'kysely';
 import { Migrator, type MigrationProvider } from 'kysely/migration';
 import pg from 'pg';
 import { m0001_init } from './migrations/0001_init.js';
@@ -121,8 +121,29 @@ const provider: MigrationProvider = {
   getMigrations: async () => MIGRATIONS,
 };
 
-/** Bring the schema up to date. Throws if any migration fails. */
+/**
+ * The database was last used by a newer Worklyn (D178): it has schema changes this version
+ * doesn't know, so this version must not run on it.
+ */
+export class NewerDatabaseError extends Error {
+  constructor(readonly unknown: string[]) {
+    super(`The database has changes from a newer Worklyn: ${unknown.join(', ')}`);
+    this.name = 'NewerDatabaseError';
+  }
+}
+
+/** Schema changes the database has that this version doesn't know. */
+async function unknownMigrations(db: Kysely<Database>): Promise<string[]> {
+  const tables = await db.introspection.getTables({ withInternalKyselyTables: true });
+  if (!tables.some((t) => t.name === 'kysely_migration')) return [];
+  const { rows } = await sql<{ name: string }>`select name from kysely_migration`.execute(db);
+  return rows.map((r) => r.name).filter((name) => !Object.hasOwn(MIGRATIONS, name));
+}
+
+/** Bring the schema up to date. Throws if any migration fails, or if it is from a newer Worklyn. */
 export async function migrateToLatest(db: Kysely<Database>): Promise<string[]> {
+  const unknown = await unknownMigrations(db);
+  if (unknown.length) throw new NewerDatabaseError(unknown);
   const migrator = new Migrator({ db, provider });
   const { error, results } = await migrator.migrateToLatest();
   if (error) throw error instanceof Error ? error : new Error(String(error));
