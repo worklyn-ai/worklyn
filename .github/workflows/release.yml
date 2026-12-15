@@ -4,6 +4,8 @@
 #
 # npm trusted publishing: npm checks that the package was built by this workflow in this
 # repository, so no npm token is stored anywhere, and every version carries provenance.
+# The version is staged, not published: a maintainer approves it on npmjs.com with their
+# security key (Packages → worklyn → Staged), and only then can anyone install it.
 name: Release
 
 on:
@@ -42,14 +44,16 @@ jobs:
       - run: pnpm build
       - run: node scripts/release.mjs
       # A version already on npm (published by hand, or a re-run) is left as it is.
-      - name: Publish to npm
+      - name: Stage on npm, for a maintainer to approve
         working-directory: release/worklyn
         run: |
           version=${GITHUB_REF_NAME#v}
           if npm view "worklyn@$version" version >/dev/null 2>&1; then
             echo "worklyn@$version is already on npm"
           else
-            npm publish worklyn-*.tgz --access public
+            npm stage publish worklyn-*.tgz --access public
+            echo "### worklyn@$version is staged on npm" >> "$GITHUB_STEP_SUMMARY"
+            echo "Approve it on npmjs.com (worklyn → Staged) with your security key to publish it." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: GitHub release with the package attached
         env:
