@@ -28,39 +28,40 @@ export function AuthLayout({
   return (
     <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <motion.aside
-        className="relative hidden flex-col justify-between overflow-hidden border-r bg-card px-12 py-10 lg:flex xl:px-16"
+        className="hidden border-r bg-card px-12 py-10 lg:block xl:px-16"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5 }}
       >
-        <Logo />
-        <div className="flex flex-col gap-8">
-          <div>
-            <h1 className="max-w-lg text-5xl font-semibold leading-[1.05] tracking-tight">
-              Your AI software team, supervised.
-            </h1>
-            <p className="mt-4 max-w-md text-lg text-muted-foreground">
-              Give a goal. Agents plan, build and test it across your machines, and nothing ships
-              without you.
-            </p>
+        <div className="mx-auto flex h-full w-full max-w-3xl flex-col justify-between gap-10">
+          <Logo />
+          <div className="flex flex-col items-center gap-10 xl:flex-row xl:justify-between">
+            <div className="max-w-md">
+              <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight">
+                Your AI software team, supervised.
+              </h1>
+              <p className="mt-4 text-lg text-muted-foreground">
+                Give a goal. Agents plan, build and test it across your machines, and nothing ships
+                without you.
+              </p>
+            </div>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <AgentOrbit />
+            </motion.div>
           </div>
-          <motion.div
-            className="-my-2"
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <AgentOrbit />
-          </motion.div>
+          <ul className="grid gap-x-6 gap-y-3 border-t pt-6 xl:grid-cols-3">
+            {FEATURES.map((f) => (
+              <li key={f.text} className="flex items-start gap-2.5 text-sm text-muted-foreground">
+                <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-ember" strokeWidth={1.5} />
+                {f.text}
+              </li>
+            ))}
+          </ul>
         </div>
-        <ul className="flex flex-col gap-3 border-t pt-6">
-          {FEATURES.map((f) => (
-            <li key={f.text} className="flex items-center gap-3 text-sm text-muted-foreground">
-              <f.icon className="h-4 w-4 text-ember" strokeWidth={1.5} />
-              {f.text}
-            </li>
-          ))}
-        </ul>
       </motion.aside>
 
       <main className="flex min-h-screen flex-col px-6 py-8 sm:px-12 lg:py-10">
