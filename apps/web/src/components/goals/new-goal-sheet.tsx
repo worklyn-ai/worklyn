@@ -19,7 +19,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { serverFieldErrors, validate } from '@/lib/form';
-import { useCreateGoal, useWorkProjects } from '@/lib/queries';
+import { useChatCommands, useCreateGoal, useCreateTask, useWorkProjects } from '@/lib/queries';
 import { Pick } from '@/components/ui/select';
 
 export function NewGoalSheet({
@@ -41,10 +41,15 @@ export function NewGoalSheet({
 function NewGoalForm({ onClose }: { onClose: () => void }) {
   const projects = useWorkProjects();
   const create = useCreateGoal();
+  const createTask = useCreateTask();
+  // Plan with a workflow (D177): a skill session instead of the Manager's plan.
+  const [workflow, setWorkflow] = useState('');
   const navigate = useNavigate();
   const [values, setValues] = useState({ projectId: '', title: '', prompt: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const projectId = values.projectId || projects.data?.[0]?.id || '';
+  const commands = useChatCommands(projectId || null);
+  const workflows = (commands.data ?? []).filter((c) => c.available);
 
   const set = (key: keyof typeof values, value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -54,6 +59,28 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     const input = { ...values, projectId };
+    if (workflow) {
+      if (!values.title.trim()) return setErrors({ title: 'Required' });
+      createTask.mutate(
+        {
+          projectId,
+          role: 'architect',
+          title: values.title.trim().slice(0, 120),
+          description: `/${workflow} ${values.title.trim()}${values.prompt.trim() ? `\n\n${values.prompt.trim()}` : ''}`,
+        },
+        {
+          onSuccess: (task) => {
+            toast.success(`Started /${workflow}`, {
+              description: 'It asks you its questions in the task’s chat.',
+            });
+            onClose();
+            void navigate(`/tasks/${task.id}`);
+          },
+          onError: (err) => toast.error(errorMessage(err)),
+        },
+      );
+      return;
+    }
     const result = validate(goalInputSchema, input);
     if (!result.ok) return setErrors(result.errors);
     create.mutate(input, {
@@ -93,6 +120,29 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
               className="w-full"
             />
           </Field>
+          <Field
+            id="workflow"
+            label="Plan with"
+            hint={
+              workflow
+                ? 'The workflow runs on its own branch and asks you its questions with options to click.'
+                : 'The Manager splits the goal into tasks for you to approve.'
+            }
+          >
+            <Pick
+              id="workflow"
+              value={workflow}
+              onChange={setWorkflow}
+              options={[
+                { value: '', label: 'The Manager' },
+                ...workflows.map((c) => ({
+                  value: c.command,
+                  label: c.source === 'builtin' ? 'Guided kickoff (built in)' : `/${c.command}`,
+                })),
+              ]}
+              className="w-full"
+            />
+          </Field>
           <Field id="title" label="Goal" error={errors.title}>
             <Input
               id="title"
@@ -120,9 +170,9 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <SubmitButton pending={create.isPending}>
+          <SubmitButton pending={create.isPending || createTask.isPending}>
             <Sparkles className="h-4 w-4" />
-            Plan it
+            {workflow ? 'Start' : 'Plan it'}
           </SubmitButton>
         </SheetFooter>
       </form>

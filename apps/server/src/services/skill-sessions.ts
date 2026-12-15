@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import type { ChatProposal } from '@worklyn/shared';
+import { BUILTIN_KICKOFF, type ChatProposal } from '@worklyn/shared';
 import type { LiveBus } from '../live/bus.js';
 import { newId, nowIso } from './context.js';
 import { extractProposal } from './chat.js';
@@ -20,11 +20,44 @@ export function skillCommand(text: string): string | null {
   return /^\/([A-Za-z0-9][\w.:-]{0,119})(?=\s|$)/.exec(text.trimStart())?.[1] ?? null;
 }
 
+/** Built into Worklyn: runs without the project's harness. */
+export const isBuiltinCommand = (command: string) => command === BUILTIN_KICKOFF;
+
+/**
+ * Worklyn's built-in guided kickoff (D177), for projects without a workflow of their own: a
+ * short interview like a good terminal assistant runs, with a recommendation for every
+ * question, that ends in a product brief and a project guide the agents can work from.
+ */
+const KICKOFF = `## Guided kickoff
+
+This task is Worklyn's guided kickoff: interview the person to settle what to build, then write it down so every agent can work from it. What follows the command in the task, the repository (README, CLAUDE.md, docs/, the code) and any attached files are what you already know: never ask what they answer.
+
+Settle these, in this order, skipping what is already clear:
+1. The problem and who has it: who uses this, and what they can't do well today.
+2. The most important things users must be able to do (3 to 5), and what is out of scope for now.
+3. How big the first version is: offer "smallest useful" and "complete", with what each includes.
+4. The technical approach: for a new project, 2 or 3 fitting stacks compared in a line each; for existing code, keep what is there unless the person wants a change. Recommend one.
+5. How the work is checked: tests, a check command, a definition of done that fits the project.
+
+Rules for each question:
+- One question at a time, in the person's language, with 2 to 4 concrete options built from what you know about this project, never generic ones.
+- Mark the option you recommend, and say why in its description.
+- If an answer leaves something vague ("fast", "simple"), make it concrete in your next question, or write it down as an open question.
+
+When everything is settled, write:
+- docs/PRODUCT-BRIEF.md: the problem, the users, the key scenarios, the scope of the first version and what is out of it, the approach, how work is checked, and open questions.
+- CLAUDE.md: create or update it (keep what is there): what the project is in two lines, a link to the brief, the stack, the commands to build, test and run it (as far as they are known), and the conventions agreed.
+
+Then ask the person to approve the brief, or say what to change. Once approved, end with a summary and the first goal you recommend, one sentence they can paste into Worklyn's Goals.`;
+
 /** What the agent of a skill session is told, after the task itself. */
 export function skillSessionNote(command: string): string {
-  return `## Run the skill /${command}
+  const what = isBuiltinCommand(command)
+    ? KICKOFF
+    : `## Run the skill /${command}
 
-This task runs a skill: run /${command} with the Skill tool (with what follows it in the task as its input) and follow the skill's own instructions. If the name has no plugin part, use the one skill whose name matches.
+This task runs a skill: run /${command} with the Skill tool (with what follows it in the task as its input) and follow the skill's own instructions. If the name has no plugin part, use the one skill whose name matches.`;
+  return `${what}
 
 Nobody can answer you while you run. When the skill needs the person — a question in its interview, a choice between options, a confirmation or a sign-off — save the files you have so far, then end your final message with that one question as a block like this (2 to 5 options, the recommended one marked, the skill's own options if it has them):
 
@@ -32,7 +65,7 @@ Nobody can answer you while you run. When the skill needs the person — a quest
 {"kind":"choices","question":"Which users matter most?","options":[{"label":"Internal staff","description":"What this means","recommended":true},{"label":"Customers","description":"What this means"}]}
 \`\`\`
 
-Ask one question at a time, in the person's language. Their answer comes back to you as the next message, and you carry on from where you stopped. When the skill's work is done, end with a short summary instead, with no question.`;
+Ask one question at a time, in the person's language. Their answer comes back to you as the next message, and you carry on from where you stopped. When the work is done, end with a short summary instead, with no question.`;
 }
 
 /** The message that continues a skill session with the person's answer. */

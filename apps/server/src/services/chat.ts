@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
+  BUILTIN_KICKOFF,
   chatProposalSchema,
   engineIdSchema,
   type AgentRole,
@@ -49,12 +50,17 @@ export function extractProposal(text: string): { content: string; proposal: Chat
  * that must write is carried into a task.
  */
 function slashRule(skills: boolean): string {
+  const kickoff = `- /${BUILTIN_KICKOFF} is Worklyn's own guided kickoff, not a skill: it interviews the person and writes files, so don't run it here. Propose one task (kind tasks) whose description starts with /${BUILTIN_KICKOFF}, followed by what the person said.`;
   if (!skills) {
-    return '- A message starting with /name asks for a skill or command. Skills are not loaded in this project\'s chat: say so, and that an owner can turn on "Use this repo\'s agent harness" in Edit project to run them here.';
+    return (
+      '- A message starting with /name asks for a skill or command. Skills are not loaded in this project\'s chat: say so, and that an owner can turn on "Use this repo\'s agent harness" in Edit project to run them here.\n' +
+      kickoff
+    );
   }
   return `- A message starting with /name (optionally followed by details) asks you to run that skill or command: run it with the Skill tool and follow its instructions. Plugin skills are named plugin:name; when the person leaves out the plugin part (/plan-project for kit:plan-project), use the one skill whose name matches.
 - This chat only reads. Do the reading, analysis and questions the skill needs here. If it must create or change files, say which, then end with a proposal of one task (kind tasks, not a goal) that runs it: its description starts with the same /command and carries what the person already answered. That task runs the skill on its own branch and asks the person its remaining questions.
-- When the skill asks the person to decide or confirm something, ask it with a question block (options to click), one question at a time.`;
+- When the skill asks the person to decide or confirm something, ask it with a question block (options to click), one question at a time.
+${kickoff}`;
 }
 
 export function chatInstructions(

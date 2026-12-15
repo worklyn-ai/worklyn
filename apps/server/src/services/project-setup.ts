@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {
   AUTO_AI,
+  BUILTIN_KICKOFF,
   type Project,
   type ProjectHarnessInfo,
   type ProjectSetup,
@@ -438,6 +439,50 @@ function checkSetup(setup: ProjectSetup) {
   }
 }
 
+/** The plugin a workflow comes from ("kit" for "kit:plan-project"), if it is a plugin's skill. */
+function workflowPlugin(workflow: string | null): string | null {
+  if (!workflow || workflow === BUILTIN_KICKOFF) return null;
+  const at = workflow.indexOf(':');
+  return at > 0 ? workflow.slice(0, at) : null;
+}
+
+/**
+ * Start with a workflow (D177): one skill session (D176) that runs the skill, or Worklyn's
+ * kickoff, and asks its questions to click. Harness files still waiting on the setup task's
+ * branch go on this task's branch too, so the skill is there when it runs; both branches add
+ * the same files, so they merge cleanly.
+ */
+async function startWorkflow(
+  repos: ServerRepos,
+  scope: Scope,
+  project: Project,
+  setup: ProjectSetup,
+  carry: SetupFile[],
+): Promise<{ id: string; title: string }> {
+  const command = setup.workflow!;
+  const id = newId();
+  if (carry.length) {
+    await commitToBranch(
+      repos,
+      project,
+      `worklyn/task-${id.slice(0, 8)}`,
+      carry,
+      'Harness files from Worklyn, for the first workflow',
+    );
+  }
+  const task = await createTask(
+    scope,
+    {
+      projectId: project.id,
+      role: 'architect',
+      title: command === BUILTIN_KICKOFF ? 'Guided kickoff' : `/${command}`,
+      description: `/${command}${setup.firstTask ? ` ${setup.firstTask}` : ''}`,
+    },
+    { id },
+  );
+  return { id: task.id, title: task.title };
+}
+
 /** The project's harness settings once a harness is copied in or plugins are added. */
 function mergedHarness(
   current: Project['harness'],
@@ -445,14 +490,25 @@ function mergedHarness(
   source: Project | null,
   copiedServers: string[],
 ) {
+  const plugin = workflowPlugin(setup.workflow);
   const plugins = [
-    ...new Set([...current.plugins, ...setup.plugins, ...(source?.harness.plugins ?? [])]),
+    ...new Set([
+      ...current.plugins,
+      ...setup.plugins,
+      ...(source?.harness.plugins ?? []),
+      ...(plugin ? [plugin] : []),
+    ]),
   ];
   // Only servers the harness project approved, and that its .mcp.json really defines.
   const approved = (source?.harness.mcpServers ?? []).filter((n) => copiedServers.includes(n));
   const mcpServers = [...new Set([...current.mcpServers, ...approved])];
   return {
-    enabled: current.enabled || !!source || setup.plugins.length > 0,
+    enabled:
+      current.enabled ||
+      !!source ||
+      setup.plugins.length > 0 ||
+      // A workflow's skills load with the harness (D177); the built-in kickoff needs none.
+      (!!setup.workflow && setup.workflow !== BUILTIN_KICKOFF),
     plugins,
     mcpServers,
   };
@@ -529,7 +585,9 @@ export async function startProject(
   });
   warmReferences(scope.db, repos, scope.orgId, project.references);
   const tasks: ProjectSetupResult['tasks'] = [];
-  if (setup.firstTask) {
+  if (setup.workflow) {
+    tasks.push(await startWorkflow(repos, scope, project, setup, []));
+  } else if (setup.firstTask) {
     const task = await createTask(scope, {
       projectId: project.id,
       role: setup.firstRole,
@@ -567,6 +625,7 @@ export async function setupProject(
     !setup.harnessFrom &&
     !setup.plugins.length &&
     !setup.firstTask &&
+    !setup.workflow &&
     (setup.references === null ||
       JSON.stringify(setup.references) === JSON.stringify(project.references));
   if (nothing) {
@@ -625,7 +684,12 @@ export async function setupProject(
     );
     tasks.push({ id: task.id, title: task.title });
   }
-  if (setup.firstTask) {
+  if (setup.workflow) {
+    // A skill of the harness being copied in is only on the setup task's branch so far.
+    const carry =
+      setup.workflow !== BUILTIN_KICKOFF && !workflowPlugin(setup.workflow) ? harness.files : [];
+    tasks.push(await startWorkflow(repos, scope, project, setup, carry));
+  } else if (setup.firstTask) {
     const task = await createTask(scope, {
       projectId: project.id,
       role: setup.firstRole,
@@ -644,6 +708,7 @@ export async function setupProject(
       docs: docs.length,
       harnessFrom: source?.name ?? null,
       plugins: setup.plugins,
+      workflow: setup.workflow,
       files: files.length,
       ...(references && { references }),
     },

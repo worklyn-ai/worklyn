@@ -25,7 +25,7 @@ import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { detectHarness, setupProject, startProject } from '../services/project-setup.js';
-import { chatCommands } from '../services/chat-commands.js';
+import { chatCommands, workflowOptions } from '../services/chat-commands.js';
 import { warmReferences } from '../services/references.js';
 import { addReferenceProject } from '../services/folder-snapshots.js';
 import { inspectRepo, listFolders } from '../services/local-repos.js';
@@ -67,6 +67,18 @@ export async function projectRoutes(
     const scope = requireScope(request, db);
     return chatCommands(scope, repos, pluginSkills(scope.orgId), request.params.id);
   });
+
+  /** What a new or existing project can start with (D177). */
+  app.get<{ Querystring: { projectId?: string; harnessFrom?: string } }>(
+    '/api/workflows',
+    async (request): Promise<ChatCommand[]> => {
+      const scope = requireScope(request, db);
+      return workflowOptions(scope, repos, pluginSkills(scope.orgId), {
+        projectId: request.query.projectId || null,
+        harnessFrom: request.query.harnessFrom || null,
+      });
+    },
+  );
 
   /* ---------- Project builder (D162) ---------- */
 

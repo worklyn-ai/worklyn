@@ -33,6 +33,7 @@ import { coAuthorFor } from '../services/connections.js';
 import { agentDesignerInstructions, chatInstructions } from '../services/chat.js';
 import {
   endingQuestion,
+  isBuiltinCommand,
   skillAnswerPrompt,
   skillCommand,
   skillSessionNote,
@@ -1535,7 +1536,8 @@ export class WorkerHub {
       .select(['tasks.description', 'projects.harness_enabled'])
       .where('tasks.id', '=', taskId)
       .executeTakeFirst();
-    if (!task || task.harness_enabled !== 1 || !skillCommand(task.description)) return null;
+    const command = task && skillCommand(task.description);
+    if (!command || (task.harness_enabled !== 1 && !isBuiltinCommand(command))) return null;
     const now = await this.db
       .selectFrom('executions')
       .select(['attempt', 'feedback', 'plan_only'])
@@ -1880,8 +1882,9 @@ export class WorkerHub {
     if (
       row.kind === 'work' &&
       Number(row.plan_only) !== 1 &&
-      row.harness_enabled === 1 &&
-      command
+      command &&
+      // Worklyn's own kickoff (D177) needs no harness.
+      (row.harness_enabled === 1 || isBuiltinCommand(command))
     ) {
       description += `\n\n${skillSessionNote(command)}`;
     }

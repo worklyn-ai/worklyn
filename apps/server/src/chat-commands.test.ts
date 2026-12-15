@@ -128,6 +128,8 @@ describe('/commands in chat (D175)', () => {
       ['plan-project', 'project', false],
       ['status', 'project', false],
       ['kit:review', 'plugin', false],
+      // Worklyn's own kickoff (D177) is always there.
+      ['worklyn:kickoff', 'builtin', true],
     ]);
     expect(off[0]!.description).toBe('Interviews you and writes the proposal.');
     expect(off[0]!.note).toContain('agent harness');
@@ -141,6 +143,7 @@ describe('/commands in chat (D175)', () => {
       ['plan-project', true],
       ['status', true],
       ['kit:review', false],
+      ['worklyn:kickoff', true],
     ]);
     expect(own[2]!.note).toContain('Add kit@kit-market');
 
@@ -198,6 +201,45 @@ describe('/commands in chat (D175)', () => {
     expect(next.latestExecution?.summary).toMatch(
       /^Continued sess-1\. Sent: ## The person's answer\n\nYour question: Who uses it first\?/,
     );
+  });
+
+  it('offers workflows to start with, and setup starts one as a skill session (D177)', async () => {
+    const options = await api<ChatCommand[]>('GET', `/api/workflows?projectId=${projectId}`);
+    expect(options.map((c) => [c.command, c.source])).toEqual([
+      ['worklyn:kickoff', 'builtin'],
+      ['plan-project', 'project'],
+      ['status', 'project'],
+      ['kit:review', 'plugin'],
+    ]);
+
+    // A plugin's skill: the harness and the plugin are switched on, and it starts at once.
+    const result = await api<ProjectSetupResult>('POST', `/api/projects/${projectId}/setup`, {
+      workflow: 'kit:review',
+      firstTask: 'the notes app',
+    });
+    expect(result.project.harness).toMatchObject({ enabled: true, plugins: ['kit'] });
+    expect(result.tasks).toHaveLength(1);
+    const task = await api<Task>('GET', `/api/tasks/${result.tasks[0]!.id}`);
+    expect(task).toMatchObject({
+      title: '/kit:review',
+      description: '/kit:review the notes app',
+      role: 'architect',
+    });
+  });
+
+  it("runs Worklyn's guided kickoff without a harness, asking to click (D177)", async () => {
+    process.env.FAKE_CLAUDE_MODE = 'skill-asks';
+    const result = await api<ProjectSetupResult>('POST', `/api/projects/${projectId}/setup`, {
+      workflow: 'worklyn:kickoff',
+    });
+    // Nothing of the project's changes: the kickoff needs no harness.
+    expect(result.project.harness.enabled).toBe(false);
+    const asked = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${result.tasks[0]!.id}`),
+      (t) => t.status === 'review' || t.status === 'accepted' || t.status === 'failed',
+    );
+    expect(asked).toMatchObject({ title: 'Guided kickoff', status: 'review' });
+    expect(asked.latestExecution?.summary).toContain('Told to run the skill: true.');
   });
 
   it('makes a /command in "Make changes" one skill task, never a goal (D176)', async () => {

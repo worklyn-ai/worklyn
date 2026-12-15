@@ -62,7 +62,8 @@ export const chatCommandSchema = z.object({
   /** Typed after "/", e.g. "plan-project" or "kit:plan-project". */
   command: z.string(),
   description: z.string(),
-  source: z.enum(['project', 'plugin']),
+  /** builtin: Worklyn's own guided kickoff (D177), for projects without a workflow. */
+  source: z.enum(['project', 'plugin', 'builtin']),
   /** The plugin's key (name@marketplace), for plugin skills. */
   plugin: z.string().nullable(),
   available: z.boolean(),
@@ -70,6 +71,15 @@ export const chatCommandSchema = z.object({
   note: z.string().nullable(),
 });
 export type ChatCommand = z.infer<typeof chatCommandSchema>;
+
+/**
+ * Worklyn's built-in guided kickoff (D177): an interview with options to click that writes a
+ * product brief and the project guide, for projects without a plugin or harness of their own.
+ */
+export const BUILTIN_KICKOFF = 'worklyn:kickoff';
+
+/** A /command name, as typed after "/" (D175). */
+export const COMMAND_NAME = /^[A-Za-z0-9][\w.:-]{0,119}$/;
 
 /** A file or image attached to a message (D71). */
 export const attachmentSchema = z.object({

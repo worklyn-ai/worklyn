@@ -412,6 +412,17 @@ export const projectSetupSchema = z.object({
     .max(20)
     .default([])
     .transform((names) => [...new Set(names)]),
+  /**
+   * Start with a workflow (D177): a skill of the project, its harness or a plugin, or Worklyn's
+   * built-in kickoff, run as a skill session (D176) that asks its questions to click. Null =
+   * the first task, planned first.
+   */
+  workflow: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9][\w.:-]{0,119}$/, 'Pick a workflow from the list')
+    .nullable()
+    .default(null),
   /** What the agents should do first: a task, planned first (D155). */
   firstTask: z.string().trim().max(8000).default(''),
   /** Who does the first task. */

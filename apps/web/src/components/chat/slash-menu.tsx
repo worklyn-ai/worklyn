@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Puzzle, SquareSlash } from 'lucide-react';
+import { Puzzle, Sparkles, SquareSlash } from 'lucide-react';
 import type { ChatCommand } from '@worklyn/shared';
 import { useChatCommands } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -116,7 +116,9 @@ export function useSlashMenu({
                   !c.available && 'opacity-60',
                 )}
               >
-                {c.source === 'plugin' ? (
+                {c.source === 'builtin' ? (
+                  <Sparkles className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                ) : c.source === 'plugin' ? (
                   <Puzzle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 ) : (
                   <SquareSlash className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -125,7 +127,11 @@ export function useSlashMenu({
                   <span className="flex items-baseline gap-2">
                     <span className="font-mono text-sm">/{c.command}</span>
                     <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {c.source === 'plugin' ? (c.plugin ?? 'plugin') : 'this project'}
+                      {c.source === 'plugin'
+                        ? (c.plugin ?? 'plugin')
+                        : c.source === 'builtin'
+                          ? 'built into Worklyn'
+                          : 'this project'}
                     </span>
                   </span>
                   {(c.note ?? c.description) && (

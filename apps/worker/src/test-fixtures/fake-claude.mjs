@@ -44,7 +44,9 @@ out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake-model'
 
 // A skill session (D176) that asks before writing anything: it ends with a question.
 if (mode === 'skill-asks') {
-  const told = prompt.includes('## Run the skill /plan-project');
+  // Told to run the skill, or Worklyn's own kickoff (D177).
+  const told =
+    prompt.includes('## Run the skill /plan-project') || prompt.includes('## Guided kickoff');
   out({
     type: 'result',
     subtype: 'success',

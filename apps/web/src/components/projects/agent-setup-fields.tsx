@@ -8,6 +8,9 @@ import {
   Loader2,
   Puzzle,
   Rocket,
+  Sparkles,
+  SquareSlash,
+  Workflow,
   BookOpen,
   Library,
   Upload,
@@ -17,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import {
   AGENT_ROLE_LABELS,
+  BUILTIN_KICKOFF,
   MAX_REFERENCES,
   type AgentRole,
   type Project,
@@ -29,7 +33,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useProjectHarness } from '@/lib/queries';
+import { useProjectHarness, useWorkflows } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /*
@@ -49,6 +53,8 @@ export interface SetupDraft {
   harnessFrom: string;
   /** Comma or space separated. */
   plugins: string;
+  /** A workflow to start with (D177), as a /command name; '' = a first task. */
+  workflow: string;
   firstTask: string;
   firstRole: WorkRole;
   /** Reference projects (D163) the agents may read, read only. */
@@ -64,6 +70,7 @@ export const emptySetup = (mode: 'fresh' | 'existing', references: string[] = []
   docs: [],
   harnessFrom: '',
   plugins: '',
+  workflow: '',
   firstTask: '',
   firstRole: 'backend',
   references,
@@ -87,6 +94,7 @@ export function toSetupInput(d: SetupDraft): ProjectSetupInput {
     docs: d.docs,
     harnessFrom: d.harnessFrom || null,
     plugins: pluginList(d.plugins),
+    workflow: d.workflow || null,
     firstTask: d.firstTask.trim(),
     firstRole: d.firstRole,
     references: referencesChanged(d) ? d.references : null,
@@ -100,6 +108,7 @@ export const setupIsEmpty = (d: SetupDraft) =>
   !d.harnessFrom &&
   pluginList(d.plugins).length === 0 &&
   !d.firstTask.trim() &&
+  !d.workflow &&
   !referencesChanged(d);
 
 /** Why the draft can't be sent yet, if it can't. */
@@ -207,6 +216,95 @@ function useTextFiles(onFiles: (files: SetupDoc[]) => void) {
   return { open, element };
 }
 
+/**
+ * How the project starts (D177): like a terminal with a skill pack, pick a workflow (Worklyn's
+ * guided kickoff, a skill of the project or its harness, or a plugin's) and it runs as a skill
+ * session that asks its questions to click. Or none: a first task, planned first.
+ */
+function WorkflowSection({
+  value,
+  onChange,
+  projectId,
+  harnessFrom,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  projectId: string | null;
+  harnessFrom: string | null;
+}) {
+  const options = useWorkflows({ projectId, harnessFrom });
+  const list = options.data ?? [];
+  const row = (key: string, icon: ReactNode, title: string, hint: string, tag?: string) => (
+    <button
+      key={key}
+      type="button"
+      role="radio"
+      aria-checked={value === key}
+      onClick={() => onChange(key)}
+      className={cn(
+        'flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors',
+        value === key ? 'border-primary/40 bg-primary/10' : 'hover:bg-accent/50',
+      )}
+    >
+      <span className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="text-xs font-medium">{title}</span>
+          {tag && <span className="truncate text-[11px] text-muted-foreground">{tag}</span>}
+        </span>
+        <span className="line-clamp-2 text-[11px] text-muted-foreground">{hint}</span>
+      </span>
+    </button>
+  );
+  return (
+    <Section
+      icon={Workflow}
+      title="Workflow"
+      description="How to start, like in a terminal: a guided kickoff, or a skill from this project, its harness or a plugin. It runs on its own branch and asks you its questions with options to click."
+      done={!!value}
+    >
+      <div
+        role="radiogroup"
+        aria-label="Workflow"
+        className="flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-1"
+      >
+        {row(
+          '',
+          <Rocket className="size-3.5" />,
+          'No workflow',
+          'Just the first task below, planned first.',
+        )}
+        {options.isPending && (
+          <span className="inline-flex items-center gap-1.5 px-1 py-1 text-xs text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" /> Finding workflows…
+          </span>
+        )}
+        {list.map((c) =>
+          c.source === 'builtin'
+            ? row(
+                c.command,
+                <Sparkles className="size-3.5" />,
+                'Guided kickoff',
+                c.description,
+                'built in',
+              )
+            : row(
+                c.command,
+                c.source === 'plugin' ? (
+                  <Puzzle className="size-3.5" />
+                ) : (
+                  <SquareSlash className="size-3.5" />
+                ),
+                `/${c.command}`,
+                c.description,
+                c.plugin ?? 'project skill',
+              ),
+        )}
+      </div>
+    </Section>
+  );
+}
+
 const kb = (s: string) => `${Math.max(1, Math.round(new Blob([s]).size / 1024))} KB`;
 
 export function AgentSetupFields({
@@ -240,6 +338,13 @@ export function AgentSetupFields({
 
   return (
     <div className="flex flex-col">
+      <WorkflowSection
+        value={value.workflow}
+        onChange={(v) => set('workflow', v)}
+        projectId={selfId ?? null}
+        harnessFrom={value.harnessFrom || null}
+      />
+
       <Section
         icon={FileText}
         title="Project guide"
@@ -472,8 +577,12 @@ export function AgentSetupFields({
 
       <Section
         icon={Rocket}
-        title="First task"
-        description="Optional. Agents plan it first: you approve the plan before any code is written."
+        title={value.workflow ? 'What to start with' : 'First task'}
+        description={
+          value.workflow
+            ? 'Optional. Given to the workflow as its starting point: what you want to build, and anything you already know.'
+            : 'Optional. Agents plan it first: you approve the plan before any code is written.'
+        }
         done={!!value.firstTask.trim()}
       >
         <Textarea
@@ -488,7 +597,12 @@ export function AgentSetupFields({
           }
           aria-label="First task"
         />
-        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+        <div
+          className={cn(
+            'mt-2 flex items-center gap-2 text-xs text-muted-foreground',
+            value.workflow && 'hidden',
+          )}
+        >
           Done by
           <Pick
             size="sm"
@@ -544,7 +658,13 @@ export function SetupSummary({
         : 'Agents stop reading other projects.',
     );
   }
-  if (value.firstTask.trim()) lines.push('A first task, planned first.');
+  if (value.workflow) {
+    lines.push(
+      value.workflow === BUILTIN_KICKOFF
+        ? 'A guided kickoff: an agent interviews you in the task’s chat, one question at a time with options to click, then writes a product brief and CLAUDE.md for you to review.'
+        : `It starts with /${value.workflow}: the skill runs on its own branch and asks you its questions in the task’s chat, with options to click.`,
+    );
+  } else if (value.firstTask.trim()) lines.push('A first task, planned first.');
   if (!lines.length) return null;
   return (
     <div className="rounded-lg border bg-muted/30 p-3 text-xs">
