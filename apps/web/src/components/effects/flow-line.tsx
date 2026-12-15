@@ -2,55 +2,50 @@ import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'motion/react';
 
 /**
- * The sign-in intro (D184), made of the logo: a pen draws the Worklyn "W" across the page, and
- * at each corner one of the mark's tiles lands, one per step of the way work goes. When the pen
- * is done the line fades away, and after a moment the tiles leave one by one, left to right,
- * like work handed down the team. It plays once and leaves the page clean.
+ * The sign-in intro (D184): a soft, thick ribbon, close to the page's own tone, is drawn slowly
+ * across the bottom like a pen signing, with two relaxed loops, and ends at the Worklyn mark:
+ * its five tiles arrive one by one, the middle one in ember. It holds for a moment, then all of
+ * it fades and the page is left clean. It plays once.
  */
 
-/** The W's corners in a 1920×940 frame, flatter than the mark, under the brand and the form, clear of the divider. */
-const CORNERS = [
-  { x: 190, y: 650, label: 'Decide in chat' },
-  { x: 545, y: 735, label: 'Plan' },
-  { x: 900, y: 650, label: 'Agents build', ember: true },
-  { x: 1345, y: 735, label: 'You review' },
-  { x: 1790, y: 650, label: 'Ship' },
-];
-const PATH = `M ${CORNERS.map((c) => `${c.x} ${c.y}`).join(' L ')}`;
+/** In a 1920×940 frame: in from the left, a small loop, a long glide, a bigger loop, the mark. */
+const RIBBON = [
+  'M -80 792',
+  'C 120 780 300 822 440 802',
+  'C 540 788 604 736 594 692',
+  'C 584 642 512 642 502 692',
+  'C 492 752 562 812 684 814',
+  'C 862 818 984 792 1084 762',
+  'C 1184 732 1236 652 1206 592',
+  'C 1176 532 1072 542 1062 612',
+  'C 1052 692 1132 772 1262 792',
+  'C 1420 814 1560 800 1690 782',
+].join(' ');
 
-/** Where each corner falls along the line, as a share of its length. */
-const AT = (() => {
-  const lengths = CORNERS.slice(1).map((c, i) =>
-    Math.hypot(c.x - CORNERS[i]!.x, c.y - CORNERS[i]!.y),
-  );
-  const total = lengths.reduce((a, b) => a + b, 0);
-  let run = 0;
-  return [0, ...lengths.map((l) => (run += l) / total)];
-})();
+/** The mark's tiles at the ribbon's end: the logo's W, five times its size. */
+const MARK = { x: 1726, y: 766, step: 24.5, side: 26.5, radius: 7.5 };
+const TILES = [0, 1, 2, 3, 4].map((i) => ({
+  x: MARK.x + i * MARK.step,
+  y: MARK.y + (i % 2) * MARK.step,
+  ember: i === 2,
+}));
 
-const DURATION = 6000;
-const START = 600;
-/** How long the finished W stays before the tiles leave. */
-const HOLD = 1400;
-const SIDE = 26;
+const DRAW = 6500;
+const START = 500;
+/** How long the finished signature stays before it fades. */
+const HOLD = 2600;
 /** A soft start and a soft landing, with no rush in between. */
 const ease = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 export function FlowLine({ className }: { className?: string }) {
   const still = useReducedMotion() ?? false;
-  const line = useRef<SVGPathElement>(null);
-  const tip = useRef<SVGGElement>(null);
   const root = useRef<SVGSVGElement>(null);
-  const tiles = useRef<(SVGGElement | null)[]>([]);
+  const ribbon = useRef<SVGPathElement>(null);
 
   useEffect(() => {
-    const path = line.current;
-    const pen = tip.current;
     const svg = root.current;
-    if (!path || !pen || !svg) return;
-    const total = path.getTotalLength();
-    const land = (i: number) => tiles.current[i]?.classList.add('flow-tile-on');
-
+    const path = ribbon.current;
+    if (!svg || !path) return;
     // Reduced motion: nothing to watch, so nothing is shown.
     if (still) {
       svg.style.display = 'none';
@@ -59,30 +54,23 @@ export function FlowLine({ className }: { className?: string }) {
 
     let frame = 0;
     let begin = 0;
-    let leave = 0;
+    const timers: number[] = [];
     const tick = (now: number) => {
       begin ||= now;
-      const t = Math.min(1, Math.max(0, (now - begin - START) / DURATION));
-      const k = ease(t);
-      path.style.strokeDashoffset = String(1 - k);
-      const p = path.getPointAtLength(k * total);
-      pen.setAttribute('transform', `translate(${p.x} ${p.y})`);
-      pen.style.opacity = t > 0 && t < 0.985 ? '1' : '0';
-      AT.forEach((at, i) => {
-        if (t > 0 && k >= at - 0.003) land(i);
-      });
+      const t = Math.min(1, Math.max(0, (now - begin - START) / DRAW));
+      path.style.strokeDashoffset = String(1 - ease(t));
       if (t < 1) {
         frame = requestAnimationFrame(tick);
-      } else {
-        // Done: the line goes, then the tiles leave one by one.
-        svg.classList.add('flow-done');
-        leave = window.setTimeout(() => svg.classList.add('flow-gone'), HOLD);
+        return;
       }
+      svg.classList.add('flow-signed');
+      timers.push(window.setTimeout(() => svg.classList.add('flow-gone'), HOLD));
+      timers.push(window.setTimeout(() => (svg.style.display = 'none'), HOLD + 2000));
     };
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
-      window.clearTimeout(leave);
+      timers.forEach((id) => window.clearTimeout(id));
     };
   }, [still]);
 
@@ -95,60 +83,30 @@ export function FlowLine({ className }: { className?: string }) {
       fill="none"
       aria-hidden
     >
-      <defs>
-        <radialGradient id="flow-tip">
-          <stop offset="0" stopColor="var(--ember)" stopOpacity="0.6" />
-          <stop offset="1" stopColor="var(--ember)" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-
       <path
-        ref={line}
-        d={PATH}
+        ref={ribbon}
+        d={RIBBON}
         pathLength={1}
-        className="flow-ink stroke-foreground/40"
-        strokeWidth={1.5}
+        className="flow-ribbon stroke-foreground/[0.11]"
+        strokeWidth={13}
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeDasharray="1 1"
         style={{ strokeDashoffset: 1 }}
       />
-
-      {CORNERS.map((c, i) => (
-        <g
-          key={c.label}
-          transform={`translate(${c.x} ${c.y})`}
-          ref={(el) => {
-            tiles.current[i] = el;
-          }}
-        >
-          <g className="flow-tile" style={{ ['--i' as string]: i }}>
-            <rect
-              x={-SIDE / 2}
-              y={-SIDE / 2}
-              width={SIDE}
-              height={SIDE}
-              rx={6}
-              transform="rotate(45)"
-              className={c.ember ? 'fill-ember' : 'fill-foreground/85'}
-            />
-          </g>
-          <text
-            y={-34}
-            textAnchor="middle"
+      {TILES.map((t, i) => (
+        <g key={i} transform={`translate(${t.x} ${t.y}) rotate(45)`}>
+          <rect
+            x={-MARK.side / 2}
+            y={-MARK.side / 2}
+            width={MARK.side}
+            height={MARK.side}
+            rx={MARK.radius}
             style={{ ['--i' as string]: i }}
-            className="flow-label fill-muted-foreground text-[13px] font-medium"
-          >
-            {c.label}
-          </text>
+            className={`flow-tile ${t.ember ? 'fill-ember' : 'fill-foreground/80'}`}
+          />
         </g>
       ))}
-
-      {/* The pen tip, leading the stroke. */}
-      <g ref={tip} className="flow-tip" style={{ opacity: 0 }}>
-        <circle r={16} fill="url(#flow-tip)" />
-        <circle r={3} className="fill-ember" />
-      </g>
     </svg>
   );
 }
