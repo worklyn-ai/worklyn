@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Cpu, GitBranch, LockKeyhole, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { AGENT_ROLES } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
+import { FlowLine } from '@/components/effects/flow-line';
 import { LineDuet } from '@/components/effects/line-duet';
 import { Logo } from '@/components/layout/logo';
 
@@ -26,9 +27,17 @@ export function AuthLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <div className="relative isolate grid min-h-screen overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      {/* Backdrop: the brand panel's tone, then the flow line across the whole page (D184). */}
+      <div
+        aria-hidden
+        className="absolute inset-0 -z-10 hidden lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+      >
+        <div className="border-r bg-card" />
+      </div>
+      <FlowLine className="pointer-events-none absolute inset-0 -z-10 hidden h-full w-full lg:block" />
       <motion.aside
-        className="hidden border-r bg-card px-12 py-10 lg:block xl:px-16"
+        className="hidden px-12 py-10 lg:block xl:px-16"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.5 }}
