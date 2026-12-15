@@ -120,13 +120,14 @@ export async function chatRoutes(
   app.post<{ Params: { id: string; messageId: string } }>(
     '/api/conversations/:id/messages/:messageId/accept',
     async (request): Promise<ConversationDetail> => {
-      const { proposal } = parse(acceptProposalSchema, request.body);
+      const { proposal, assigneeId, managerPlans } = parse(acceptProposalSchema, request.body);
       const detail = await acceptProposal(
         requireScope(request, db),
         bus,
         request.params.id,
         request.params.messageId,
         proposal,
+        { assigneeId: assigneeId ?? null, managerPlans: managerPlans ?? false },
       );
       dispatch();
       return detail;

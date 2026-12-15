@@ -29,6 +29,7 @@ import { AgentAvatar } from '@/components/agent-avatar';
 import { DeleteButton } from '@/components/delete-button';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { PeopleCard, usePeople } from '@/components/people/people';
+import { RunsOn } from '@/components/people/runs-on';
 import { ActivityTimeline } from '@/components/tasks/activity-timeline';
 import { ConsoleView } from '@/components/tasks/console-view';
 import { ReworkDialog } from '@/components/tasks/rework-dialog';
@@ -52,6 +53,7 @@ import {
   useTaskAction,
   useConversation,
   useTaskConversation,
+  useAssignTask,
   useSetTaskAi,
   useTaskEvents,
   useTaskPeople,
@@ -213,6 +215,8 @@ export function TaskDetailPage() {
     (w) => w.online && w.owner?.id === me?.user.id,
   );
   const setAi = useSetTaskAi();
+  const assign = useAssignTask();
+  const team = usePeople();
   const accept = useAcceptTask();
   const approvePlan = useApproveTaskPlan();
   const remove = useDeleteTask();
@@ -339,6 +343,36 @@ export function TaskDetailPage() {
               </Meta>
             )}
           </div>
+          {t.kind === 'work' && !['merged', 'accepted', 'cancelled'].includes(t.status) && (
+            <div className="mt-3">
+              <RunsOn
+                value={t.assignedHere ? t.assigneeId : null}
+                askedBy={t.askedBy}
+                inheritedLabel={
+                  t.goalId
+                    ? `Same as the goal${
+                        t.assigneeId && !t.assignedHere
+                          ? ` (${team.lookup(t.assigneeId).name})`
+                          : ''
+                      }`
+                    : undefined
+                }
+                pending={assign.isPending}
+                onChange={(assigneeId) =>
+                  assign.mutate(
+                    { id: t.id, assigneeId },
+                    {
+                      onSuccess: () =>
+                        toast.success(
+                          assigneeId ? 'Assigned: it runs on their machine' : 'Assignment cleared',
+                        ),
+                      onError: (err) => toast.error(errorMessage(err)),
+                    },
+                  )
+                }
+              />
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           {t.kind === 'work' && <ShareButton kind="tasks" id={t.id} />}

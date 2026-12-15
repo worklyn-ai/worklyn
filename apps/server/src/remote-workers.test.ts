@@ -708,6 +708,65 @@ describe('remote workers over the server git mirror', () => {
     expect(team.byMachine?.map((m) => m.label)).toEqual(["Dara's Mac"]);
   });
 
+  it('runs work an owner assigns to a teammate on their machine, by itself (D183)', async () => {
+    const me = await api<{ user: { id: string } }>('GET', '/api/auth/me');
+    const mine = await enrollAndStart('My PC');
+    await api('PATCH', `/api/workers/${mine.worker.id}`, { ownerUserId: me.user.id });
+    const dara = await teammate();
+    const hers = await api<EnrolledWorker>('POST', '/api/workers', {
+      name: "Dara's Mac",
+      maxConcurrency: 1,
+      ownerUserId: dara.id,
+    });
+    const put = (who: string, url: string, assigneeId: string | null) =>
+      app.inject({ method: 'PUT', url, headers: { cookie: who }, payload: { assigneeId } });
+
+    // The owner's machine is online, but the task is made for Dara to run.
+    const task = await api<Task>('POST', '/api/tasks', {
+      projectId,
+      role: 'backend',
+      title: 'For Dara',
+      description: 'x',
+      assigneeId: dara.id,
+    });
+    expect(task).toMatchObject({ assigneeId: dara.id, assignedHere: true, askedBy: me.user.id });
+    // Only an owner hands work to someone else.
+    expect((await put(dara.cookie, `/api/tasks/${task.id}/assignee`, me.user.id)).statusCode).toBe(
+      403,
+    );
+
+    // It waits for her machine, never the owner's, and she is told in her Inbox.
+    const waiting = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => Boolean(t.latestExecution?.waitReason),
+    );
+    expect(waiting.status).toBe('ready');
+    expect(waiting.latestExecution?.waitReason).toContain("Dara's machine to come online");
+    const inbox = await app.inject({
+      method: 'GET',
+      url: '/api/inbox',
+      headers: { cookie: dara.cookie },
+    });
+    expect(JSON.stringify(inbox.json())).toContain('assigned you a task: For Dara');
+
+    workers.push(
+      startWorker({
+        serverUrl,
+        token: hers.token,
+        dataDir: mkdtempSync(join(tmpdir(), 'worklyn-remote-worker-')),
+        claudeCommand: FAKE_CLAUDE,
+        heartbeatMs: 300,
+      }),
+    );
+    const done = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => t.status === 'review',
+    );
+    expect(done.latestExecution?.workerName).toBe("Dara's Mac");
+    // The owner still reviews it; Dara may hand it back.
+    expect((await put(dara.cookie, `/api/tasks/${task.id}/assignee`, null)).statusCode).toBe(200);
+  });
+
   it('moves your task back to your machine, keeping the work done elsewhere (D139)', async () => {
     const me = await api<{ user: { id: string } }>('GET', '/api/auth/me');
     // Your machine, offline for now.

@@ -13,6 +13,7 @@ import type {
   Conversation,
   ConversationDetail,
   ExecutionEvent,
+  Goal,
   Task,
 } from '@worklyn/shared';
 import { buildApp } from './app.js';
@@ -64,7 +65,7 @@ describe('chat (D69)', () => {
     ].join('\n');
     expect(extractProposal(text)).toEqual({
       content: 'Add a CSV export.',
-      proposal: { kind: 'goal', title: 'CSV export', prompt: 'Export rewards as CSV' },
+      proposal: { kind: 'goal', title: 'CSV export', prompt: 'Export rewards as CSV', brief: '' },
     });
     // Invalid proposals stay as text.
     const bad = ['Hm', '```worklyn-proposal', '{"kind":"nope"}', '```'].join('\n');
@@ -212,6 +213,99 @@ describe('chat with agents on workers (D69)', () => {
     await api('PUT', '/api/settings/chat-changes', { chatChanges: 'suggest' });
     expect(await api('GET', '/api/settings/chat-changes')).toEqual({ chatChanges: 'suggest' });
     await api('PUT', '/api/settings/chat-changes', { chatChanges: 'auto' });
+  });
+
+  it('starts a goal with the plan and decisions agreed in chat, without a Manager run (D183)', async () => {
+    const plan = {
+      summary: 'Settings screen on the new API',
+      tasks: [
+        {
+          key: 'api-1',
+          title: 'Settings API',
+          role: 'backend',
+          description: 'GET and PUT /api/settings',
+          acceptanceCriteria: ['Saves the theme'],
+          dependsOn: [],
+        },
+        {
+          key: 'ui-1',
+          title: 'Settings screen',
+          role: 'frontend',
+          description: 'A form on /settings using the API',
+          acceptanceCriteria: ['Shows the saved theme'],
+          dependsOn: ['api-1'],
+        },
+      ],
+    };
+    process.env.FAKE_RESULT_TEXT = [
+      'Agreed.',
+      '```worklyn-proposal',
+      JSON.stringify({
+        kind: 'goal',
+        title: 'Settings screen',
+        prompt: 'A settings screen on the settings API',
+        brief: '## Decisions\n- PUT /api/settings takes { theme }',
+        plan,
+      }),
+      '```',
+    ].join('\n');
+    const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+    await api('POST', `/api/conversations/${conv.id}/messages`, { content: 'Build it' });
+    const done = await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages[1]?.status === 'done',
+    );
+    const answer = done.messages[1]!;
+    expect(answer.proposal).toMatchObject({
+      kind: 'goal',
+      plan: { tasks: [{ key: 'api-1' }, {}] },
+    });
+
+    const accepted = await api<ConversationDetail>(
+      'POST',
+      `/api/conversations/${conv.id}/messages/${answer.id}/accept`,
+      { proposal: answer.proposal },
+    );
+    const goalId = accepted.messages[1]!.proposalResult!.goalId!;
+    const goal = await api<Goal>('GET', `/api/goals/${goalId}`);
+    // Running at once: no planning task, the agreed plan approved, merging by itself.
+    expect(goal).toMatchObject({
+      status: 'running',
+      planTaskId: null,
+      autoMerge: true,
+      brief: '## Decisions\n- PUT /api/settings takes { theme }',
+      plan: { status: 'approved' },
+    });
+    expect(goal.tasks.map((t) => [t.key, t.status])).toEqual(
+      expect.arrayContaining([
+        ['api-1', expect.stringMatching(/ready|running|review|merged/)],
+        ['ui-1', 'pending'],
+      ]),
+    );
+
+    // Asked to, the Manager plans it instead, with the decisions in its prompt.
+    process.env.FAKE_RESULT_TEXT = [
+      'Again.',
+      '```worklyn-proposal',
+      JSON.stringify({ kind: 'goal', title: 'Again', prompt: 'p', brief: 'Use { theme }', plan }),
+      '```',
+    ].join('\n');
+    const conv2 = await api<Conversation>('POST', '/api/conversations', { projectId });
+    await api('POST', `/api/conversations/${conv2.id}/messages`, { content: 'Once more' });
+    const second = await waitFor(
+      () => conversation(conv2.id),
+      (c) => c.messages[1]?.status === 'done',
+    );
+    const res = await api<ConversationDetail>(
+      'POST',
+      `/api/conversations/${conv2.id}/messages/${second.messages[1]!.id}/accept`,
+      { proposal: second.messages[1]!.proposal, managerPlans: true },
+    );
+    const planned = await api<Goal>('GET', `/api/goals/${res.messages[1]!.proposalResult!.goalId}`);
+    expect(planned.planTaskId).toBeTruthy();
+    const planTask = await api<Task>('GET', `/api/tasks/${planned.planTaskId}`);
+    expect(planTask.description).toContain('## Decisions already made');
+    expect(planTask.description).toContain('Use { theme }');
   });
 
   it('answers on a worker, offers a proposal, and turns it into tasks', async () => {

@@ -15,6 +15,7 @@ import {
 import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import { toChoice } from './ai.js';
+import { announceAssignment } from './assign.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { createGoal } from './goals.js';
 import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
@@ -103,8 +104,11 @@ ${slashRule(skills)}
 - ${services}
 - Only when the person clearly asks you to get work done ("build", "fix", "add", "change", "post", "write the tests", "make a task/goal"), explain the approach briefly, then end with ONE proposal block:
 \`\`\`worklyn-proposal
-{"kind":"goal","title":"Short title","prompt":"What to build, with acceptance criteria"}
+{"kind":"goal","title":"Short title","prompt":"What to build, with acceptance criteria","brief":"## Decisions\n- …","plan":{"summary":"…","tasks":[{"key":"api-1","title":"…","role":"backend","description":"…","acceptanceCriteria":["…"],"dependsOn":[]},{"key":"ui-1","title":"…","role":"frontend","description":"…","acceptanceCriteria":["…"],"dependsOn":["api-1"],"quick":false}]}}
 \`\`\`
+  For a goal, carry over what this conversation settled, so the agents don't work it out again:
+  - "brief": Markdown with every decision agreed here: the approach, APIs (endpoints, fields, auth), screens and their behavior, names, rules and constraints, what is out of scope, and open points. Concrete facts from the repository and this chat, not general advice. Every task reads it.
+  - "plan": 1 to 8 tasks, each one agent's job in one area, with a short lowercase key, a role, a self-contained description (files, functions, the decided details it needs), acceptance criteria, and dependsOn for the keys it must wait for. Mark "quick": true only for a tiny, low-risk change. Use this plan only when the approach is clear from this conversation; otherwise leave "plan" out and the Manager plans it.
   For one to three small, independent changes, use instead:
 \`\`\`worklyn-proposal
 {"kind":"tasks","tasks":[{"role":"backend","title":"...","description":"..."}]}
@@ -661,8 +665,16 @@ export async function acceptProposal(
   conversationId: string,
   messageId: string,
   proposal: ChatProposal,
+  /** Who runs it (D183), and whether the Manager plans the goal again instead of the chat. */
+  options: { assigneeId: string | null; managerPlans: boolean } = {
+    assigneeId: null,
+    managerPlans: false,
+  },
 ): Promise<ConversationDetail> {
   const conv = await conversationRow(scope, conversationId);
+  // Someone else runs it only when an owner says so (checked by assign*, which tells them).
+  const assignee =
+    options.assigneeId && options.assigneeId !== scope.actor.id ? options.assigneeId : null;
   const msg = await scope.db
     .selectFrom('messages')
     .select(['id', 'proposal_result'])
@@ -686,11 +698,16 @@ export async function acceptProposal(
   }
   let result: { goalId: string | null; taskIds: string[] };
   if (proposal.kind === 'goal') {
+    // Decided in chat (D183): its plan runs at once, and its brief goes to every task.
     const goal = await createGoal(scope, {
       projectId: conv.project_id,
       title: proposal.title,
       prompt: proposal.prompt,
+      brief: proposal.brief,
+      plan: options.managerPlans ? null : (proposal.plan ?? null),
+      assigneeId: assignee,
     });
+    await announceAssignment(scope, bus, { what: 'goal', id: goal.id });
     result = { goalId: goal.id, taskIds: [] };
   } else {
     const ids: string[] = [];
@@ -706,10 +723,12 @@ export async function acceptProposal(
             projectId: conv.project_id,
             ...t,
             ...(own && { agentId: own.id, role: own.role as typeof t.role }),
+            assigneeId: assignee,
           })
         ).id,
       );
     }
+    for (const id of ids) await announceAssignment(scope, bus, { what: 'task', id });
     result = { goalId: null, taskIds: ids };
   }
   await scope.db

@@ -127,6 +127,8 @@ export const goalInputSchema = z.object({
   projectId: z.string().min(1),
   title: z.string().trim().min(1, 'Required').max(120),
   prompt: z.string().trim().min(1, 'Describe the goal').max(20_000),
+  /** Who runs its tasks (D183): a teammate's machine and AI account; owners only. */
+  assigneeId: z.string().min(1).max(64).nullable().optional(),
 });
 export type GoalInput = z.input<typeof goalInputSchema>;
 
@@ -163,6 +165,10 @@ export const goalSchema = z.object({
   pushPolicy: z.enum(['never', 'ask', 'auto']),
   /** Finished tasks merge into the goal branch by themselves; review once at the end (D85). */
   autoMerge: z.boolean(),
+  /** What was decided before it started, usually in chat (D183); every task reads it. */
+  brief: z.string(),
+  /** The teammate whose machine and AI account run its tasks (D183); null = who started it. */
+  assigneeId: z.string().nullable(),
   delivery: z.object({
     shippedAt: z.string().nullable(),
     shipSha: z.string().nullable(),
@@ -179,6 +185,10 @@ export const approvePlanSchema = z.object({
   /** Merge each finished task into the goal branch automatically (D85). */
   autoMerge: z.boolean().optional(),
 });
+/** Who runs a goal or a task (D183): a teammate, or null for whoever asked. */
+export const assignInputSchema = z.object({ assigneeId: z.string().min(1).max(64).nullable() });
+export type AssignInput = z.infer<typeof assignInputSchema>;
+
 /** Add a task to a goal that is already running (D102). */
 export const goalTaskInputSchema = planTaskSchema;
 export type GoalTaskInput = z.input<typeof goalTaskInputSchema>;

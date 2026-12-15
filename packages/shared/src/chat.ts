@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { agentDraftSchema, agentRoleSchema } from './agents.js';
 import { automationDraftSchema } from './automations.js';
+import { planSchema } from './goals.js';
 import { aiChoiceSchema, engineIdSchema } from './engines.js';
 
 /* ---------- Chat (D69) ---------- */
@@ -11,6 +12,17 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
     kind: z.literal('goal'),
     title: z.string().trim().min(1).max(120),
     prompt: z.string().trim().min(1).max(20_000),
+    /**
+     * What this chat decided (D183): approach, APIs, screens, rules, open points. Saved with the
+     * goal; every task reads it, on any machine.
+     */
+    brief: z
+      .string()
+      .trim()
+      .default('')
+      .transform((v) => v.slice(0, 20_000)),
+    /** The plan agreed in chat (D183): the goal starts with it, without a Manager run. */
+    plan: planSchema.nullable().optional().catch(null),
   }),
   z.object({
     kind: z.literal('tasks'),
@@ -206,5 +218,11 @@ export const conversationUpdateSchema = z
   })
   .partial();
 
-export const acceptProposalSchema = z.object({ proposal: chatProposalSchema });
+export const acceptProposalSchema = z.object({
+  proposal: chatProposalSchema,
+  /** Who runs the goal or tasks (D183): a teammate, or null for the person accepting. */
+  assigneeId: z.string().min(1).max(64).nullable().optional(),
+  /** Ignore the chat's plan and let the Manager plan the goal, for approval (D183). */
+  managerPlans: z.boolean().optional(),
+});
 export type AcceptProposalInput = z.input<typeof acceptProposalSchema>;

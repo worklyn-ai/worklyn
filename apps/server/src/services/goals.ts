@@ -12,6 +12,7 @@ import {
 } from '@worklyn/shared';
 import { HttpError, notFound } from '../http/errors.js';
 import { listSpecialists, type Specialist } from './agents.js';
+import { checkNewAssignee } from './assign.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
@@ -46,14 +47,14 @@ ${lines.join('\n')}
 async function planPrompt(
   db: Kysely<Database>,
   orgId: string,
-  goal: { title: string; prompt: string },
+  goal: { title: string; prompt: string; brief?: string },
   extra: { feedback?: string; invalid?: string[] } = {},
 ) {
   return buildPlanPrompt(goal, { ...extra, specialists: await listSpecialists(db, orgId) });
 }
 
 export function buildPlanPrompt(
-  goal: { title: string; prompt: string },
+  goal: { title: string; prompt: string; brief?: string },
   extra: { feedback?: string; invalid?: string[]; specialists?: Specialist[] } = {},
 ): string {
   let text = `Plan this goal for a team of AI software agents.
@@ -61,7 +62,7 @@ export function buildPlanPrompt(
 ## Goal: ${goal.title}
 
 ${goal.prompt.trim()}
-
+${goal.brief?.trim() ? `\n## Decisions already made\nAgreed before planning (D183). Plan within them; every task also gets them.\n\n${goal.brief.trim()}\n` : ''}
 ## How to plan
 - First read the repository to learn its structure, stack and conventions.
 - Split the goal into focused tasks (usually 2-8) that one agent can finish in one session.
@@ -157,6 +158,8 @@ async function toDto(
     defaultBranch: row.default_branch,
     pushPolicy: row.push_policy,
     autoMerge: row.auto_merge === 1,
+    brief: row.brief,
+    assigneeId: row.assignee_id,
     delivery: {
       shippedAt: row.shipped_at,
       shipSha: row.ship_sha,
@@ -191,8 +194,24 @@ export async function getGoal(scope: Scope, id: string): Promise<Goal> {
 
 export async function createGoal(
   scope: Scope,
-  input: { projectId: string; title: string; prompt: string },
+  input: {
+    projectId: string;
+    title: string;
+    prompt: string;
+    /** What was decided before it started (D183): every task reads it. */
+    brief?: string;
+    /** A plan already agreed (D183): the goal starts with it, without a Manager run. */
+    plan?: Plan | null;
+    /** Who runs its tasks (D183); null = the person creating it. */
+    assigneeId?: string | null;
+  },
 ): Promise<Goal> {
+  await checkNewAssignee(scope, input.assigneeId);
+  if (input.plan) {
+    const checked = validatePlan(input.plan);
+    // A plan that doesn't hold together goes to the Manager instead, with the brief.
+    if (checked.ok) return startAgreedGoal(scope, input, checked.plan);
+  }
   await assertWorkProject(scope, input.projectId);
   const project = await scope.db
     .selectFrom('projects')
@@ -225,6 +244,8 @@ export async function createGoal(
         created_by: scope.actor.id,
         created_at: now,
         updated_at: now,
+        brief: input.brief ?? '',
+        assignee_id: input.assigneeId ?? null,
       })
       .execute();
     // The Manager's planning run is an ordinary (read-only) task, so it streams live too.
@@ -260,6 +281,79 @@ export async function createGoal(
       .execute();
   });
   await audit(scope, 'goal.created', { type: 'goal', id: goalId }, { title: input.title });
+  return getGoal(scope, goalId);
+}
+
+/**
+ * A goal whose plan was agreed in chat (D183): it starts running at once, with that plan
+ * approved by the person who confirmed it and finished tasks merging by themselves. No Manager
+ * run plans it again, so the decisions aren't paid for twice.
+ */
+async function startAgreedGoal(
+  scope: Scope,
+  input: {
+    projectId: string;
+    title: string;
+    prompt: string;
+    brief?: string;
+    assigneeId?: string | null;
+  },
+  plan: Plan,
+): Promise<Goal> {
+  await assertWorkProject(scope, input.projectId);
+  const goalId = newId();
+  const now = nowIso();
+  const bySlug = new Map((await listSpecialists(scope.db, scope.orgId)).map((a) => [a.slug, a]));
+  // Which AI runs a task is a person's choice (D102), never the chat's.
+  for (const t of plan.tasks) delete t.ai;
+  await scope.db.transaction().execute(async (trx) => {
+    await trx
+      .insertInto('goals')
+      .values({
+        id: goalId,
+        organization_id: scope.orgId,
+        project_id: input.projectId,
+        title: input.title,
+        prompt: input.prompt,
+        status: 'running',
+        branch: `worklyn/goal-${goalId.slice(0, 8)}`,
+        error: null,
+        plan_task_id: null,
+        created_by: scope.actor.id,
+        created_at: now,
+        updated_at: now,
+        auto_merge: 1,
+        brief: input.brief ?? '',
+        assignee_id: input.assigneeId ?? null,
+      })
+      .execute();
+    await trx
+      .insertInto('plans')
+      .values({
+        id: newId(),
+        goal_id: goalId,
+        version: 1,
+        status: 'approved',
+        plan: JSON.stringify(plan),
+        errors: '[]',
+        created_by: scope.actor.id,
+        created_at: now,
+      })
+      .execute();
+    const goal = { id: goalId, projectId: input.projectId };
+    for (const t of plan.tasks) {
+      await insertGoalTask(trx, scope, goal, t, t.agent ? bySlug.get(t.agent) : undefined, {
+        ready: t.dependsOn.length === 0,
+        now,
+      });
+    }
+  });
+  await audit(
+    scope,
+    'goal.created',
+    { type: 'goal', id: goalId },
+    { title: input.title, agreedPlan: true, tasks: plan.tasks.length },
+  );
   return getGoal(scope, goalId);
 }
 

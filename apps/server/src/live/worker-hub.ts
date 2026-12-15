@@ -1265,6 +1265,8 @@ export class WorkerHub {
       .leftJoin('goals', 'goals.id', 'tasks.goal_id')
       .select([
         'goals.created_by as goal_creator',
+        'goals.assignee_id as goal_assignee',
+        'tasks.assignee_id',
         'executions.id',
         'executions.organization_id',
         'executions.task_id',
@@ -1319,7 +1321,9 @@ export class WorkerHub {
     for (const q of queued) {
       // Already being prepared for a machine (D133): it is on its way.
       if (this.preparing.has(q.id)) continue;
-      const requester = q.goal_creator ?? q.created_by;
+      // Whose machines and AI account run it: the person it's assigned to (D183), else who asked.
+      const assigned = q.assignee_id ?? q.goal_assignee ?? null;
+      const requester = assigned ?? q.goal_creator ?? q.created_by;
       // Work of someone with their own machine runs on it, with their own AI account, or on a
       // Shared machine: never on another person's computer (D120).
       const ownOnly = await ownsMachine(q.organization_id, requester);
@@ -1347,15 +1351,18 @@ export class WorkerHub {
       const anyOnline = [...this.conns.values()].some((c) => c.orgId === q.organization_id);
       // "Continue on my machine" (D83): only that person's machines; "Only my tasks" machines
       // (D82) take their owner's work only.
+      // Assigned work (D183) runs only on that person's own machines, with their AI account.
       const allowed = orgConns.filter((c) =>
         q.pinned_user_id
           ? c.ownerUserId === q.pinned_user_id
-          : ownOnly
-            ? c.ownerUserId === requester || c.ownerUserId === null
-            : !c.onlyOwner || c.ownerUserId === requester,
+          : assigned
+            ? c.ownerUserId === assigned
+            : ownOnly
+              ? c.ownerUserId === requester || c.ownerUserId === null
+              : !c.onlyOwner || c.ownerUserId === requester,
       );
       // Whose machine the work is waiting for, when it may only run on one person's machines.
-      const waitingOn = q.pinned_user_id ?? (ownOnly ? requester : null);
+      const waitingOn = q.pinned_user_id ?? assigned ?? (ownOnly ? requester : null);
       const withEngine = allowed.filter((c) => engineAmong(c.engines) !== null);
       const withPlugins = withEngine.filter((c) => pluginsOk(c, engineAmong(c.engines)));
       const eligible = withPlugins.filter((c) => {
@@ -1717,6 +1724,7 @@ export class WorkerHub {
         'project_agents.tools as pa_tools',
         'project_agents.use_tools as pa_use_tools',
         'goals.title as goal_title',
+        'goals.brief as goal_brief',
         'tasks.goal_id',
         'tasks.depends_on',
         'tasks.automation_id',
@@ -1876,6 +1884,10 @@ export class WorkerHub {
     }
     if (row.kind === 'work' && row.goal_title) {
       description += `\n\n## Context\nThis task is one part of the goal "${row.goal_title}". Other agents handle the other parts; stay within this task.`;
+      // What was decided before the goal started (D183), so no task rediscovers it.
+      if (row.goal_brief?.trim()) {
+        description += `\n\n## Decisions for this goal\nAgreed before the work started. Follow them; if one can't work, say so in your result instead of choosing differently.\n\n${row.goal_brief.trim()}`;
+      }
     }
     // A skill session (D176): run the /command, and ask the person by ending with a question.
     const command = skillCommand(row.description);

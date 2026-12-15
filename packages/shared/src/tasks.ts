@@ -106,6 +106,8 @@ export const taskInputSchema = z.object({
   quick: z.boolean().optional(),
   /** Plan first (D155): the agent proposes a plan to approve before it changes anything. */
   planFirst: z.boolean().optional(),
+  /** Who runs it (D183): a teammate's machine and AI account; owners only. */
+  assigneeId: z.string().min(1).max(64).nullable().optional(),
 });
 export type TaskInput = z.input<typeof taskInputSchema>;
 
@@ -161,6 +163,10 @@ export const taskSchema = z.object({
   quick: z.boolean(),
   /** Who asked for it (D108): its goal's creator, else the task's; null for Worklyn itself. */
   askedBy: z.string().nullable(),
+  /** Whose machine and AI account run it (D183): its own assignee, else its goal's; null = who asked. */
+  assigneeId: z.string().nullable(),
+  /** Assigned on the task itself, not inherited from its goal. */
+  assignedHere: z.boolean(),
   title: z.string(),
   description: z.string(),
   status: taskStatusSchema,

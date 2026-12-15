@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { HttpError, notFound } from '../http/errors.js';
 import { requireCustomAgent } from './agents.js';
 import { toChoice } from './ai.js';
+import { checkNewAssignee } from './assign.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
@@ -121,6 +122,7 @@ export async function loadTasks(
     .selectAll('tasks')
     .select(['projects.name as project_name', 'projects.flow_project_id'])
     .select((eb) => eb.fn.coalesce('goals.created_by', 'tasks.created_by').as('asked_by'))
+    .select('goals.assignee_id as goal_assignee')
     .where('tasks.organization_id', '=', scope.orgId)
     .orderBy('tasks.updated_at', 'desc');
   if (filter.id) q = q.where('tasks.id', '=', filter.id);
@@ -172,6 +174,8 @@ export async function loadTasks(
       ai: toChoice(r.engine, r.model),
       quick: r.quick === 1,
       askedBy: r.asked_by,
+      assigneeId: r.assignee_id ?? r.goal_assignee ?? null,
+      assignedHere: Boolean(r.assignee_id),
       title: r.title,
       description: r.description,
       status: taskStatusSchema.parse(r.status),
@@ -331,6 +335,8 @@ export async function createTask(
     quick?: boolean | undefined;
     /** Plan first (D155). */
     planFirst?: boolean | undefined;
+    /** Who runs it (D183): a teammate's machine and AI account; null = who asks. */
+    assigneeId?: string | null | undefined;
   },
   options: {
     kind?: 'work' | 'chat' | 'check';
@@ -358,6 +364,7 @@ export async function createTask(
     ? await requireCustomAgent(scope.db, scope.orgId, input.agentId)
     : null;
   const role = agent?.role ?? input.role;
+  await checkNewAssignee(scope, input.assigneeId);
 
   const id = options.id ?? newId();
   const now = nowIso();
@@ -392,6 +399,7 @@ export async function createTask(
         flow_commented_attempt: null,
         attachments: options.attachments?.length ? JSON.stringify(options.attachments) : null,
         automation_id: options.automationId ?? null,
+        assignee_id: input.assigneeId ?? null,
       })
       .execute();
     await trx

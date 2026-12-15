@@ -17,6 +17,8 @@ import { DeleteButton } from '@/components/delete-button';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { GoalStatusBadge, ProgressBar } from '@/components/goals/goal-status';
 import { PeopleStack, usePeople } from '@/components/people/people';
+import { RunsOn } from '@/components/people/runs-on';
+import { Markdown } from '@/components/chat/markdown';
 import { LiveWorkflow } from '@/components/goals/goal-workflow';
 import { ShipPanel } from '@/components/goals/ship-panel';
 import { FixGoalCard } from '@/components/goals/fix-goal-card';
@@ -31,6 +33,7 @@ import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
   useAcceptTask,
+  useAssignGoal,
   useDeleteGoal,
   useGoal,
   useProjects,
@@ -189,6 +192,7 @@ export function GoalDetailPage() {
   const goal = useGoal(id);
   const accept = useAcceptTask();
   const remove = useDeleteGoal();
+  const assign = useAssignGoal();
   const navigate = useNavigate();
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
 
@@ -271,6 +275,37 @@ export function GoalDetailPage() {
           )}
           <GoalPeople goal={g} />
         </div>
+        {g.status !== 'shipped' && (
+          <div className="mt-4">
+            <RunsOn
+              value={g.assigneeId}
+              askedBy={g.createdBy}
+              pending={assign.isPending}
+              onChange={(assigneeId) =>
+                assign.mutate(
+                  { id: g.id, assigneeId },
+                  {
+                    onSuccess: () =>
+                      toast.success(
+                        assigneeId ? 'Assigned: it runs on their machine' : 'Back with who asked',
+                      ),
+                    onError: (err) => toast.error(errorMessage(err)),
+                  },
+                )
+              }
+            />
+          </div>
+        )}
+        {g.brief.trim() && (
+          <details className="mt-4 max-w-3xl rounded-lg border px-4 py-3 text-sm">
+            <summary className="cursor-pointer select-none font-medium">
+              Decisions every task gets
+            </summary>
+            <div className="mt-3">
+              <Markdown text={g.brief} />
+            </div>
+          </details>
+        )}
         <GoalTryIt goal={g} />
         {g.progress.total > 0 && (
           <div className="mt-4 max-w-md">

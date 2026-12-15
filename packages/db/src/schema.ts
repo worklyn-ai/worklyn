@@ -280,6 +280,8 @@ export interface TasksTable {
   quick: Generated<number>;
   /** The automation that started it (D110): queued behind people's work. */
   automation_id: string | null;
+  /** The teammate whose machine and AI account run it (D183); null = the goal's, else whoever asked. */
+  assignee_id: Generated<string | null>;
 }
 
 export interface AutomationsTable {
@@ -438,6 +440,10 @@ export interface GoalsTable {
   pushed_ref: string | null;
   /** Pull request (or GitHub compare page) for a goal shipped as a PR. */
   pr_url: string | null;
+  /** What was decided in chat before the goal started (D183); every task reads it. */
+  brief: Generated<string>;
+  /** The teammate whose machine and AI account run its tasks (D183); null = whoever asked. */
+  assignee_id: Generated<string | null>;
 }
 
 export interface PlansTable {

@@ -9,10 +9,12 @@ import {
   type Person,
   type Task,
   type TaskPage,
+  assignInputSchema,
 } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
+import { announceAssignment, assignTask } from '../services/assign.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { audit } from '../services/context.js';
 import {
@@ -81,6 +83,7 @@ export async function taskRoutes(
   app.post('/api/tasks', async (request, reply): Promise<Task> => {
     const scope = requireScope(request, db);
     const task = await createTask(scope, parse(taskInputSchema, request.body));
+    await announceAssignment(scope, bus, { what: 'task', id: task.id });
     bus.publish(scope.orgId, { type: 'task.updated', taskId: task.id });
     void hub.dispatch();
     reply.code(201);
@@ -109,6 +112,15 @@ export async function taskRoutes(
     await deleteTask(scope, (id) => hub.cancel(id), request.params.id);
     bus.publish(scope.orgId, { type: 'task.updated', taskId: request.params.id });
     return reply.code(204).send();
+  });
+
+  /** Who runs the task (D183): an owner picks a teammate; that person can hand it back. */
+  app.put<IdParams>('/api/tasks/:id/assignee', async (request): Promise<Task> => {
+    const scope = requireScope(request, db);
+    const { assigneeId } = parse(assignInputSchema, request.body);
+    await assignTask(scope, bus, request.params.id, assigneeId);
+    void hub.dispatch();
+    return getTask(scope, request.params.id);
   });
 
   app.post<IdParams>('/api/tasks/:id/cancel', async (request): Promise<Task> => {

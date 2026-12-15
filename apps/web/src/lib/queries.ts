@@ -363,14 +363,52 @@ export function useAnswerChoice(conversationId: string) {
   });
 }
 
+/** Who runs a goal's tasks (D183): a teammate, or null for whoever started it. */
+export function useAssignGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assigneeId }: { id: string; assigneeId: string | null }) =>
+      api<Goal>('PUT', `/api/goals/${id}/assignee`, { assigneeId }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: goalKeys.all });
+      void qc.invalidateQueries({ queryKey: taskKeys.all });
+    },
+  });
+}
+
+/** Who runs a task (D183): a teammate, or null for its goal's choice or whoever asked. */
+export function useAssignTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, assigneeId }: { id: string; assigneeId: string | null }) =>
+      api<Task>('PUT', `/api/tasks/${id}/assignee`, { assigneeId }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: taskKeys.all });
+      void qc.invalidateQueries({ queryKey: goalKeys.all });
+    },
+  });
+}
+
 export function useAcceptProposal(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ messageId, proposal }: { messageId: string; proposal: ChatProposal }) =>
+    mutationFn: ({
+      messageId,
+      proposal,
+      assigneeId = null,
+      managerPlans = false,
+    }: {
+      messageId: string;
+      proposal: ChatProposal;
+      /** Who runs it (D183); null = me. */
+      assigneeId?: string | null;
+      /** Let the Manager plan the goal instead of using the chat's plan (D183). */
+      managerPlans?: boolean;
+    }) =>
       api<ConversationDetail>(
         'POST',
         `/api/conversations/${conversationId}/messages/${messageId}/accept`,
-        { proposal },
+        { proposal, assigneeId, managerPlans },
       ),
     onSuccess: (d) => {
       qc.setQueryData(['conversations', 'detail', conversationId], d);

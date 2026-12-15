@@ -29,6 +29,7 @@ import { Link } from 'react-router';
 import { toast } from 'sonner';
 import {
   AGENT_ROLE_LABELS,
+  type Plan,
   AUTO_AI,
   aiLabel,
   ENGINES,
@@ -71,6 +72,7 @@ import { ComposerFiles, MessageAttachments, useComposerFiles } from './attachmen
 import { Markdown } from './markdown';
 import { useAgentDirectory } from '@/lib/agent-directory';
 import { Pick } from '@/components/ui/select';
+import { RunsOn } from '@/components/people/runs-on';
 
 type WorkRole = Exclude<AgentRole, 'manager'>;
 const WORK_ROLES: WorkRole[] = ['backend', 'frontend', 'architect', 'qa'];
@@ -208,6 +210,35 @@ function AutomationProposalCard({
   );
 }
 
+/** The tasks agreed in chat (D183), in order, with who does each and what each waits for. */
+function AgreedPlan({ plan }: { plan: Plan }) {
+  return (
+    <div className="rounded-lg border">
+      <div className="border-b px-3 py-2 text-xs text-muted-foreground">
+        {plan.tasks.length} task{plan.tasks.length === 1 ? '' : 's'} agreed here · they start as
+        soon as you start the goal
+      </div>
+      <ol className="divide-y text-sm">
+        {plan.tasks.map((t, i) => (
+          <li key={t.key} className="flex items-start gap-3 px-3 py-2">
+            <span className="mt-0.5 w-4 shrink-0 font-mono text-xs text-muted-foreground">
+              {i + 1}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{t.title}</div>
+              <div className="text-xs text-muted-foreground">
+                {AGENT_ROLE_LABELS[t.role]}
+                {t.dependsOn.length > 0 && <> · after {t.dependsOn.join(', ')}</>}
+                {t.quick && <> · quick</>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function ProposalCard({
   conversationId,
   message,
@@ -219,7 +250,12 @@ function ProposalCard({
   const directory = useAgentDirectory();
   const aside = useProposalAside(conversationId);
   const [draft, setDraft] = useState<WorkProposal>(message.proposal as WorkProposal);
+  // Who runs it (D183): null = me.
+  const [assignee, setAssignee] = useState<string | null>(null);
+  const me = useMe().data?.user.id ?? null;
   const result = message.proposalResult;
+  // A plan agreed in chat starts at once (D183), without a Manager run or a plan approval.
+  const agreed = draft.kind === 'goal' && !!draft.plan?.tasks.length;
   const what = draft.kind === 'goal' ? 'Suggested goal' : 'Suggested tasks';
 
   // Set aside with "Not now" (D166): one quiet line, and it can come back.
@@ -270,11 +306,24 @@ function ProposalCard({
     );
   }
 
-  const create = () =>
+  const create = (managerPlans = false) =>
     accept.mutate(
-      { messageId: message.id, proposal: draft },
+      { messageId: message.id, proposal: draft, assigneeId: assignee, managerPlans },
       {
-        onSuccess: () => toast.success(draft.kind === 'goal' ? 'Goal created' : 'Tasks created'),
+        onSuccess: () =>
+          toast.success(
+            draft.kind === 'goal'
+              ? agreed && !managerPlans
+                ? 'Goal started'
+                : 'Goal created'
+              : 'Tasks created',
+            {
+              description:
+                agreed && !managerPlans
+                  ? 'Its tasks run now with the plan from this chat, and merge by themselves.'
+                  : undefined,
+            },
+          ),
         onError: (err) => toast.error(errorMessage(err)),
       },
     );
@@ -301,6 +350,21 @@ function ProposalCard({
             value={draft.prompt}
             onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
           />
+          {agreed && <AgreedPlan plan={draft.plan!} />}
+          {draft.brief && (
+            <details className="rounded-lg border px-3 py-2 text-sm">
+              <summary className="cursor-pointer select-none text-muted-foreground">
+                Decisions every task gets
+              </summary>
+              <Textarea
+                aria-label="Decisions every task gets"
+                className="mt-2 font-mono text-xs"
+                rows={8}
+                value={draft.brief}
+                onChange={(e) => setDraft({ ...draft, brief: e.target.value })}
+              />
+            </details>
+          )}
         </div>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -341,12 +405,28 @@ function ProposalCard({
           ))}
         </ul>
       )}
-      <div className="mt-3 flex items-center gap-2">
-        <Button size="sm" disabled={accept.isPending} onClick={create}>
+      <div className="mt-3">
+        <RunsOn value={assignee} askedBy={me} onChange={setAssignee} />
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={accept.isPending} onClick={() => create()}>
           {draft.kind === 'goal'
-            ? 'Create goal'
+            ? agreed
+              ? 'Start goal'
+              : 'Create goal'
             : `Create ${draft.tasks.length} task${draft.tasks.length === 1 ? '' : 's'}`}
         </Button>
+        {agreed && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={accept.isPending}
+            onClick={() => create(true)}
+            title="A Manager run plans it again from the goal and these decisions, for you to approve"
+          >
+            Let the Manager plan it
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
