@@ -92,8 +92,8 @@ function Planning({ goal }: { goal: Goal }) {
               </button>
             ))}
           </div>
-          <span className="inline-flex items-center gap-1.5 text-xs text-primary">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
             Live
           </span>
         </div>

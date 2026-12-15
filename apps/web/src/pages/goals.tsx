@@ -8,6 +8,7 @@ import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { GoalStatusBadge, ProgressBar } from '@/components/goals/goal-status';
 import { NewGoalSheet } from '@/components/goals/new-goal-sheet';
 import { PeopleStack, usePeople } from '@/components/people/people';
+import { AssignedPair } from '@/components/people/runs-on';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import { Pager } from '@/components/ui/pager';
@@ -171,7 +172,8 @@ export function GoalsPage() {
                 </div>
               </div>
               {members.length > 1 && (
-                <div className="hidden shrink-0 md:block">
+                <div className="hidden shrink-0 items-center gap-2 md:flex">
+                  <AssignedPair askedBy={null} assigneeId={g.assigneeId} />
                   <PeopleStack people={g.people} />
                 </div>
               )}
@@ -210,7 +212,12 @@ export function GoalsPage() {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      {members.length > 1 && <PeopleStack people={g.people} />}
+                      {members.length > 1 && (
+                        <>
+                          <AssignedPair askedBy={null} assigneeId={g.assigneeId} />
+                          <PeopleStack people={g.people} />
+                        </>
+                      )}
                       <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                     </div>
                   </div>

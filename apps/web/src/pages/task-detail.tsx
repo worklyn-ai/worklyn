@@ -585,9 +585,9 @@ export function TaskDetailPage() {
               ))}
             </div>
             {active && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-primary">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
                 <motion.span
-                  className="h-1.5 w-1.5 rounded-full bg-primary"
+                  className="h-1.5 w-1.5 rounded-full bg-success"
                   animate={{ opacity: [1, 0.3, 1] }}
                   transition={{ duration: 1.2, repeat: Infinity }}
                 />

@@ -90,7 +90,7 @@ function Pane({
       transition={{ type: 'spring', stiffness: 260, damping: 26 }}
       className="min-w-0"
     >
-      <SpotlightCard className={cn('flex h-full flex-col p-4', live && 'border-primary/30')}>
+      <SpotlightCard className={cn('flex h-full flex-col p-4', live && 'border-success/40')}>
         <div className="flex items-center gap-3">
           <AgentAvatar
             role={task.role}
@@ -111,6 +111,15 @@ function Pane({
               {task.latestExecution?.workerName && ` · ${task.latestExecution.workerName}`}
             </div>
           </div>
+          {live && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
+              </span>
+              Live
+            </span>
+          )}
           <TaskStatusBadge status={task.status} />
           <Button
             variant="ghost"

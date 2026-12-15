@@ -3,7 +3,8 @@ import { motion } from 'motion/react';
 import { ChevronRight, ListChecks, Loader2, Play, Search, Users } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { PersonAvatar, usePeople } from '@/components/people/people';
+import { usePeople } from '@/components/people/people';
+import { AssignedPair } from '@/components/people/runs-on';
 import { UserAvatar } from '@/components/user-avatar';
 import { EmptyMark } from '@/components/effects/empty-mark';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
@@ -276,9 +277,7 @@ export function TasksPage() {
                           {t.projectName} · {timeAgo(t.updatedAt)}
                         </div>
                       </div>
-                      {t.askedBy && people.members.length > 1 && (
-                        <PersonAvatar userId={t.askedBy} label="Asked by" />
-                      )}
+                      <AssignedPair askedBy={t.askedBy} assigneeId={t.assigneeId} />
                     </div>
                   </SpotlightCard>
                 </Link>
@@ -314,9 +313,7 @@ export function TasksPage() {
                       {timeAgo(t.updatedAt)}
                     </div>
                   </div>
-                  {t.askedBy && people.members.length > 1 && (
-                    <PersonAvatar userId={t.askedBy} label="Asked by" />
-                  )}
+                  <AssignedPair askedBy={t.askedBy} assigneeId={t.assigneeId} />
                   <TaskStatusBadge status={t.status} />
                   <ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                 </Link>

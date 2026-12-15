@@ -144,7 +144,7 @@ function ToolRow({
             {[0, 1, 2].map((i) => (
               <motion.span
                 key={i}
-                className="h-1 w-1 rounded-full bg-primary"
+                className="h-1 w-1 rounded-full bg-success"
                 animate={{ opacity: [0.2, 1, 0.2] }}
                 transition={{ duration: 1, repeat: Infinity, delay: i * 0.15 }}
               />
@@ -266,7 +266,7 @@ export function ActivityTimeline({
     return (
       <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
         <motion.span
-          className="h-2.5 w-2.5 rounded-full bg-primary"
+          className="h-2.5 w-2.5 rounded-full bg-success"
           animate={{ scale: [1, 1.6, 1], opacity: [1, 0.5, 1] }}
           transition={{ duration: 1.4, repeat: Infinity }}
         />

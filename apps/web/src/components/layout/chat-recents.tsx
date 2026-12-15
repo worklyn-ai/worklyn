@@ -94,7 +94,7 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
         {c.busy && (
           <motion.span
             aria-label="Answering"
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-success"
             animate={{ opacity: [1, 0.3, 1] }}
             transition={{ duration: 1.2, repeat: Infinity }}
           />

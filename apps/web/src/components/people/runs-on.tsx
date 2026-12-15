@@ -1,8 +1,8 @@
-import { Laptop, Undo2 } from 'lucide-react';
+import { ArrowRight, Laptop, Undo2 } from 'lucide-react';
 import { Pick } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { useIsOwner } from '@/lib/queries';
-import { usePeople } from './people';
+import { PersonAvatar, usePeople } from './people';
 
 const ASKER = '';
 
@@ -73,5 +73,40 @@ export function RunsOn({
         ]}
       />
     </div>
+  );
+}
+
+/**
+ * Who asked and, when it's someone else, whose machine runs it (D183): two small photos for
+ * task and goal lists, "asked by → runs on".
+ */
+export function AssignedPair({
+  askedBy,
+  assigneeId,
+}: {
+  askedBy: string | null;
+  assigneeId: string | null;
+}) {
+  const { lookup, members } = usePeople();
+  const other = assigneeId && assigneeId !== askedBy ? assigneeId : null;
+  if (members.length < 2 || (!askedBy && !other)) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {askedBy && <PersonAvatar userId={askedBy} label="Asked by" />}
+      {other && (
+        <>
+          {askedBy && <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden />}
+          <span className="relative inline-flex">
+            <PersonAvatar
+              userId={other}
+              label={`Assigned to ${lookup(other).name}: runs on their machine`}
+            />
+            <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full border bg-background">
+              <Laptop className="h-2 w-2 text-success" />
+            </span>
+          </span>
+        </>
+      )}
+    </span>
   );
 }

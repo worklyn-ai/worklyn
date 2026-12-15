@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Cpu, GitBranch, LockKeyhole, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { AGENT_ROLES } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { AgentOrbit } from '@/components/effects/agent-orbit';
+import { LineDuet } from '@/components/effects/line-duet';
 import { Logo } from '@/components/layout/logo';
 
 const FEATURES: { icon: LucideIcon; text: string }[] = [
@@ -50,7 +50,7 @@ export function AuthLayout({
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
             >
-              <AgentOrbit />
+              <LineDuet className="h-auto w-[340px] max-w-full xl:w-[420px]" />
             </motion.div>
           </div>
           <ul className="grid gap-x-6 gap-y-3 border-t pt-6 xl:grid-cols-3">
