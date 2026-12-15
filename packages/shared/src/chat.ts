@@ -31,6 +31,25 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('agent'), agent: agentDraftSchema }),
   /** An automation (D110), only ever saved after a person reviews it. */
   z.object({ kind: z.literal('automation'), automation: automationDraftSchema }),
+  /**
+   * A question with options to click (D174), like a terminal assistant asks: when there's a
+   * real decision for the person, or something the assistant needs to know to go on.
+   */
+  z.object({
+    kind: z.literal('choices'),
+    question: z.string().trim().min(1).max(300),
+    options: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(120),
+          description: z.string().trim().max(400).default(''),
+          /** The assistant's pick; shown first, marked Recommended. */
+          recommended: z.boolean().default(false),
+        }),
+      )
+      .min(2)
+      .max(5),
+  }),
 ]);
 export type ChatProposal = z.infer<typeof chatProposalSchema>;
 
@@ -78,6 +97,8 @@ export const chatMessageSchema = z.object({
       automationId: z.string().nullable().optional(),
       /** Set aside with "Not now" (D166): folded, and can still be used later. */
       dismissed: z.boolean().optional(),
+      /** The option picked from a question (D174), or the person's own answer. */
+      choice: z.string().optional(),
     })
     .nullable(),
   /** For assistant replies: where and how it ran. */

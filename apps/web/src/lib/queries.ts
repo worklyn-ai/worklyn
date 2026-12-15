@@ -348,6 +348,20 @@ export function useProposalAside(conversationId: string) {
   });
 }
 
+/** Answer a question card (D174): an option, or the person's own words. */
+export function useAnswerChoice(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, choice }: { messageId: string; choice: string }) =>
+      api<ConversationDetail>(
+        'POST',
+        `/api/conversations/${conversationId}/messages/${messageId}/choose`,
+        { choice },
+      ),
+    onSuccess: (d) => qc.setQueryData(['conversations', 'detail', conversationId], d),
+  });
+}
+
 export function useAcceptProposal(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({

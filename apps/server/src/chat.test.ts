@@ -275,6 +275,64 @@ describe('chat with agents on workers (D69)', () => {
     expect(late.statusCode).toBe(409);
   });
 
+  it('asks a question with options to click, and carries on from the answer (D174)', async () => {
+    process.env.FAKE_RESULT_TEXT = [
+      'Two ways to do it.',
+      '',
+      '```worklyn-proposal',
+      JSON.stringify({
+        kind: 'choices',
+        question: 'Which way should the export work?',
+        options: [
+          { label: 'Build it in the browser', description: 'Simpler' },
+          { label: 'Stream from the server', description: 'Big reports', recommended: true },
+        ],
+      }),
+      '```',
+    ].join('\n');
+    const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+    await api('POST', `/api/conversations/${conv.id}/messages`, { content: 'Add CSV export?' });
+    const asked = await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages[1]?.status === 'done',
+    );
+    const q = asked.messages[1]!;
+    expect(q.content).toBe('Two ways to do it.');
+    expect(q.proposal).toMatchObject({
+      kind: 'choices',
+      question: 'Which way should the export work?',
+    });
+    // A question is answered, never "created".
+    const create = await app.inject({
+      method: 'POST',
+      url: `/api/conversations/${conv.id}/messages/${q.id}/accept`,
+      headers: { cookie },
+      payload: { proposal: q.proposal },
+    });
+    expect(create.statusCode).toBe(400);
+
+    delete process.env.FAKE_RESULT_TEXT;
+    const choose = `/api/conversations/${conv.id}/messages/${q.id}/choose`;
+    const answered = await api<ConversationDetail>('POST', choose, {
+      choice: 'Stream from the server',
+    });
+    // The pick is kept on the question, and sent as the person's next message.
+    expect(answered.messages[1]!.proposalResult?.choice).toBe('Stream from the server');
+    expect(answered.messages[2]).toMatchObject({ role: 'user', content: 'Stream from the server' });
+    await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages[3]?.status === 'done',
+    );
+    // Only once.
+    const twice = await app.inject({
+      method: 'POST',
+      url: choose,
+      headers: { cookie },
+      payload: { choice: 'Build it in the browser' },
+    });
+    expect(twice.statusCode).toBe(409);
+  });
+
   it('continues the earlier AI session for a follow-up, sending only the new message (D137)', async () => {
     const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
     await api('POST', `/api/conversations/${conv.id}/messages`, { content: 'What does it do?' });
@@ -292,6 +350,24 @@ describe('chat with agents on workers (D69)', () => {
     expect(follow).toContain('Continued sess-1');
     expect(follow).toContain('Sent: ## New message from');
     expect(follow).not.toContain('Conversation so far');
+    expect(follow).not.toContain('[with attached files]');
+
+    // An image sent in a follow-up reaches the AI too, not only the first message's.
+    const image = await api<Attachment>('POST', '/api/attachments', {
+      name: 'screen.png',
+      mime: 'image/png',
+      data: Buffer.from('fake png').toString('base64'),
+    });
+    await api('POST', `/api/conversations/${conv.id}/messages`, {
+      content: 'What is wrong on this screen?',
+      attachmentIds: [image.id],
+    });
+    const withImage = await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages[5]?.status === 'done',
+    );
+    expect(withImage.messages[5]!.content).toContain('Continued sess-1');
+    expect(withImage.messages[5]!.content).toContain('[with attached files]');
   });
 
   it('streams the answer while it is written, only to the person who asked (D95)', async () => {

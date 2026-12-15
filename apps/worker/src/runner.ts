@@ -9,7 +9,12 @@ import {
   type RuntimeEvent,
   READ_ONLY_TOOLS,
 } from '@worklyn/shared';
-import { buildPrompt, readProjectInstructions, withProjectInstructions } from './claude.js';
+import {
+  attachedFiles,
+  buildPrompt,
+  readProjectInstructions,
+  withProjectInstructions,
+} from './claude.js';
 import { runAgent } from './engines.js';
 import {
   baseRefFor,
@@ -437,7 +442,9 @@ export async function runAssignment(
         if (a.resume) {
           let started = false;
           const held: RuntimeEvent[] = [];
-          result = await runWith(a.resume.prompt, a.resume.sessionId, (event) => {
+          // The new message, and the files sent with it (images included).
+          const followUp = `${a.resume.prompt}${attachedFiles(attached)}`;
+          result = await runWith(followUp, a.resume.sessionId, (event) => {
             if (event.type === 'started') {
               started = true;
               emit({ type: 'log', level: 'info', text: 'Continuing the earlier conversation' });

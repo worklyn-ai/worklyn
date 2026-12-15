@@ -329,6 +329,20 @@ ${project}`;
 /** How an agent asks for a secret it needs (D147); the task page turns it into a card. */
 export const NEEDS_SECRET = 'NEEDS SECRET:';
 
+/**
+ * The files a person attached (D71), as a prompt section. Used by every run, including a chat
+ * follow-up that continues the earlier session (D137): without it, images sent in a follow-up
+ * were saved on the machine but never mentioned, so the AI didn't know they were there.
+ */
+export function attachedFiles(paths: string[] | undefined): string {
+  if (!paths?.length) return '';
+  return `
+## Attached files
+The person attached these files. Read them (images included):
+${paths.map((f) => `- ${f}`).join('\n')}
+`;
+}
+
 export function buildPrompt(p: {
   instructions: string;
   title: string;
@@ -371,13 +385,7 @@ every change in THIS project only: never edit files in them; changes there are t
 ${list}
 `;
   }
-  if (p.attachments?.length) {
-    text += `
-## Attached files
-The person attached these files. Read them (images included):
-${p.attachments.map((f) => `- ${f}`).join('\n')}
-`;
-  }
+  text += attachedFiles(p.attachments);
   if (p.feedback?.trim()) {
     text += `
 ## Reviewer feedback on your previous attempt (address all of it)

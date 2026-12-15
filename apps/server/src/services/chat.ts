@@ -71,6 +71,11 @@ ${own.map((a) => `  - "${a.slug}" (role "${a.role}"): ${a.name}${a.description ?
 - Reply in Markdown. Put code and commands in fenced code blocks with a language tag.
 - Never modify files or run shell commands that change anything.
 - Most replies are just answers. Questions, explanations, analysis, reviews and planning talk get no proposal block.
+- When you give advice or compare ways to do something, end with one short line starting with **Recommendation:** saying what you would do and why.
+- When there's a real decision only the person can make, or you need one answer to go on, don't end with an open question: ask it with a question block at the very end (no other proposal block in that reply). 2 to 5 short options; put the one you recommend first with "recommended": true, and say why in its description. Never ask what you can find out by reading the repository, and most replies need no question:
+\`\`\`worklyn-proposal
+{"kind":"choices","question":"Which way should the export work?","options":[{"label":"Stream from the server","description":"Recommended: handles big reports without memory spikes","recommended":true},{"label":"Build it in the browser","description":"Simpler, but slow above a few thousand rows"}]}
+\`\`\`
 - ${services}
 - Only when the person clearly asks you to get work done ("build", "fix", "add", "change", "post", "write the tests", "make a task/goal"), explain the approach briefly, then end with ONE proposal block:
 \`\`\`worklyn-proposal
@@ -638,6 +643,9 @@ export async function acceptProposal(
   if (proposal.kind === 'automation') {
     throw new HttpError(400, 'validation_error', 'Review the automation in its form to save it');
   }
+  if (proposal.kind === 'choices') {
+    throw new HttpError(400, 'validation_error', 'Pick one of the options to answer the question');
+  }
   let result: { goalId: string | null; taskIds: string[] };
   if (proposal.kind === 'goal') {
     const goal = await createGoal(scope, {
@@ -679,6 +687,53 @@ export async function acceptProposal(
   );
   bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
   return getConversation(scope, conversationId);
+}
+
+/**
+ * A person answers a question card (D174): the pick (or their own answer) is recorded on the
+ * question, then sent as their next message, so the assistant carries on from it. Only the
+ * latest question can be answered: once the conversation moved on, they write instead.
+ */
+export async function answerChoice(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  messageId: string,
+  choice: string,
+): Promise<ConversationDetail> {
+  await conversationRow(scope, conversationId);
+  const answer = choice.trim();
+  if (!answer || answer.length > 2000) {
+    throw new HttpError(400, 'validation_error', 'Pick an option or write your answer', [
+      { path: 'choice', message: 'Pick an option or write your answer' },
+    ]);
+  }
+  const msg = await scope.db
+    .selectFrom('messages')
+    .select(['id', 'proposal', 'proposal_result', 'created_at'])
+    .where('id', '=', messageId)
+    .where('conversation_id', '=', conversationId)
+    .executeTakeFirst();
+  const question = msg?.proposal ? chatProposalSchema.safeParse(JSON.parse(msg.proposal)) : null;
+  if (!msg || !question?.success || question.data.kind !== 'choices') throw notFound('Question');
+  if (msg.proposal_result)
+    throw new HttpError(409, 'conflict', 'This question was already answered');
+  const later = await scope.db
+    .selectFrom('messages')
+    .select('id')
+    .where('conversation_id', '=', conversationId)
+    .where('role', '=', 'user')
+    .where('created_at', '>', msg.created_at)
+    .executeTakeFirst();
+  if (later) {
+    throw new HttpError(409, 'conflict', 'The conversation moved on: write your answer instead');
+  }
+  await scope.db
+    .updateTable('messages')
+    .set({ proposal_result: JSON.stringify({ goalId: null, taskIds: [], choice: answer }) })
+    .where('id', '=', messageId)
+    .execute();
+  return sendMessage(scope, bus, conversationId, { content: answer, mode: 'ask', role: 'manager' });
 }
 
 /**

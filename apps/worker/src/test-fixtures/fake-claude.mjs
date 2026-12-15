@@ -32,7 +32,7 @@ if (resumeAt >= 0) {
     type: 'result',
     subtype: 'success',
     is_error: false,
-    result: `Continued ${id}. Sent: ${prompt.slice(0, 120)}`,
+    result: `Continued ${id}. Sent: ${prompt.slice(0, 120)}${prompt.includes('## Attached files') ? ' [with attached files]' : ''}`,
     num_turns: 1,
     total_cost_usd: 0,
     usage: {},

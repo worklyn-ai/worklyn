@@ -15,6 +15,7 @@ import type { LiveBus } from '../live/bus.js';
 import {
   acceptProposal,
   setProposalAside,
+  answerChoice,
   createConversation,
   deleteConversation,
   getConversation,
@@ -81,6 +82,22 @@ export async function chatRoutes(
         bus,
         request.params.id,
         parse(sendMessageSchema, request.body),
+      );
+      dispatch();
+      return detail;
+    },
+  );
+
+  /** Answer a question card with one of its options, or in their own words (D174). */
+  app.post<{ Params: { id: string; messageId: string }; Body: { choice?: string } }>(
+    '/api/conversations/:id/messages/:messageId/choose',
+    async (request): Promise<ConversationDetail> => {
+      const detail = await answerChoice(
+        requireScope(request, db),
+        bus,
+        request.params.id,
+        request.params.messageId,
+        String(request.body?.choice ?? ''),
       );
       dispatch();
       return detail;

@@ -12,7 +12,9 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarSync,
+  Check,
   CheckCircle2,
+  HelpCircle,
   ExternalLink,
   ListPlus,
   MessageSquare,
@@ -51,6 +53,7 @@ import { readDraft, writeDraft } from '@/lib/drafts';
 import { clearLiveText, useLiveText } from '@/lib/live-text';
 import {
   useAcceptProposal,
+  useAnswerChoice,
   useProposalAside,
   useAiOverview,
   useConversation,
@@ -151,7 +154,10 @@ function PendingReply({ taskId, onStop }: { taskId: string; onStop: () => void }
   );
 }
 
-type WorkProposal = Exclude<ChatProposal, { kind: 'agent' } | { kind: 'automation' }>;
+type WorkProposal = Exclude<
+  ChatProposal,
+  { kind: 'agent' } | { kind: 'automation' } | { kind: 'choices' }
+>;
 
 /** An agent the assistant drafted (D100): reviewed in the agent form before it exists. */
 function AgentProposalCard({ message }: { message: ChatMessage }) {
@@ -397,6 +403,134 @@ function RepeatAnswer({ question, projectId }: { question: string; projectId: st
 }
 
 // Memoized: while an answer streams, only the reply being written redraws.
+type Choices = Extract<ChatProposal, { kind: 'choices' }>;
+
+/**
+ * A question with options to click (D174), like a terminal assistant asks. The recommended
+ * option comes first; "Other" takes the person's own words. Only the latest question can be
+ * answered; once answered, it shows the pick.
+ */
+function ChoicesCard({
+  conversationId,
+  message,
+  active,
+}: {
+  conversationId: string;
+  message: ChatMessage;
+  /** The newest message of the conversation: still waiting for an answer. */
+  active: boolean;
+}) {
+  const q = message.proposal as Choices;
+  const answer = useAnswerChoice(conversationId);
+  const [other, setOther] = useState('');
+  const [writing, setWriting] = useState(false);
+  const picked = message.proposalResult?.choice ?? null;
+  const open = active && !picked;
+  const options = [...q.options].sort((a, b) => Number(b.recommended) - Number(a.recommended));
+  const choose = (choice: string) =>
+    answer.mutate(
+      { messageId: message.id, choice },
+      { onError: (err) => toast.error(errorMessage(err)) },
+    );
+  return (
+    <div className="mt-3 rounded-2xl border p-4">
+      <div className="mb-3 flex items-start gap-2 text-sm font-semibold">
+        <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">{q.question}</span>
+      </div>
+      <ol className="flex flex-col gap-1.5">
+        {options.map((o, i) => {
+          const chosen = picked === o.label;
+          return (
+            <li key={o.label}>
+              <button
+                type="button"
+                disabled={!open || answer.isPending}
+                onClick={() => choose(o.label)}
+                className={cn(
+                  'flex w-full items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                  open && 'hover:border-primary/40 hover:bg-primary/5',
+                  chosen && 'border-primary/50 bg-primary/10',
+                  !open && !chosen && 'opacity-60',
+                )}
+              >
+                <span
+                  className={cn(
+                    'grid size-6 shrink-0 place-items-center rounded-md border font-mono text-xs',
+                    chosen
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  {chosen ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                    {o.label}
+                    {o.recommended && (
+                      <span className="rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-normal text-primary">
+                        Recommended
+                      </span>
+                    )}
+                  </span>
+                  {o.description && (
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {o.description}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {open &&
+        (writing ? (
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (other.trim()) choose(other.trim());
+            }}
+          >
+            <Input
+              autoFocus
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              placeholder="Your own answer"
+              aria-label="Your own answer"
+            />
+            <Button
+              size="sm"
+              type="submit"
+              className="h-9"
+              disabled={!other.trim() || answer.isPending}
+            >
+              Send
+            </Button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setWriting(true)}
+            className="mt-2 px-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            Other: write your own answer
+          </button>
+        ))}
+      {picked && !q.options.some((o) => o.label === picked) && (
+        <p className="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+          <Check className="h-3.5 w-3.5 text-primary" />
+          You answered: {picked}
+        </p>
+      )}
+      {!open && !picked && (
+        <p className="mt-2 px-1 text-xs text-muted-foreground">Answered in the conversation.</p>
+      )}
+    </div>
+  );
+}
+
 const MessageRow = memo(function MessageRow({
   conversationId,
   projectId,
@@ -404,10 +538,13 @@ const MessageRow = memo(function MessageRow({
   question,
   myId,
   onStop,
+  latest = false,
 }: {
   conversationId: string;
   projectId: string;
   m: ChatMessage;
+  /** The newest message: a question card on it can still be answered (D174). */
+  latest?: boolean;
   /** The question this answers, when it can be repeated on a schedule (D111). */
   question: string | null;
   myId: string | undefined;
@@ -487,7 +624,9 @@ const MessageRow = memo(function MessageRow({
         )}
         {m.content && <Markdown text={m.content} />}
         {m.proposal &&
-          (m.proposal.kind === 'agent' ? (
+          (m.proposal.kind === 'choices' ? (
+            <ChoicesCard conversationId={conversationId} message={m} active={latest} />
+          ) : m.proposal.kind === 'agent' ? (
             <AgentProposalCard message={m} />
           ) : m.proposal.kind === 'automation' ? (
             <AutomationProposalCard message={m} projectId={projectId} />
@@ -698,6 +837,7 @@ export function ChatPanel({
               conversationId={conversationId!}
               projectId={projectId}
               m={m}
+              latest={i === messages.length - 1}
               question={
                 // Only a project chat's answers, not a task's or a design chat's.
                 !taskId && !designing && !m.proposal && messages[i - 1]?.role === 'user'
