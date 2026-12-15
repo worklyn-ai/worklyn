@@ -30,12 +30,26 @@ export const SIGN_IN_TOOLS: Record<string, string> = {
   gitlab: 'GitLab',
 };
 
+/**
+ * A skill or command an installed Claude Code plugin offers (D175), as a worker reports it:
+ * run as "/<plugin name>:<name>" in Claude Code.
+ */
+export const pluginSkillSchema = z.object({
+  /** The plugin's key, name@marketplace. */
+  plugin: z.string().max(200),
+  name: z.string().max(120),
+  description: z.string().max(600).default(''),
+});
+export type PluginSkill = z.infer<typeof pluginSkillSchema>;
+
 export const workerCapsSchema = z.object({
   os: z.string(),
   claudeVersion: z.string().nullable(),
   maxConcurrency: z.number().int().min(1).max(32),
   /** Installed Claude Code plugin keys (name@marketplace); absent from older workers. */
   plugins: z.array(z.string().max(200)).max(200).default([]),
+  /** What those plugins offer as /commands (D175); absent from older workers. */
+  skills: z.array(pluginSkillSchema).max(400).default([]),
   /**
    * Coding AIs installed on the machine (D96); absent from older workers, which only run
    * Claude Code (claudeVersion).

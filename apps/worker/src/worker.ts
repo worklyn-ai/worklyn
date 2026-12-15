@@ -19,7 +19,7 @@ import { runPublish } from './publish.js';
 import { runFetchBranch } from './fetch-branch.js';
 import { listFolders } from './folders.js';
 import { runSetupProject } from './setup-project.js';
-import { installedPlugins } from './harness.js';
+import { installedPlugins, installedSkills } from './harness.js';
 import { readEngineAccount } from './accounts.js';
 import {
   allowedEngines,
@@ -414,6 +414,8 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
             }),
             maxConcurrency,
             plugins: await installedPlugins(),
+            // What those plugins offer as /commands (D175), for the chat's / menu.
+            skills: await installedSkills(),
             signIns: await signInsReady.then(() => {
               sentSignIns = signInsKey(signIns);
               // The hello carries the latest accounts, so the server is up to date.

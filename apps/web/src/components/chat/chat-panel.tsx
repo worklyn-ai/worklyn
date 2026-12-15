@@ -65,6 +65,7 @@ import {
   useTaskAction,
   useTaskEvents,
 } from '@/lib/queries';
+import { useSlashMenu } from './slash-menu';
 import { cn } from '@/lib/utils';
 import { ComposerFiles, MessageAttachments, useComposerFiles } from './attachments';
 import { Markdown } from './markdown';
@@ -778,7 +779,10 @@ export function ChatPanel({
     }
   };
 
+  // The / menu (D175): a project chat's skills and commands, like a terminal's.
+  const slash = useSlashMenu({ projectId, text, setText: updateText, enabled: !designing });
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.onKeyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submit();
@@ -890,10 +894,11 @@ export function ChatPanel({
             setDragging(false);
           }}
           className={cn(
-            'mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/20',
+            'relative mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/20',
             dragging && 'border-primary/50 bg-primary/5',
           )}
         >
+          {slash.element}
           <ComposerFiles files={attach.files} onRemove={attach.remove} />
           <textarea
             aria-label="Message"

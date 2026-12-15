@@ -9,6 +9,7 @@ import type {
   MemoryUpdateInput,
   MemoryBulkInput,
   ProjectMap,
+  ChatCommand,
   ChatProposal,
   Conversation,
   ConversationDetail,
@@ -629,6 +630,16 @@ export function useAddReference() {
     mutationFn: (input: ReferenceAddInput) =>
       api<{ project: Project; copied: boolean }>('POST', '/api/projects/reference', input),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+  });
+}
+
+/** The /commands a project's chat can run (D175). */
+export function useChatCommands(projectId: string | null) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'commands'],
+    queryFn: () => api<ChatCommand[]>('GET', `/api/projects/${projectId}/commands`),
+    enabled: !!projectId,
+    staleTime: 60_000,
   });
 }
 

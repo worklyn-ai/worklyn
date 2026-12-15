@@ -53,6 +53,24 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
 ]);
 export type ChatProposal = z.infer<typeof chatProposalSchema>;
 
+/**
+ * A /command a project's chat can run (D175): one of the project's own skills or commands
+ * (its .claude/ folder), or a skill of a plugin switched on for it. Unavailable ones are listed
+ * too, with what to do, so the person sees why /name doesn't work.
+ */
+export const chatCommandSchema = z.object({
+  /** Typed after "/", e.g. "plan-project" or "kit:plan-project". */
+  command: z.string(),
+  description: z.string(),
+  source: z.enum(['project', 'plugin']),
+  /** The plugin's key (name@marketplace), for plugin skills. */
+  plugin: z.string().nullable(),
+  available: z.boolean(),
+  /** Why it can't run here yet, and what to do. */
+  note: z.string().nullable(),
+});
+export type ChatCommand = z.infer<typeof chatCommandSchema>;
+
 /** A file or image attached to a message (D71). */
 export const attachmentSchema = z.object({
   id: z.string(),

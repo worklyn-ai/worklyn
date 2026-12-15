@@ -1,7 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { resolvePlugins, type Assignment, type RuntimeEvent } from '@worklyn/shared';
+import {
+  resolvePlugins,
+  type Assignment,
+  type PluginSkill,
+  type RuntimeEvent,
+} from '@worklyn/shared';
 import { git } from './git.js';
 
 /** Claude Code tools that run the repo's own skills and sub-agents ("Task" on older CLIs). */
@@ -17,6 +22,74 @@ export async function installedPlugins(): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * One text value from a Markdown file's front matter: on its line, quoted or not, or a folded
+ * (>) or literal (|) block of indented lines below it.
+ */
+export function frontMatterValue(text: string, key: string): string | null {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  if (!block) return null;
+  const lines = block.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (at < 0) return null;
+  let value = lines[at]!.slice(key.length + 1).trim();
+  if (/^[>|][+-]?$/.test(value)) {
+    const below: string[] = [];
+    for (const l of lines.slice(at + 1)) {
+      if (!/^\s+\S/.test(l)) break;
+      below.push(l.trim());
+    }
+    value = below.join(' ');
+  }
+  return value.replace(/^(['"])([\s\S]*)\1$/, '$2').trim() || null;
+}
+
+/**
+ * The /commands this machine's installed plugins offer (D175): each plugin's skills
+ * (skills/<name>/SKILL.md) and commands (commands/<name>.md), with their descriptions, so the
+ * chat can list them. Read from the plugins' own folders; nothing is run.
+ */
+export async function installedSkills(): Promise<PluginSkill[]> {
+  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  let registry: { plugins?: Record<string, { installPath?: string }[]> };
+  try {
+    registry = JSON.parse(
+      await readFile(join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'),
+    ) as typeof registry;
+  } catch {
+    return [];
+  }
+  const found: PluginSkill[] = [];
+  for (const [plugin, installs] of Object.entries(registry.plugins ?? {})) {
+    const dir = (Array.isArray(installs) ? installs : []).at(-1)?.installPath;
+    if (!dir) continue;
+    const skills = await readdir(join(dir, 'skills'), { withFileTypes: true }).catch(() => []);
+    for (const s of skills) {
+      if (!s.isDirectory()) continue;
+      const text = await readFile(join(dir, 'skills', s.name, 'SKILL.md'), 'utf8').catch(
+        () => null,
+      );
+      if (text === null) continue;
+      found.push({
+        plugin,
+        name: (frontMatterValue(text, 'name') ?? s.name).slice(0, 120),
+        description: (frontMatterValue(text, 'description') ?? '').slice(0, 600),
+      });
+    }
+    const commands = await readdir(join(dir, 'commands'), { withFileTypes: true }).catch(() => []);
+    for (const c of commands) {
+      if (!c.isFile() || !c.name.endsWith('.md')) continue;
+      const text = await readFile(join(dir, 'commands', c.name), 'utf8').catch(() => '');
+      found.push({
+        plugin,
+        name: c.name.slice(0, -3).slice(0, 120),
+        description: (frontMatterValue(text, 'description') ?? '').slice(0, 600),
+      });
+    }
+  }
+  return found.slice(0, 400);
 }
 
 export interface HarnessSetup {

@@ -330,7 +330,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     onSetupComplete: () => options.localWorker?.ensureStarted(),
     ...(options.setupToken && { setupToken: options.setupToken }),
   });
-  await app.register(projectRoutes, { db, repos, bus, dispatch: () => void hub.dispatch() });
+  await app.register(projectRoutes, {
+    db,
+    repos,
+    bus,
+    dispatch: () => void hub.dispatch(),
+    pluginSkills: (orgId) => hub.pluginSkills(orgId),
+  });
   await app.register(teamRoutes, { db });
   await app.register(chatRoutes, { db, bus, dispatch: () => void hub.dispatch() });
   await app.register(memoryRoutes, { db, repos, hub });

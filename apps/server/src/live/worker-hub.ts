@@ -14,6 +14,7 @@ import {
   projectScriptsSchema,
   type ProjectScripts,
   type Assignment,
+  type PluginSkill,
   type ChatChanges,
   type EngineId,
   type InstalledEngine,
@@ -170,6 +171,8 @@ interface Connection {
   maxConcurrency: number;
   /** Installed Claude Code plugins reported in hello (D60). */
   plugins: string[];
+  /** What those plugins offer as /commands (D175). */
+  skills: PluginSkill[];
   /** The person this machine belongs to (D68). */
   ownerUserId: string | null;
   /** Only runs work its owner asked for (D82). */
@@ -427,6 +430,21 @@ export class WorkerHub {
   setName(workerId: string, name: string) {
     const conn = this.conns.get(workerId);
     if (conn) conn.name = name;
+  }
+
+  /**
+   * What the workspace's online machines offer as plugin /commands (D175), and which plugins
+   * at least one of them has installed.
+   */
+  pluginSkills(orgId: string): { skills: PluginSkill[]; installed: Set<string> } {
+    const seen = new Map<string, PluginSkill>();
+    const installed = new Set<string>();
+    for (const c of this.conns.values()) {
+      if (c.orgId !== orgId) continue;
+      for (const p of c.plugins) installed.add(p);
+      for (const s of c.skills) seen.set(`${s.plugin}/${s.name}`, s);
+    }
+    return { skills: [...seen.values()], installed };
   }
 
   /** Apply a new capacity to a connected worker and hand out work that now fits. */
@@ -777,6 +795,7 @@ export class WorkerHub {
       // Capacity is set by the owner on the Workers page (D62), not by the worker.
       maxConcurrency: worker.max_concurrency,
       plugins: msg.caps.plugins,
+      skills: msg.caps.skills ?? [],
       ownerUserId: worker.owner_user_id,
       onlyOwner: worker.only_owner === 1,
       engines: installed.map((e) => e.id),
@@ -1857,6 +1876,8 @@ export class WorkerHub {
                           chat.taskTitle ? { title: chat.taskTitle } : null,
                           chat.agents,
                           chatChanges,
+                          // The project's skills and plugins load only with its harness on (D175).
+                          row.harness_enabled === 1,
                         ),
                         // A specialist answering (D111): its know-how, still read-only.
                         specialist &&

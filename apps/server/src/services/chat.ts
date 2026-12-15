@@ -42,11 +42,27 @@ export function extractProposal(text: string): { content: string; proposal: Chat
 }
 
 /** Instructions for chat agents: read-only, Markdown, proposals for work. */
+/**
+ * How a chat runs /commands (D175), like Claude Code in a terminal: with the project's harness on,
+ * its skills and its plugins' skills are loaded, and /name runs one. Chat only reads, so a skill
+ * that must write is carried into a task.
+ */
+function slashRule(skills: boolean): string {
+  if (!skills) {
+    return '- A message starting with /name asks for a skill or command. Skills are not loaded in this project\'s chat: say so, and that an owner can turn on "Use this repo\'s agent harness" in Edit project to run them here.';
+  }
+  return `- A message starting with /name (optionally followed by details) asks you to run that skill or command: run it with the Skill tool and follow its instructions. Plugin skills are named plugin:name; when the person leaves out the plugin part (/plan-project for kit:plan-project), use the one skill whose name matches.
+- This chat only reads. Do the reading, analysis and questions the skill needs here. If it must create or change files, say which, then end with a proposal of a task that runs it: its description starts with the same /command and carries what the person already answered.
+- When the skill asks the person to decide or confirm something, ask it with a question block (options to click), one question at a time.`;
+}
+
 export function chatInstructions(
   project: string,
   task: { title: string } | null,
   agents: { slug: string | null; name: string; role: string; description: string }[] = [],
   chatChanges: ChatChanges = 'suggest',
+  /** The project's harness is on, so its skills and plugins are loaded (D175). */
+  skills = false,
 ): string {
   // Changes from chat (D169): what this chat may do in Flow and the connected services.
   const services =
@@ -68,6 +84,7 @@ ${own.map((a) => `  - "${a.slug}" (role "${a.role}"): ${a.name}${a.description ?
     : `You are Worklyn's assistant for the project "${project}", talking with a teammate.`;
   return `${about}
 - Answer by reading the repository. Be accurate; say so when you are not sure.
+${slashRule(skills)}
 - Reply in Markdown. Put code and commands in fenced code blocks with a language tag.
 - Never modify files or run shell commands that change anything.
 - Most replies are just answers. Questions, explanations, analysis, reviews and planning talk get no proposal block.

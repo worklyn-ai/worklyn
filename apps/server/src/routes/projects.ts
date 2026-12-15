@@ -10,7 +10,9 @@ import {
   projectUpdateSchema,
   referenceAddSchema,
   repoInspectInputSchema,
+  type ChatCommand,
   type FolderListing,
+  type PluginSkill,
   type ProjectHarnessInfo,
   type ProjectSetupResult,
   type RepoInspection,
@@ -23,6 +25,7 @@ import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { detectHarness, setupProject, startProject } from '../services/project-setup.js';
+import { chatCommands } from '../services/chat-commands.js';
 import { warmReferences } from '../services/references.js';
 import { addReferenceProject } from '../services/folder-snapshots.js';
 import { inspectRepo, listFolders } from '../services/local-repos.js';
@@ -49,8 +52,22 @@ export async function projectRoutes(
     repos,
     bus,
     dispatch,
-  }: { db: Kysely<Database>; repos: ServerRepos; bus: LiveBus; dispatch: () => void },
+    pluginSkills,
+  }: {
+    db: Kysely<Database>;
+    repos: ServerRepos;
+    bus: LiveBus;
+    dispatch: () => void;
+    /** What the workspace's online machines' plugins offer (D175). */
+    pluginSkills: (orgId: string) => { skills: PluginSkill[]; installed: Set<string> };
+  },
 ) {
+  /** The /commands this project's chat can run, like a terminal's (D175). */
+  app.get<IdParams>('/api/projects/:id/commands', async (request): Promise<ChatCommand[]> => {
+    const scope = requireScope(request, db);
+    return chatCommands(scope, repos, pluginSkills(scope.orgId), request.params.id);
+  });
+
   /* ---------- Project builder (D162) ---------- */
 
   const started = (orgId: string, result: ProjectSetupResult) => {

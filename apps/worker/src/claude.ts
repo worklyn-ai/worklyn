@@ -180,6 +180,9 @@ const PROTECTED_READS = [
   'Read(~/.npmrc)',
 ];
 
+/** Tools that change files or run commands, denied in read-only runs (D175). */
+export const WRITE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'];
+
 /**
  * Runs Claude Code headless. Security: every command-line argument is fixed or a path we
  * generated; user-controlled text (prompt, instructions) goes through stdin and tool
@@ -200,6 +203,9 @@ export async function runClaude(input: AgentRunInput): Promise<AgentRunResult> {
           // Reference projects (D163) are read only: no edits there, whatever the role may do.
           deny: [
             ...PROTECTED_READS,
+            // Chats and checks only read (D175): a harness project's own settings may allow more,
+            // and its skills may try to write, but a deny wins over every allow.
+            ...(input.readOnly ? WRITE_TOOLS : []),
             ...(input.readDirs ?? []).map((d) => `Edit(${claudeAbsolute(d)}/**)`),
           ],
         },
