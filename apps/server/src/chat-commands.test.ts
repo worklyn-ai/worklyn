@@ -6,7 +6,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
-import type { ChatCommand, Conversation, ConversationDetail, Task, Worker } from '@worklyn/shared';
+import type {
+  ChatCommand,
+  Conversation,
+  ConversationDetail,
+  ProjectSetupResult,
+  Task,
+  Worker,
+} from '@worklyn/shared';
 import { buildApp } from './app.js';
 import { LocalWorker } from './live/local-worker.js';
 import { OWNER, sessionCookie } from './test-utils.js';
