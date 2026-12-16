@@ -145,11 +145,15 @@ export function Markdown({ text }: { text: string }) {
       while (i < lines.length && isTableRow(lines[i]!)) rows.push(cells(lines[i++]!));
       blocks.push(
         <div key={key} className="my-3 overflow-x-auto rounded-xl border">
-          <table className="w-full text-sm">
+          {/* Columns keep a readable width; a wide table scrolls sideways instead of breaking words. */}
+          <table className="w-max min-w-full text-sm [overflow-wrap:break-word]">
             <thead>
               <tr>
                 {head.map((h, j) => (
-                  <th key={j} className="border-b px-3 py-2 text-left font-semibold">
+                  <th
+                    key={j}
+                    className="border-b px-3 py-2 text-left font-semibold whitespace-nowrap"
+                  >
                     {inline(h, `${key}h${j}`)}
                   </th>
                 ))}
@@ -159,7 +163,7 @@ export function Markdown({ text }: { text: string }) {
               {rows.map((r, ri) => (
                 <tr key={ri} className="border-b last:border-0">
                   {r.map((c, ci) => (
-                    <td key={ci} className="px-3 py-2 align-top">
+                    <td key={ci} className="max-w-[18rem] min-w-[6rem] px-3 py-2 align-top">
                       {inline(c, `${key}r${ri}c${ci}`)}
                     </td>
                   ))}
