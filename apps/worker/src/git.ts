@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { FileChange } from '@worklyn/shared';
+import { clearStaleGitLocks, isLockError } from './stale-locks.js';
 
 /**
  * HTTP headers sent only to specific URL prefixes (e.g. the worker credential for the
@@ -133,7 +134,16 @@ export async function prepareRepo(cacheDir: string, repoUrl: string): Promise<vo
       await noPromptFor(cacheDir, repoUrl);
       pointedAt.set(cacheDir, repoUrl);
     }
-    await git(cacheDir, ['fetch', '--quiet', '--prune', 'origin']);
+    // Locks left by an interrupted git command would fail every fetch from now on (D193).
+    await clearStaleGitLocks(cacheDir);
+    try {
+      await git(cacheDir, ['fetch', '--quiet', '--prune', 'origin']);
+    } catch (err) {
+      if (!isLockError(err instanceof Error ? err.message : String(err))) throw err;
+      // Still locked: clear what is more than two minutes old, and try once more.
+      await clearStaleGitLocks(cacheDir, 2 * 60_000);
+      await git(cacheDir, ['fetch', '--quiet', '--prune', 'origin']);
+    }
     await git(cacheDir, ['worktree', 'prune']);
     return;
   }

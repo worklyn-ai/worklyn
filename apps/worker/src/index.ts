@@ -5,3 +5,4 @@ export { commitMessage, runMerge, runPush, runShip } from './runner.js';
 export { engineCommandsFromEnv, type EngineCommands } from './engines.js';
 export { buildProjectMap } from './project-map.js';
 export { FolderError, isGitRepo, listFolders } from './folders.js';
+export { clearStaleGitLocks, isLockError, STALE_LOCK_MS } from './stale-locks.js';
