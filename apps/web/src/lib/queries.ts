@@ -83,6 +83,7 @@ import type {
 } from '@worklyn/shared';
 import { api, ApiRequestError } from '@/lib/api';
 import { forgetSetupToken, setupToken } from '@/lib/setup-token';
+import { queueWelcome } from '@/lib/welcome';
 
 export const keys = {
   me: ['me'] as const,
@@ -125,6 +126,7 @@ export function useSetup() {
     },
     onSuccess: (me) => {
       forgetSetupToken();
+      queueWelcome();
       qc.setQueryData(keys.me, me);
       qc.setQueryData(keys.setup, { needsSetup: false });
     },
@@ -554,7 +556,10 @@ export function useAcceptInvite() {
   return useMutation({
     mutationFn: ({ token, input }: { token: string; input: InviteAcceptInput }) =>
       api<Me>('POST', `/api/invites/${token}/accept`, input),
-    onSuccess: (me) => qc.setQueryData(keys.me, me),
+    onSuccess: (me) => {
+      queueWelcome();
+      qc.setQueryData(keys.me, me);
+    },
   });
 }
 

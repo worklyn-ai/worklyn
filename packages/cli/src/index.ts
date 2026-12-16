@@ -7,8 +7,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command, Option } from 'commander';
 import { WORKLYN_VERSION } from '@worklyn/shared';
-import { createLogger, paint, parseLogLevel, type Logger } from '@worklyn/shared/log';
+import {
+  createLogger,
+  logTableHeader,
+  paint,
+  parseLogLevel,
+  type Logger,
+} from '@worklyn/shared/log';
 import { printBanner, type BannerRow } from './banner.js';
+import { playFirstSteps } from './first-run.js';
 import { playIntro } from './intro.js';
 import { updateNotice } from './update-notice.js';
 import {
@@ -214,7 +221,14 @@ program
           },
         ],
         Date.now() - startedAt,
+        !server.setupUrl,
       );
+
+      // The very first start: the first five minutes, step by step (D190), then the logs.
+      if (server.setupUrl) {
+        await playFirstSteps();
+        process.stdout.write(logTableHeader());
+      }
 
       // Teammates install their worker from this server (D65): say so when it can't (D140).
       if (server.networkUrls.length && !resolveWorkerPackage()) {

@@ -17,7 +17,7 @@ import {
   Wand2,
   HardDrive,
 } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import type { Project } from '@worklyn/shared';
 import { EmptyMark } from '@/components/effects/empty-mark';
@@ -365,7 +365,9 @@ export function ProjectsPage() {
   const projects = useProjects();
   const isOwner = useIsOwner();
   const remove = useDeleteProject();
-  const [sheetOpen, setSheetOpen] = useState(false);
+  // ?new=1 opens New project at once: the welcome walk-through ends here (D190).
+  const [params, setParams] = useSearchParams();
+  const [sheetOpen, setSheetOpen] = useState(() => params.get('new') === '1');
   const [editing, setEditing] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
   const [running, setRunning] = useState<Project | null>(null);
@@ -474,7 +476,14 @@ export function ProjectsPage() {
         />
       )}
 
-      <ProjectSheet open={sheetOpen} onOpenChange={setSheetOpen} project={editing} />
+      <ProjectSheet
+        open={sheetOpen && (isOwner || params.get('new') !== '1')}
+        onOpenChange={(o) => {
+          setSheetOpen(o);
+          if (!o && params.has('new')) setParams({}, { replace: true });
+        }}
+        project={editing}
+      />
       <HarnessAgentsSheet project={agentsFor} onClose={() => setAgentsFor(null)} />
       <ProjectSetupSheet project={setupFor} onClose={() => setSetupFor(null)} />
       <RunTaskSheet

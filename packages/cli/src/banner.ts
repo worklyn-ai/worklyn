@@ -29,7 +29,13 @@ const fit = (text: string, width: number) =>
  *   TIME      LEVEL    SOURCE  MESSAGE
  *   ────────  ───────  ──────  ───────────────
  */
-export function printBanner(title: string, rows: BannerRow[], readyMs?: number) {
+export function printBanner(
+  title: string,
+  rows: BannerRow[],
+  readyMs?: number,
+  /** Print the log table's header too; false when something comes between (D190). */
+  header = true,
+) {
   const pad = 2;
   const labelWidth = Math.max(...rows.map((r) => r.label.length)) + 3;
   const termWidth = process.stdout.columns || 100;
@@ -72,5 +78,5 @@ export function printBanner(title: string, rows: BannerRow[], readyMs?: number) 
     `    ${paint('gray', 'Press')} Ctrl+C ${paint('gray', 'to stop.')}`,
     '',
   );
-  process.stdout.write(`${out.join('\n')}\n${logTableHeader()}`);
+  process.stdout.write(`${out.join('\n')}\n${header ? logTableHeader() : ''}`);
 }

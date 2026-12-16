@@ -1,0 +1,75 @@
+import { paint } from '@worklyn/shared/log';
+
+/*
+ * The first start (D190): when Worklyn has no owner yet, after the banner it walks through the
+ * first five minutes, one step at a time: each is written out behind a spinner that turns into
+ * a check, then the next one follows. Piped output, CI, NO_COLOR and WORKLYN_NO_ANIMATION get
+ * the same steps at once.
+ */
+
+export interface FirstStep {
+  title: string;
+  detail: string;
+}
+
+export const FIRST_STEPS: FirstStep[] = [
+  { title: 'Create your workspace', detail: 'open the Setup link above, once' },
+  {
+    title: 'Sign in a coding AI',
+    detail: 'Claude Code, Codex or Gemini CLI on this computer',
+  },
+  { title: 'Add a project', detail: 'any folder, a git URL, or start fresh' },
+  { title: 'Give your team a goal', detail: 'the Manager plans it, you approve the plan' },
+  { title: 'Review and ship', detail: 'nothing merges or ships without you' },
+];
+
+const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One step's finished line. */
+export function stepLine(i: number, step: FirstStep, mark = paint('green', '✔')): string {
+  return `  ${mark} ${paint('dim', `${i + 1}.`)} ${paint('bold', step.title)}  ${paint('dim', step.detail)}`;
+}
+
+export function canAnimate(
+  out: NodeJS.WriteStream = process.stdout,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const off = env.WORKLYN_NO_ANIMATION === '1' || env.WORKLYN_NO_ANIMATION === 'true';
+  return Boolean(out.isTTY) && !env.CI && !env.NO_COLOR && !off;
+}
+
+export async function playFirstSteps(out: NodeJS.WriteStream = process.stdout): Promise<void> {
+  const title = `  ${paint('bold', 'Your first five minutes')}`;
+  if (!canAnimate(out)) {
+    out.write(`${title}\n${FIRST_STEPS.map((s, i) => stepLine(i, s, '-')).join('\n')}\n\n`);
+    return;
+  }
+  out.write('\x1b[?25l');
+  const show = () => out.write('\x1b[?25h');
+  process.once('exit', show);
+  try {
+    out.write(`${title}\n`);
+    for (const [i, step] of FIRST_STEPS.entries()) {
+      // Written out behind a spinner, then checked.
+      const text = `${step.title}  ${step.detail}`;
+      const frames = 14;
+      for (let f = 0; f <= frames; f++) {
+        const shown = text.slice(0, Math.ceil((text.length * f) / frames));
+        const [t, ...d] = shown.split('  ');
+        const spin = paint('yellow', SPIN[f % SPIN.length]!);
+        out.write(
+          `\r\x1b[2K  ${spin} ${paint('dim', `${i + 1}.`)} ${paint('bold', t ?? '')}${d.length ? `  ${paint('dim', d.join('  '))}` : ''}`,
+        );
+        await sleep(28);
+      }
+      await sleep(140);
+      out.write(`\r\x1b[2K${stepLine(i, step)}\n`);
+      await sleep(120);
+    }
+    out.write('\n');
+  } finally {
+    show();
+    process.removeListener('exit', show);
+  }
+}

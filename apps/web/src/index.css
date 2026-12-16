@@ -258,33 +258,3 @@
     visibility: hidden;
   }
 }
-
-/* The sign-in intro (D184): a soft ribbon signs across the page and ends at the mark, whose
-   tiles arrive one by one; after a moment everything fades and the page is clean. */
-.flow-ink,
-.flow-word {
-  transition: opacity 1.6s ease;
-}
-.flow-tip {
-  transition: opacity 0.4s ease;
-}
-/* A word of the flow appears once the pen closes its loop (D189). */
-.flow-word {
-  opacity: 0;
-  transform: translateY(6px);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.flow-word.flow-word-in {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity 0.9s ease,
-    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.flow-gone .flow-ink,
-.flow-gone .flow-word,
-.flow-gone .flow-word.flow-word-in {
-  opacity: 0;
-  transition: opacity 1.6s ease;
-}

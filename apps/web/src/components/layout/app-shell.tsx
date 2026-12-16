@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { MyAccountsSheet } from '@/components/accounts/my-accounts-sheet';
 import { useMyAccountsOpen } from '@/lib/accounts';
 import { AppSidebar } from '@/components/layout/app-sidebar';
+import { WelcomeTour } from '@/components/onboarding/welcome-tour';
 import { CommandMenu } from '@/components/layout/command-menu';
 import { ConnectionBanner } from '@/components/layout/connection-banner';
 import { InboxBell } from '@/components/layout/inbox-bell';
@@ -107,6 +108,7 @@ export function AppShell() {
               </motion.div>
             </AnimatePresence>
           </main>
+          <WelcomeTour />
         </div>
       </div>
       <MyAccountsSheet open={accountsOpen} onOpenChange={setAccountsOpen} />

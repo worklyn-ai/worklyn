@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import { Cpu, GitBranch, LockKeyhole, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { AGENT_ROLES } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
-import { FlowLine } from '@/components/effects/flow-line';
 import { LineDuet } from '@/components/effects/line-duet';
 import { Logo } from '@/components/layout/logo';
 
@@ -35,7 +34,6 @@ export function AuthLayout({
       >
         <div className="border-r bg-card" />
       </div>
-      <FlowLine className="pointer-events-none absolute inset-0 -z-10 hidden h-full w-full lg:block" />
       <motion.aside
         className="hidden px-12 py-10 lg:block xl:px-16"
         initial={{ opacity: 0 }}
