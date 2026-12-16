@@ -1,68 +1,43 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  ClipboardCheck,
-  MessageSquare,
-  Rocket,
-  Route,
-  type LucideIcon,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Pause, Play } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
 import { useIsOwner } from '@/lib/queries';
-import { finishWelcome, welcomePending } from '@/lib/welcome';
 import { cn } from '@/lib/utils';
+import { finishWelcome, welcomePending } from '@/lib/welcome';
+import { SCENES } from './film-scenes';
 
 /*
- * The first look around (D190): right after someone creates a workspace or joins one, five
- * short steps say how Worklyn works, one at a time, each sliding in after the last. It shows
- * once per browser, and ends at adding a first project.
+ * The welcome film (D191): right after someone creates or joins a workspace, Worklyn's flow is
+ * drawn in front of them, scene by scene, like a short video: Chat, Plan, Agents, Review, Ship.
+ * Each scene is line art that draws itself; it plays on by itself, and can be paused, stepped
+ * through or skipped. Shown once per browser; it ends at adding a first project.
  */
 
-interface Step {
-  icon: LucideIcon;
-  title: string;
-  text: string;
-}
-
-const STEPS: Step[] = [
-  {
-    icon: MessageSquare,
-    title: 'Start with a chat',
-    text: 'Ask about a project, or say what you want built. The AI asks what it needs, with options to click.',
-  },
-  {
-    icon: Route,
-    title: 'Agree on a plan',
-    text: 'A goal gets a plan from the Manager. Nothing starts until you approve it.',
-  },
-  {
-    icon: Bot,
-    title: 'Agents build it',
-    text: 'Specialist agents work on your own machines, each task on its own git branch. Watch them live.',
-  },
-  {
-    icon: ClipboardCheck,
-    title: 'You review',
-    text: 'Read the result, try it, then accept or send it back with what to change.',
-  },
-  {
-    icon: Rocket,
-    title: 'Ship when you say so',
-    text: 'Accepted work comes together on the goal’s branch. Nothing reaches your main branch without you.',
-  },
-];
+/** How long each scene plays before the next. */
+const SCENE_MS = 5600;
 
 export function WelcomeTour() {
   const [open, setOpen] = useState(welcomePending);
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
+  const [playing, setPlaying] = useState(true);
   const still = useReducedMotion() ?? false;
   const navigate = useNavigate();
   const owner = useIsOwner();
+  const last = step === SCENES.length - 1;
+
+  // Plays on by itself, like a video, and stops on the last scene.
+  useEffect(() => {
+    if (!open || !playing || last) return;
+    const id = window.setTimeout(() => {
+      setDir(1);
+      setStep((s) => s + 1);
+    }, SCENE_MS);
+    return () => window.clearTimeout(id);
+  }, [open, playing, last, step]);
+
   if (!open) return null;
 
   const close = (then?: string) => {
@@ -74,82 +49,145 @@ export function WelcomeTour() {
     setDir(to > step ? 1 : -1);
     setStep(to);
   };
-  const last = step === STEPS.length - 1;
-  const s = STEPS[step]!;
-  const Icon = s.icon;
+  const scene = SCENES[step]!;
+  const Art = scene.Art;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-title"
-      className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 grid place-items-center bg-background/85 p-4 backdrop-blur-sm"
       onKeyDown={(e) => {
         if (e.key === 'Escape') close();
         if (e.key === 'ArrowRight' && !last) go(step + 1);
         if (e.key === 'ArrowLeft' && step > 0) go(step - 1);
+        if (e.key === ' ') {
+          e.preventDefault();
+          setPlaying((p) => !p);
+        }
       }}
     >
       <motion.div
-        initial={still ? false : { opacity: 0, y: 16, scale: 0.98 }}
+        initial={still ? false : { opacity: 0, y: 18, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-md overflow-hidden rounded-2xl border bg-card"
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border bg-card"
       >
-        <div className="flex items-center justify-between px-6 pt-5">
-          <span className="text-xs text-muted-foreground">
-            Welcome to Worklyn · {step + 1} of {STEPS.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => close()}
-            className="text-xs text-muted-foreground hover:text-foreground"
-          >
-            Skip
-          </button>
-        </div>
-        {/* Progress: each step fills as you reach it. */}
-        <div className="mt-3 flex gap-1.5 px-6">
-          {STEPS.map((_, i) => (
-            <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/10">
-              <motion.span
-                className="block h-full rounded-full bg-ember"
-                initial={false}
-                animate={{ width: i <= step ? '100%' : '0%' }}
-                transition={{ duration: still ? 0 : 0.45, ease: 'easeOut' }}
+        {/* Like a story: a bar per scene, the current one filling as it plays. */}
+        <div className="flex gap-1.5 px-6 pt-5">
+          {SCENES.map((s, i) => (
+            <button
+              key={s.word}
+              type="button"
+              aria-label={`Scene ${i + 1}: ${s.title}`}
+              onClick={() => go(i)}
+              className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/10"
+            >
+              <span
+                key={i === step ? `run-${step}` : 'still'}
+                className={cn(
+                  'block h-full rounded-full bg-ember',
+                  i < step && 'w-full',
+                  i > step && 'w-0',
+                  i === step && (last ? 'w-full' : 'film-bar'),
+                )}
+                style={
+                  i === step && !last
+                    ? {
+                        animationDuration: `${SCENE_MS}ms`,
+                        animationPlayState: playing ? 'running' : 'paused',
+                      }
+                    : undefined
+                }
               />
-            </span>
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between px-6 pt-3 text-xs text-muted-foreground">
+          <span>Welcome to Worklyn</span>
+          <div className="flex items-center gap-3">
+            {!last && (
+              <button
+                type="button"
+                onClick={() => setPlaying((p) => !p)}
+                aria-label={playing ? 'Pause' : 'Play'}
+                className="hover:text-foreground"
+              >
+                {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              </button>
+            )}
+            <button type="button" onClick={() => close()} className="hover:text-foreground">
+              Skip
+            </button>
+          </div>
+        </div>
+
+        {/* The stage: each scene is drawn anew. */}
+        <div className="relative mx-6 mt-3 aspect-[16/9] overflow-hidden rounded-xl border bg-background">
+          <AnimatePresence mode="wait" custom={dir} initial={false}>
+            <motion.svg
+              key={step}
+              viewBox="0 0 480 270"
+              aria-hidden
+              initial={still ? false : { opacity: 0, x: dir * 30 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={still ? { opacity: 0 } : { opacity: 0, x: dir * -30 }}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-0 h-full w-full"
+            >
+              <Art />
+            </motion.svg>
+          </AnimatePresence>
+        </div>
+
+        {/* The brand thread: the flow's five words, the ember line reaching the current one. */}
+        <div className="relative mx-6 mt-5 flex justify-between">
+          <span className="absolute top-[5px] right-[6px] left-[6px] h-px bg-foreground/15" />
+          <motion.span
+            className="absolute top-[5px] left-[6px] h-px bg-ember"
+            initial={false}
+            animate={{ width: `calc(${(step / (SCENES.length - 1)) * 100}% - ${step ? 12 : 0}px)` }}
+            transition={{ duration: still ? 0 : 0.8, ease: [0.65, 0, 0.35, 1] }}
+          />
+          {SCENES.map((s, i) => (
+            <button
+              key={s.word}
+              type="button"
+              onClick={() => go(i)}
+              className="relative flex flex-col items-center gap-1.5"
+            >
+              <span
+                className={cn(
+                  'size-[11px] rounded-full border-2 transition-colors duration-500',
+                  i <= step ? 'border-ember bg-ember' : 'border-foreground/25 bg-card',
+                )}
+              />
+              <span
+                className={cn(
+                  'text-[11px] transition-colors duration-500',
+                  i === step ? 'font-medium text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {s.word}
+              </span>
+            </button>
           ))}
         </div>
 
-        <div className="relative h-56 px-6">
-          <AnimatePresence mode="wait" custom={dir} initial={false}>
+        <div className="h-20 px-6 pt-4">
+          <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={step}
-              custom={dir}
-              initial={still ? false : { opacity: 0, x: dir * 28 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={still ? { opacity: 0 } : { opacity: 0, x: dir * -28 }}
-              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-x-6 top-8 flex flex-col gap-4"
+              initial={still ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.4, delay: still ? 0 : 0.15 }}
             >
-              <motion.span
-                initial={still ? false : { scale: 0.6, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{
-                  delay: still ? 0 : 0.12,
-                  type: 'spring',
-                  stiffness: 320,
-                  damping: 18,
-                }}
-                className="grid size-12 place-items-center rounded-xl border bg-background"
-              >
-                <Icon className="h-5 w-5 text-ember" strokeWidth={1.75} />
-              </motion.span>
-              <h2 id="welcome-title" className="text-xl font-semibold tracking-tight">
-                {s.title}
+              <h2 id="welcome-title" className="text-lg font-semibold tracking-tight">
+                {scene.title}
               </h2>
-              <p className="text-sm leading-relaxed text-muted-foreground">{s.text}</p>
+              <p className="text-sm text-muted-foreground">{scene.text}</p>
             </motion.div>
           </AnimatePresence>
         </div>
@@ -174,7 +212,7 @@ export function WelcomeTour() {
               <ArrowRight className="h-4 w-4" />
             </Button>
           ) : (
-            <Button size="sm" autoFocus onClick={() => go(step + 1)}>
+            <Button size="sm" variant="outline" autoFocus onClick={() => go(step + 1)}>
               Next
               <ArrowRight className="h-4 w-4" />
             </Button>
