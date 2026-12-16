@@ -10,6 +10,7 @@ export const CONNECTOR_CATEGORIES = [
   'Project management',
   'Docs & knowledge',
   'Code',
+  'Design',
   'Monitoring',
   'Data & backend',
   'Payments',
@@ -62,7 +63,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
       'Read Jira issues and Confluence pages for context',
       'With changes allowed: create and update issues, comment, edit pages',
     ],
-    url: 'https://mcp.atlassian.com/v1/mcp',
+    // v2 (Atlassian retires the v1 address on 2027-03-01).
+    url: 'https://mcp.atlassian.com/v2/mcp',
     auth: ['oauth'],
     color: '#1868DB',
   },
@@ -159,6 +161,19 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     color: '#FFD21E',
   },
   {
+    id: 'figma',
+    name: 'Figma',
+    category: 'Design',
+    description: 'Designs, components and variables, from a file or layer link.',
+    features: [
+      'Read a design from a link to build it: layout, components, variables and styles',
+      'Match code to the design system and Code Connect mappings',
+    ],
+    url: 'https://mcp.figma.com/mcp',
+    auth: ['oauth'],
+    color: '#F24E1E',
+  },
+  {
     id: 'sentry',
     name: 'Sentry',
     category: 'Monitoring',
@@ -183,6 +198,19 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.posthog.com/mcp',
     auth: ['oauth'],
     color: '#1D4AFF',
+  },
+  {
+    id: 'vercel',
+    name: 'Vercel',
+    category: 'Data & backend',
+    description: 'Projects, deployments and their logs.',
+    features: [
+      'Read projects, deployments and build or runtime logs to fix a failed deploy',
+      'Search the Vercel docs',
+    ],
+    url: 'https://mcp.vercel.com',
+    auth: ['oauth'],
+    color: '#000000',
   },
   {
     id: 'supabase',
