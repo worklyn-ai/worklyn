@@ -252,7 +252,7 @@ export function GoalDetailPage() {
           />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">{g.title}</h1>
-        <p className="mt-2 line-clamp-3 max-w-3xl text-sm whitespace-pre-wrap text-muted-foreground">
+        <p className="mt-2 line-clamp-3 max-w-3xl text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
           {g.prompt}
         </p>
         <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">

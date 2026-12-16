@@ -622,9 +622,9 @@ export function TaskDetailPage() {
             (t.status === 'failed' ||
               t.status === 'cancelled' ||
               t.status === 'merge_conflict') && (
-              <SpotlightCard className="border-destructive/30 p-5">
+              <SpotlightCard className="min-w-0 border-destructive/30 p-5">
                 <h2 className="text-sm font-semibold text-destructive">Why it stopped</h2>
-                <p className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground">
+                <p className="mt-2 max-h-72 overflow-y-auto text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
                   {e.exitReason}
                 </p>
               </SpotlightCard>
@@ -640,7 +640,9 @@ export function TaskDetailPage() {
                     ? `Your answer for attempt ${e.attempt}`
                     : `Your feedback for attempt ${e.attempt}`}
               </h2>
-              <p className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground">{e.feedback}</p>
+              <p className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+                {e.feedback}
+              </p>
             </SpotlightCard>
           )}
 
