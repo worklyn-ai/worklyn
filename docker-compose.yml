@@ -11,7 +11,7 @@ services:
   worklyn:
     build: .
     ports:
-      - "5690:5690"
+      - '5690:5690'
     volumes:
       - worklyn-data:/data
     restart: unless-stopped
