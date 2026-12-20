@@ -21,4 +21,13 @@ describe('CONNECTOR_CATALOG', () => {
       auth: ['oauth'],
     });
   });
+
+  it('includes the Health Vietnam preset with its zero-auth MCP server', () => {
+    expect(catalogEntry('health-vietnam')).toMatchObject({
+      name: 'Health Vietnam',
+      category: 'Docs & knowledge',
+      url: 'https://healthvietnam.com/mcp',
+      auth: ['none'],
+    });
+  });
 });

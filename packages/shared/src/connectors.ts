@@ -123,6 +123,19 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     color: '#F38020',
   },
   {
+    id: 'health-vietnam',
+    name: 'Health Vietnam',
+    category: 'Docs & knowledge',
+    description: 'Medical guides, WHO Asia-Pacific calculators and directory.',
+    features: [
+      'Search bilingual medical reference guides, topics and clinical methodology',
+      'Run 16+ deterministic clinical calculators and query public directory tools without PHI',
+    ],
+    url: 'https://healthvietnam.com/mcp',
+    auth: ['none'],
+    color: '#15803D',
+  },
+  {
     id: 'github',
     name: 'GitHub',
     category: 'Code',

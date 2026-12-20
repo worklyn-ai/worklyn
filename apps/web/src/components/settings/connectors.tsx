@@ -89,6 +89,7 @@ const LOGOS = new Set([
   'asana',
   'notion',
   'cloudflare-docs',
+  'health-vietnam',
   'github',
   'gitlab',
   'huggingface',
