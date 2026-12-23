@@ -20,7 +20,6 @@ import { AgentDirectoryProvider } from '@/lib/agent-directory';
 import { findNavItem } from '@/lib/nav';
 import { useAgents, useApprovals, useMe } from '@/lib/queries';
 import { useApprovalAlerts } from '@/lib/notify';
-import type { ShellContext } from '@/lib/shell-context';
 
 export function AppShell() {
   const { status, health, recovered } = useHealth();
@@ -30,7 +29,7 @@ export function AppShell() {
   const approvals = useApprovals().data;
   useApprovalAlerts(approvals, me?.user.id ?? '', me?.user.role === 'owner');
   const location = useLocation();
-  const outlet = useOutlet({ status } satisfies ShellContext);
+  const outlet = useOutlet();
   const current = findNavItem(location.pathname);
   // Usage opens from Settings and is not in the menu (D131).
   const title = current?.label ?? (location.pathname === '/usage' ? 'Usage' : 'Not found');

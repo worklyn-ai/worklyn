@@ -1,13 +1,12 @@
 import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router';
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from 'react-router';
 import { AuthGate } from '@/components/auth-gate';
 import { AppShell } from '@/components/layout/app-shell';
 import { Toaster } from '@/components/toaster';
 import { PageProgress } from '@/components/ui/loading';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ThemeProvider } from '@/lib/theme';
-import { DashboardPage } from '@/pages/dashboard';
 
 // Pages load on demand so the first screen stays small, then all of them load in the
 // background (see PreloadPages), so moving between pages never waits for code.
@@ -150,13 +149,23 @@ export function App() {
   );
 }
 
+/**
+ * Worklyn opens on New chat (D194). The query is kept: a finished account sign-in comes back
+ * to `/?account=…`. It sits outside the app shell, whose page transition would keep it alive
+ * and redirect a second time.
+ */
+function Home() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: '/chat', search }} replace />;
+}
+
 function SignedIn() {
   return (
     <AuthGate>
       <PreloadPages />
       <Routes>
+        <Route index element={<Home />} />
         <Route element={<AppShell />}>
-          <Route index element={<DashboardPage />} />
           {routes.map(([path, Page]) => (
             <Route
               key={path}

@@ -746,6 +746,8 @@ export interface ChatPanelProps {
   onConversation?: (id: string) => void;
   /** Shown at the start of the composer's toolbar (e.g. the project of a new chat). */
   toolbarStart?: React.ReactNode;
+  /** Shown under the suggestions while the chat is empty. */
+  emptyExtra?: React.ReactNode;
   className?: string;
 }
 
@@ -762,6 +764,7 @@ export function ChatPanel({
   taskId = null,
   onConversation,
   toolbarStart,
+  emptyExtra,
   className,
 }: ChatPanelProps) {
   const attach = useComposerFiles();
@@ -913,6 +916,7 @@ export function ChatPanel({
                   ))}
                 </div>
               )}
+              {emptyExtra && <div className="mt-4 w-full max-w-xl text-left">{emptyExtra}</div>}
             </div>
           )}
           {messages.map((m, i) => (

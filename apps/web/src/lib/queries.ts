@@ -817,7 +817,7 @@ export function useTaskPage(filter: {
   });
 }
 
-/** Work tasks per status (D84): cheap counts for the sidebar and dashboard. */
+/** Work tasks per status (D84): cheap counts for the sidebar. */
 export function useTaskCounts(filter: { projectId?: string; askedBy?: string } = {}) {
   const params = new URLSearchParams({
     ...(filter.projectId && { projectId: filter.projectId }),
