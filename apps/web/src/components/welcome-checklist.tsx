@@ -99,7 +99,7 @@ export function welcomeSteps(input: {
 
 const dismissKey = (id: string) => `worklyn.welcomeDismissed.${id}`;
 
-/** Shown on the dashboard until every step is done or it's dismissed. */
+/** Shown on the empty New chat page (D194) until every step is done or it's dismissed. */
 export function WelcomeChecklist() {
   const me = useMe().data;
   const myId = me?.user.id ?? '';

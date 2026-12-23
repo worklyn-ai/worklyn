@@ -26,15 +26,15 @@ export function ComingSoonPage() {
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
             {nav
               ? `${nav.label} is being built and will arrive in an upcoming update.`
-              : 'Check the address, or head back to the dashboard.'}
+              : 'Check the address, or start a new chat.'}
           </p>
         </div>
         <Link
-          to="/"
+          to="/chat"
           className="glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors hover:text-primary"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to dashboard
+          Back to New chat
         </Link>
       </SpotlightCard>
     </div>

@@ -240,7 +240,7 @@ function workTasks(scope: Scope, filter: { projectId?: string; askedBy?: string 
 }
 
 /**
- * How many work tasks are in each status, for the sidebar and dashboard (D84), optionally in one
+ * How many work tasks are in each status, for the sidebar (D84), optionally in one
  * project or asked for by one person (the Tasks page filters, D108).
  */
 export async function countTasks(

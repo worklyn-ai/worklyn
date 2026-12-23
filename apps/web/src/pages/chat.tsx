@@ -17,6 +17,7 @@ import {
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { Pick } from '@/components/ui/select';
+import { WelcomeChecklist } from '@/components/welcome-checklist';
 
 /**
  * Before any project exists: chats are about a project's code, so offer to add one right
@@ -26,7 +27,7 @@ function NoProjectYet() {
   const isOwner = useIsOwner();
   const [creating, setCreating] = useState(false);
   return (
-    <div className="flex min-h-[calc(100dvh-8rem)] items-center justify-center px-4">
+    <div className="flex min-h-[calc(100dvh-8rem)] flex-col items-center justify-center gap-8 px-4 py-8">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -50,6 +51,9 @@ function NoProjectYet() {
           <p className="text-sm text-muted-foreground">Ask a workspace owner to add one.</p>
         )}
       </motion.div>
+      <div className="w-full max-w-xl">
+        <WelcomeChecklist />
+      </div>
       <ProjectSheet open={creating} onOpenChange={setCreating} project={null} />
     </div>
   );
@@ -156,6 +160,7 @@ export function ChatPage() {
             projectId={chosenProject}
             {...(projectName && { projectName })}
             onConversation={(newId) => navigate(`/chat/${newId}`, { replace: true })}
+            {...(!id && { emptyExtra: <WelcomeChecklist /> })}
             toolbarStart={
               current ? (
                 <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">

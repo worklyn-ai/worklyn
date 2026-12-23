@@ -177,7 +177,7 @@ interface RuntimeAdapter {
 ## 10. UI and live experience
 
 - Stack: React + Vite + shadcn/ui + Tailwind + Motion; TanStack Query for REST; one WS connection for live events.
-- Screens: Dashboard (live agent floor) · Projects · Goal (plan editor + task board) · Task/Execution detail (log, tool timeline, diff) · Workers · Agents · Approvals inbox · Settings (Flow, enrollment tokens).
+- Screens: New chat (the first screen, D194) · Projects · Goal (plan editor + task board) · Task/Execution detail (log, tool timeline, diff) · Workers · Agents · Approvals inbox · Settings (Flow, enrollment tokens).
 - **Agent states → animation:**
 
 | State (from RuntimeEvent) | Animation idea                                             |

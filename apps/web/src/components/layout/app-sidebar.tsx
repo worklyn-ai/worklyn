@@ -48,7 +48,7 @@ function NavEntry({
   badge?: number;
   collapsed: boolean;
 }) {
-  const end = item.to === '/' || item.to === '/chat';
+  const end = item.to === '/chat';
   // Worked out here rather than through NavLink's className/children functions: the
   // tooltip trigger (Radix Slot) merges className as a string and would break them.
   const isActive = useMatch({ path: useResolvedPath(item.to).pathname, end }) !== null;
