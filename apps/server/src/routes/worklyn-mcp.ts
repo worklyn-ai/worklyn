@@ -486,11 +486,13 @@ const TOOLS: WorklynTool[] = [
   },
   {
     name: 'worklyn_get_inbox',
-    description: 'Your notifications, newest first, and how many are unread.',
-    inputSchema: obj({ unreadOnly: { type: 'boolean' } }),
+    description:
+      'Your notifications, newest first (one per task, goal or chat), how many are unread and how many need you. For older ones, pass `next` as `before`.',
+    inputSchema: obj({ unreadOnly: { type: 'boolean' }, before: { type: 'string' } }),
     annotations: READ,
     run: async (a, api) => {
-      const inbox = await api<Inbox>('GET', '/api/inbox');
+      const q = new URLSearchParams(given(a, ['before']) as Record<string, string>);
+      const inbox = await api<Inbox>('GET', `/api/inbox?${q}`);
       return bool(a.unreadOnly) ? { ...inbox, items: inbox.items.filter((n) => !n.readAt) } : inbox;
     },
   },

@@ -117,7 +117,8 @@ export type AttachmentUpload = z.input<typeof attachmentUploadSchema>;
 export const chatMessageSchema = z.object({
   id: z.string(),
   role: z.enum(['user', 'assistant']),
-  kind: z.enum(['text', 'task_created', 'goal_created', 'rework']),
+  /** A "result" reports back on work this chat started (D205). */
+  kind: z.enum(['text', 'task_created', 'goal_created', 'rework', 'task_result', 'goal_result']),
   content: z.string(),
   attachments: z.array(attachmentSchema),
   author: z.object({ id: z.string(), name: z.string() }).nullable(),

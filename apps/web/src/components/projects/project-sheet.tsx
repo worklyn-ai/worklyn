@@ -169,7 +169,7 @@ interface ProjectSheetProps {
 export function ProjectSheet({ open, onOpenChange, project }: ProjectSheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-xl">
+      <SheetContent panel="projectPanel" className="flex w-full flex-col gap-0 sm:max-w-xl">
         {/* SheetContent unmounts when closed, so the form starts fresh on every open. */}
         {project ? (
           <ProjectForm project={project} onClose={() => onOpenChange(false)} />
@@ -342,7 +342,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
       </SheetHeader>
 
       {step === 'source' && (
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
+        <div className="panel-body flex flex-1 flex-col gap-3 overflow-y-auto p-4 *:shrink-0">
           {SOURCES.map(({ value, label, description, icon: Icon }) => (
             <button
               key={value}
@@ -364,7 +364,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
 
       {step === 'details' && source === 'fresh' && (
         <form onSubmit={freshNext} noValidate className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4 *:shrink-0">
+          <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4 *:shrink-0">
             <Field id="name" label="Name" error={freshErrors.name}>
               <Input
                 id="name"
@@ -503,7 +503,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
 
       {step === 'agents' && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 *:shrink-0">
+          <div className="panel-body flex flex-1 flex-col gap-4 overflow-y-auto pb-4 *:shrink-0">
             <AgentSetupFields
               mode={mode}
               value={setup}
@@ -692,7 +692,7 @@ function ProjectForm({
       )}
 
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4 *:shrink-0">
+        <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4 *:shrink-0">
           <Field id="name" label="Name" error={errors.name}>
             <Input {...input('name')} placeholder="Customer portal" autoFocus />
           </Field>

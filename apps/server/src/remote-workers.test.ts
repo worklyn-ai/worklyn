@@ -507,6 +507,68 @@ describe('remote workers over the server git mirror', () => {
     expect((await patch(enrolled.worker.id, { name: '  ' })).statusCode).toBe(400);
   });
 
+  it("disconnects a removed teammate's computer, and its work runs elsewhere (D209)", async () => {
+    const mine = await enrollAndStart('My PC');
+    const dara = await teammate();
+    // Her computer is enrolled but not on: work assigned to her waits for it.
+    const hers = await api<EnrolledWorker>('POST', '/api/workers', {
+      name: "Dara's Mac",
+      maxConcurrency: 1,
+      ownerUserId: dara.id,
+    });
+    const task = await api<Task>('POST', '/api/tasks', {
+      projectId,
+      role: 'backend',
+      title: 'Hers',
+      description: 'x',
+      assigneeId: dara.id,
+    });
+    await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => Boolean(t.latestExecution?.waitReason),
+    );
+    // A known computer without work on the project gets 403; one that is refused gets 401.
+    const url = `/git/${projectId}.git/info/refs?service=git-upload-pack`;
+    const code = async (token: string) =>
+      (await app.inject({ url, headers: { authorization: `Bearer ${token}` } })).statusCode;
+    expect(await code(hers.token)).toBe(403);
+
+    await api('DELETE', `/api/team/members/${dara.id}`);
+    expect(await code(hers.token)).toBe(401);
+    expect(await code(mine.token)).not.toBe(401);
+    expect((await api<Worker[]>('GET', '/api/workers')).map((w) => w.name)).toEqual(['My PC']);
+    const done = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => t.status === 'review',
+    );
+    expect(done.latestExecution?.workerName).toBe('My PC');
+
+    // The computer of someone removed before this fix is refused too.
+    const old = await api<EnrolledWorker>('POST', '/api/workers', {
+      name: 'Old',
+      maxConcurrency: 1,
+    });
+    expect(await code(old.token)).toBe(403);
+    await handle.db
+      .updateTable('workers')
+      .set({ owner_user_id: dara.id })
+      .where('id', '=', old.worker.id)
+      .execute();
+    expect(await code(old.token)).toBe(401);
+  });
+
+  it("disconnects a removed teammate's computer while it is online (D209)", async () => {
+    const dara = await teammate();
+    const hers = await enrollAndStart("Dara's Mac");
+    await api('PATCH', `/api/workers/${hers.worker.id}`, { ownerUserId: dara.id });
+    expect(hub.isOnline(hers.worker.id)).toBe(true);
+    await api('DELETE', `/api/team/members/${dara.id}`);
+    expect(hub.isOnline(hers.worker.id)).toBe(false);
+    // It tries to come back, and is refused.
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(hub.isOnline(hers.worker.id)).toBe(false);
+  });
+
   it('puts a branch into your own clone through your own worker (D127)', async () => {
     // The project's real remote, and Dara's own clone of it on her computer.
     const project = await api<{ repoUrl: string }>('GET', `/api/projects/${projectId}`);

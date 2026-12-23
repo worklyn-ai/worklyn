@@ -57,6 +57,7 @@ import { ACTIVE_EXECUTION, TERMINAL_EXECUTION } from '../services/tasks.js';
 import { findWorkerByToken } from '../services/workers.js';
 import type { LiveBus } from './bus.js';
 import { chatChangesOf, mayChangeServices } from '../services/run-writes.js';
+import { resultsBetween } from '../services/chat-results.js';
 
 type PublishResult = Extract<WorkerToServer, { type: 'publish_result' }>;
 type FetchBranchResult = Extract<WorkerToServer, { type: 'fetch_branch_result' }>;
@@ -179,6 +180,9 @@ export interface HubSocket {
 }
 
 /** How often the server pings each worker; two missed answers drop the connection. */
+/** Max turns of a chat answer, whichever agent answers, and with changes in a service (D203). */
+const CHAT_TURNS = 50;
+const CHAT_CHANGE_TURNS = 80;
 const PING_MS = 20_000;
 
 interface Connection {
@@ -1722,7 +1726,7 @@ export class WorkerHub {
     const before = await this.db
       .selectFrom('messages')
       .innerJoin('tasks', 'tasks.id', 'messages.task_id')
-      .select(['messages.task_id', 'tasks.role', 'tasks.agent_id'])
+      .select(['messages.task_id', 'messages.created_at', 'tasks.role', 'tasks.agent_id'])
       .where('messages.conversation_id', '=', here.conversation_id)
       .where('messages.role', '=', 'assistant')
       .where('messages.kind', '=', 'text')
@@ -1749,7 +1753,10 @@ export class WorkerHub {
       workerId: run.worker_id,
       engine: run.engine,
       sessionId,
-      prompt: here.description.slice(at),
+      // Work that finished meanwhile (D205): the session hasn't seen its result.
+      prompt:
+        (await resultsBetween(this.db, here.conversation_id, before.created_at, here.created_at)) +
+        here.description.slice(at),
     };
   }
 
@@ -2088,11 +2095,11 @@ export class WorkerHub {
               : chat.designing
                 ? 12
                 : specialist
-                  ? Math.min(Math.max(specialist.maxTurns, 25), 40)
+                  ? Math.min(Math.max(specialist.maxTurns, CHAT_TURNS), CHAT_CHANGE_TURNS)
                   : // Room for a few changes in a service (D169); bigger work becomes a task.
                     chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
-                    ? 40
-                    : 25,
+                    ? CHAT_CHANGE_TURNS
+                    : CHAT_TURNS,
             engine,
             model,
             thinking: specialist ? thinking(specialist.thinking) : ('normal' as const),

@@ -13,6 +13,7 @@ import { hashPassword } from '../auth/password.js';
 import { HttpError, notFound } from '../http/errors.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { avatarUrl } from './identity.js';
+import { releaseWorkersOf } from './workers.js';
 
 /** How long an invite link works. */
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -28,7 +29,8 @@ export async function getTeam(scope: Scope): Promise<Team> {
     .execute();
   const invites = await scope.db
     .selectFrom('invites')
-    .leftJoin('users', 'users.id', 'invites.created_by')
+    // Only an owner's invites work (see findUsableInvite).
+    .innerJoin('users', 'users.id', 'invites.created_by')
     .select([
       'invites.id',
       'invites.role',
@@ -38,6 +40,7 @@ export async function getTeam(scope: Scope): Promise<Team> {
     ])
     .where('invites.organization_id', '=', scope.orgId)
     .where('invites.used_at', 'is', null)
+    .where('users.role', '=', 'owner')
     .where('invites.expires_at', '>', nowIso())
     .orderBy('invites.created_at', 'desc')
     .execute();
@@ -53,7 +56,7 @@ export async function getTeam(scope: Scope): Promise<Team> {
     invites: invites.map((i): PendingInvite => ({
       id: i.id,
       role: i.role,
-      createdBy: i.creator ?? null,
+      createdBy: i.creator,
       createdAt: i.created_at,
       expiresAt: i.expires_at,
     })),
@@ -106,6 +109,10 @@ export async function revokeInvite(scope: Scope, inviteId: string): Promise<void
   await audit(scope, 'team.invite_revoked', { type: 'invite', id: inviteId });
 }
 
+/**
+ * An invite works only while the person who made it is an owner here: someone removed, or made
+ * a member, must not get back in with a link they kept (D208).
+ */
 async function findUsableInvite(db: Kysely<Database>, token: string) {
   const invite = await db
     .selectFrom('invites')
@@ -119,10 +126,16 @@ async function findUsableInvite(db: Kysely<Database>, token: string) {
       'invites.used_at',
       'organizations.name as orgName',
       'users.name as creator',
+      'users.role as creatorRole',
     ])
     .where('invites.token_hash', '=', hashToken(token))
     .executeTakeFirst();
-  if (!invite || invite.used_at || invite.expires_at <= nowIso()) {
+  if (
+    !invite ||
+    invite.used_at ||
+    invite.expires_at <= nowIso() ||
+    invite.creatorRole !== 'owner'
+  ) {
     throw new HttpError(
       410,
       'invite_invalid',
@@ -201,6 +214,16 @@ async function ownerCount(scope: Scope): Promise<number> {
   return rows.length;
 }
 
+/** Cancel the links someone made that nobody has used yet. */
+async function cancelInvitesOf(db: Kysely<Database>, orgId: string, userId: string) {
+  await db
+    .deleteFrom('invites')
+    .where('organization_id', '=', orgId)
+    .where('created_by', '=', userId)
+    .where('used_at', 'is', null)
+    .execute();
+}
+
 async function getMember(scope: Scope, userId: string) {
   const user = await scope.db
     .selectFrom('users')
@@ -217,14 +240,18 @@ export async function setMemberRole(scope: Scope, userId: string, role: UserRole
   if (user.role === 'owner' && role !== 'owner' && (await ownerCount(scope)) <= 1) {
     throw new HttpError(400, 'last_owner', 'The workspace needs at least one owner');
   }
-  await scope.db
-    .updateTable('users')
-    .set({ role, updated_at: nowIso() })
-    .where('id', '=', userId)
-    .execute();
+  await scope.db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable('users')
+      .set({ role, updated_at: nowIso() })
+      .where('id', '=', userId)
+      .execute();
+    if (role !== 'owner') await cancelInvitesOf(trx, scope.orgId, userId);
+  });
   await audit(scope, 'team.role_changed', { type: 'user', id: userId }, { role });
 }
 
+/** Remove someone. Returns their computers: those to disconnect, and those now Shared. */
 export async function removeMember(scope: Scope, userId: string) {
   if (userId === scope.actor.id) {
     throw new HttpError(400, 'cannot_remove_self', 'You cannot remove yourself');
@@ -234,6 +261,14 @@ export async function removeMember(scope: Scope, userId: string) {
     throw new HttpError(400, 'last_owner', 'The workspace needs at least one owner');
   }
   // Sessions are deleted with the user, so they are signed out everywhere at once.
-  await scope.db.deleteFrom('users').where('id', '=', userId).execute();
+  const workers = await scope.db.transaction().execute(async (trx) => {
+    await trx.deleteFrom('users').where('id', '=', userId).execute();
+    await cancelInvitesOf(trx, scope.orgId, userId);
+    return releaseWorkersOf(trx, scope.orgId, userId);
+  });
   await audit(scope, 'team.member_removed', { type: 'user', id: userId });
+  for (const id of workers.revoked) {
+    await audit(scope, 'worker.revoked', { type: 'worker', id });
+  }
+  return workers;
 }

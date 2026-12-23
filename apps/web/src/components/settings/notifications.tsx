@@ -14,7 +14,7 @@ export function NotificationsPane() {
   return (
     <SettingsPane
       title="Notifications"
-      description="Know when a result, plan or conflict waits for you."
+      description="Know when something waits for you or fails."
       info="Each browser has its own switch. To install Worklyn as an app, use the install button in the browser’s address bar."
     >
       <SettingsList>

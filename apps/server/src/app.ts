@@ -75,6 +75,7 @@ import {
   handleTaskSettled,
   type GoalEffects,
 } from './services/goals.js';
+import { postTaskResult } from './services/chat-results.js';
 import { alertSettled } from './services/work-alerts.js';
 import { referencesFor } from './services/references.js';
 
@@ -154,6 +155,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const fx: GoalEffects = {
     publish: (orgId, goalId) => bus.publish(orgId, { type: 'goal.updated', goalId }),
     dispatch: () => void hub.dispatch(),
+    chat: (orgId, conversationId) => bus.publish(orgId, { type: 'chat.updated', conversationId }),
   };
   hub.onTaskSettled = async (taskId) => {
     await handleTaskSettled(db, fx, taskId);
@@ -194,6 +196,22 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       : await startCloneReview(db, repos, taskId).catch(() => null);
     if (started) void hub.dispatch();
     await automations.onTaskSettled(taskId);
+    // Work started from a chat reports back there (D205).
+    const told = await postTaskResult(db, taskId, asked).catch((err: unknown) => {
+      log.warn('Could not report a finished task in its chat', {
+        task: taskId,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    });
+    if (told) {
+      const org = await db
+        .selectFrom('conversations')
+        .select('organization_id')
+        .where('id', '=', told)
+        .executeTakeFirst();
+      if (org) fx.chat(org.organization_id, told);
+    }
     // Whatever now waits for a person reaches their Inbox, and their Telegram (D159).
     await alertSettled(db, bus, taskId).catch((err: unknown) =>
       log.warn('Could not put a finished task in the Inbox', {
@@ -364,7 +382,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     dispatch: () => void hub.dispatch(),
     pluginSkills: (orgId) => hub.pluginSkills(orgId),
   });
-  await app.register(teamRoutes, { db });
+  await app.register(teamRoutes, { db, hub, bus });
   await app.register(chatRoutes, { db, bus, dispatch: () => void hub.dispatch() });
   await app.register(memoryRoutes, { db, repos, hub });
   await app.register(attachmentRoutes, { db, dataDir });

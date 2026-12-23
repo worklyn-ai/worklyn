@@ -422,7 +422,7 @@ function ConnectorSheet({
         onOpenChange(o);
       }}
     >
-      <SheetContent className="w-full gap-0 sm:max-w-md">
+      <SheetContent panel="connectorPanel" className="w-full gap-0 sm:max-w-md">
         <SheetHeader className="border-b">
           <SheetTitle className="flex items-center gap-3">
             <ConnectorTile entry={entry} size="lg" />
@@ -435,7 +435,7 @@ function ConnectorSheet({
           </SheetTitle>
           <SheetDescription>{entry.description}</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+        <div className="panel-body flex flex-1 flex-col gap-6 overflow-y-auto p-4">
           <div className="flex flex-col gap-4">
             <h3 className="flex items-center gap-1 text-sm font-semibold">
               {custom && connected.length > 1 ? 'Servers' : 'Connection'}

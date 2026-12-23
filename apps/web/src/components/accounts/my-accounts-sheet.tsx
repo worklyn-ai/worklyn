@@ -362,14 +362,14 @@ export function MyAccountsSheet({
   const c = mine.data;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
+      <SheetContent panel="accountsPanel" className="flex w-full flex-col gap-0 sm:max-w-lg">
         <SheetHeader className="border-b">
           <SheetTitle>Your accounts</SheetTitle>
           <SheetDescription>
             Work you start runs as you, with what your computer is signed in to.
           </SheetDescription>
         </SheetHeader>
-        <div className="flex flex-1 flex-col gap-7 overflow-y-auto px-5 py-6">
+        <div className="panel-body flex flex-1 flex-col gap-7 overflow-y-auto py-6">
           {!c ? (
             <div className="flex flex-1 items-center justify-center">
               <Loader2 className="size-5 animate-spin text-muted-foreground" />

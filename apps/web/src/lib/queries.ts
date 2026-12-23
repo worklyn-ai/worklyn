@@ -1,4 +1,11 @@
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  keepPreviousData,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import type {
   AiChoice,
   Clone,
@@ -74,6 +81,7 @@ import type {
   AutomationCreateInput,
   AutomationUpdate,
   Inbox,
+  InboxView,
   TelegramSend,
   TelegramStatus,
   TryResult,
@@ -1452,10 +1460,17 @@ export function useNewWebhookSecret() {
   });
 }
 
-export function useInbox() {
-  return useQuery({
-    queryKey: automationKeys.inbox,
-    queryFn: () => api<Inbox>('GET', '/api/inbox'),
+/** Your Inbox, a page at a time; the counts are on the first page (D204). */
+export function useInbox(view: InboxView) {
+  return useInfiniteQuery({
+    queryKey: [...automationKeys.inbox, view],
+    queryFn: ({ pageParam }) =>
+      api<Inbox>(
+        'GET',
+        `/api/inbox?${new URLSearchParams({ view, ...(pageParam && { before: pageParam }) })}`,
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
     staleTime: 30_000,
   });
 }
@@ -1467,13 +1482,20 @@ export function useMarkInboxRead() {
     onMutate: (ids) => {
       // Read at once; the server catches up.
       const now = new Date().toISOString();
-      qc.setQueryData<Inbox>(automationKeys.inbox, (inbox) => {
-        if (!inbox) return inbox;
-        const items = inbox.items.map((n) =>
-          !n.readAt && (!ids || ids.includes(n.id)) ? { ...n, readAt: now } : n,
-        );
-        return { items, unread: ids ? Math.max(0, inbox.unread - ids.length) : 0 };
-      });
+      qc.setQueriesData<InfiniteData<Inbox>>(
+        { queryKey: automationKeys.inbox },
+        (inbox) =>
+          inbox && {
+            ...inbox,
+            pages: inbox.pages.map((page) => ({
+              ...page,
+              items: page.items.map((n) =>
+                !n.readAt && (!ids || ids.includes(n.id)) ? { ...n, readAt: now } : n,
+              ),
+              ...(!ids && { unread: 0, needsYou: 0 }),
+            })),
+          },
+      );
     },
     onSettled: () => qc.invalidateQueries({ queryKey: automationKeys.inbox }),
   });

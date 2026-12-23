@@ -31,7 +31,7 @@ export function NewGoalSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
+      <SheetContent panel="goalPanel" className="flex w-full flex-col gap-0 sm:max-w-lg">
         <NewGoalForm onClose={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
@@ -107,7 +107,7 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
         </div>
       </SheetHeader>
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4">
           <Field id="projectId" label="Project" error={errors.projectId}>
             <Pick
               id="projectId"

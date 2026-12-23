@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useLocation, useOutlet, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
@@ -18,16 +18,18 @@ import { useHealth } from '@/hooks/use-health';
 import { useLiveEvents } from '@/hooks/use-live-events';
 import { AgentDirectoryProvider } from '@/lib/agent-directory';
 import { findNavItem } from '@/lib/nav';
-import { useAgents, useApprovals, useMe } from '@/lib/queries';
-import { useApprovalAlerts } from '@/lib/notify';
+import { useAgents, useApprovals, useInbox, useMe } from '@/lib/queries';
+import { useAlerts } from '@/lib/notify';
 
 export function AppShell() {
   const { status, health, recovered } = useHealth();
   useLiveEvents(true);
-  // What waits for you: a count in the tab title, and a notification when away (D153).
+  // What waits for you or failed: a count in the tab title, a notification when away (D153).
   const me = useMe().data;
   const approvals = useApprovals().data;
-  useApprovalAlerts(approvals, me?.user.id ?? '', me?.user.role === 'owner');
+  const needs = useInbox('needs').data;
+  const inbox = useMemo(() => needs?.pages.flatMap((p) => p.items), [needs]);
+  useAlerts(approvals, inbox, me?.user.id ?? '', me?.user.role === 'owner');
   const location = useLocation();
   const outlet = useOutlet();
   const current = findNavItem(location.pathname);

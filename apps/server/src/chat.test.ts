@@ -530,6 +530,38 @@ describe('chat with agents on workers (D69)', () => {
     ).toBe(false);
   });
 
+  it('reports work started here back in the chat, and the next answer knows it (D205)', async () => {
+    const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+    const say = `/api/conversations/${conv.id}/messages`;
+    await api('POST', say, { content: 'What does it do?' });
+    await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages[1]?.status === 'done',
+    );
+    process.env.FAKE_RESULT_TEXT = 'Added the export. Tests pass. Open: no limit on rows.';
+    await api('POST', say, { content: 'Add a CSV export', mode: 'change', role: 'backend' });
+    const told = await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages.some((m) => m.kind === 'task_result'),
+    );
+    const made = told.messages.find((m) => m.kind === 'task_created')!;
+    const results = told.messages.filter((m) => m.kind === 'task_result');
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ taskId: made.taskId, status: 'done', error: null });
+    expect(results[0]!.content).toContain('**Add a CSV export** is ready for your review.');
+    expect(results[0]!.content).toContain('Open: no limit on rows.');
+    delete process.env.FAKE_RESULT_TEXT;
+
+    // The continued AI session (D137) is told what happened since.
+    await api('POST', say, { content: 'What is left?' });
+    const next = await waitFor(
+      () => conversation(conv.id),
+      (c) => c.messages.at(-1)!.kind === 'text' && c.messages.at(-1)!.status === 'done',
+    );
+    expect(next.messages.at(-1)!.content).toContain('Continued sess-1');
+    expect(next.messages.at(-1)!.content).toContain('Results since your last answer');
+  });
+
   it('lets the Manager plan a change as a goal (the default), and renames chats', async () => {
     const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
     const sent = await api<ConversationDetail>('POST', `/api/conversations/${conv.id}/messages`, {

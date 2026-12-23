@@ -97,7 +97,7 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
           Run this on the machine. It needs Node 22.16+, git and a coding AI: {engineNames()}.
         </SheetDescription>
       </SheetHeader>
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+      <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4">
         <motion.div
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -212,7 +212,7 @@ function NewWorkerForm({ onCreated }: { onCreated: (e: EnrolledWorker) => void }
         <SheetDescription>It connects out to this server: no ports to open.</SheetDescription>
       </SheetHeader>
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4">
           <Field id="name" label="Name" error={errors.name}>
             <Input
               id="name"
@@ -277,7 +277,7 @@ export function AddWorkerSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
+      <SheetContent panel="workerPanel" className="flex w-full flex-col gap-0 sm:max-w-lg">
         <AddWorkerFlow onClose={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>

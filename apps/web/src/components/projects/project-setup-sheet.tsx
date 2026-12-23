@@ -74,7 +74,7 @@ export function ProjectSetupSheet({
 }) {
   return (
     <Sheet open={!!project} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-xl">
+      <SheetContent panel="setupPanel" className="flex w-full flex-col gap-0 sm:max-w-xl">
         {project && <SetupBody project={project} onClose={onClose} />}
       </SheetContent>
     </Sheet>
@@ -117,7 +117,7 @@ function SetupBody({ project, onClose }: { project: Project; onClose: () => void
           Files arrive as a task you review, never straight on {project.defaultBranch}.
         </SheetDescription>
       </SheetHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 *:shrink-0">
+      <div className="panel-body flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4 *:shrink-0">
         <div className="pt-4">
           <p className="mb-2 text-xs font-medium text-muted-foreground">
             On {project.defaultBranch} now

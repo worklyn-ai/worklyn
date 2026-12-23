@@ -81,7 +81,7 @@ export interface MessagesTable {
   id: string;
   conversation_id: string;
   role: 'user' | 'assistant';
-  kind: 'text' | 'task_created' | 'goal_created' | 'rework';
+  kind: 'text' | 'task_created' | 'goal_created' | 'rework' | 'task_result' | 'goal_result';
   content: string;
   author_id: string | null;
   task_id: string | null;

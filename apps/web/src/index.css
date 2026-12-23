@@ -120,6 +120,21 @@
 
 /* ---------- Premium utilities ---------- */
 
+/* A quiet dotted floor that fades out at its edges: where robots and paths stand (D206). */
+/* A side panel's form keeps comfortable lines in the middle, however wide the panel is (D210). */
+@utility panel-body {
+  padding-inline: max(1.25rem, calc(50% - 21rem));
+}
+
+@utility dot-floor {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 16%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 12px 12px;
+  mask-image: radial-gradient(closest-side, black 30%, transparent);
+}
+
 /* A card surface: solid, with a hairline border and no shadow (D179). */
 @utility glass {
   background: var(--glass);

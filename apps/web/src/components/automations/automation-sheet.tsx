@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CalendarSync, FolderGit2, Lock, PencilLine, Play, Sparkles, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -278,11 +278,32 @@ export function AutomationSheet({
         : `new-${target.messageId ?? target.draft?.name ?? ''}-${target.describe ? 1 : 0}`;
   return (
     <Sheet open={target !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 transition-[max-width] duration-300 sm:max-w-2xl sm:has-[[data-wide-flow]]:max-w-4xl">
+      <SheetContent
+        panel="automationPanel"
+        className="flex w-full flex-col gap-0 sm:max-w-2xl sm:has-[[data-wide-flow]]:max-w-4xl"
+      >
         {target && <AutomationForm key={key} target={target} onClose={() => onOpenChange(false)} />}
       </SheetContent>
     </Sheet>
   );
+}
+
+/** With this much room a flow gets most of it, and the settings a column beside it. */
+const WIDE = 1100;
+
+/** The form's size, for its layout. */
+function useFormSize() {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState({ wide: false, height: 0 });
+  useEffect(() => {
+    if (!el) return;
+    const ro = new ResizeObserver(() =>
+      setSize({ wide: el.offsetWidth >= WIDE, height: el.clientHeight }),
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return { ref, ...size };
 }
 
 function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose: () => void }) {
@@ -511,6 +532,8 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
     setMode(next);
   };
 
+  const { ref: formRef, wide, height: formHeight } = useFormSize();
+  const beside = wide && values.useFlow;
   const shownSchedule = schedule;
   const designing = mode === 'describe';
   const projectPick =
@@ -556,7 +579,12 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
           </SheetDescription>
         </div>
         {target.kind === 'new' && (
-          <Button variant="ghost" size="sm" className="ml-auto mr-7 shrink-0" onClick={switchMode}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mr-7 ml-auto shrink-0 sm:mr-0"
+            onClick={switchMode}
+          >
             {designing ? <PencilLine className="size-3.5" /> : <Sparkles className="size-3.5" />}
             {designing ? 'Set up yourself' : chatId ? 'Back to the chat' : 'Describe it'}
           </Button>
@@ -564,7 +592,12 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
       </SheetHeader>
 
       {designerOpened && projectId && (
-        <div className={cn('min-h-0 flex-1 flex-col', designing ? 'flex' : 'hidden')}>
+        <div
+          className={cn(
+            'mx-auto min-h-0 w-full max-w-4xl flex-1 flex-col',
+            designing ? 'flex' : 'hidden',
+          )}
+        >
           <AutomationDesigner
             projectId={projectId}
             projectPicker={projectPick}
@@ -580,220 +613,241 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
       ) : (
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <fieldset
+            ref={formRef}
             disabled={readOnly}
-            className="flex min-h-0 min-w-0 flex-1 flex-col gap-7 overflow-y-auto px-6 py-6"
-          >
-            {readOnly && (
-              <p className="flex items-center gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                <Lock className="size-3.5" aria-hidden />
-                Only the person who made it, or an owner, can change it.
-              </p>
+            className={cn(
+              'min-h-0 min-w-0 flex-1 gap-7 overflow-y-auto py-6',
+              beside
+                ? 'grid grid-cols-[minmax(0,1fr)_23rem] grid-rows-[auto_1fr] items-start gap-x-8'
+                : 'flex flex-col',
+              // The simple form: comfortable lines in the middle, however wide the panel is.
+              values.useFlow ? 'px-6' : 'panel-body',
             )}
-            <Section title="Name">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
-                <Input
-                  id="name"
-                  aria-label="Name"
-                  value={values.name}
-                  placeholder="Nightly tests"
-                  maxLength={80}
-                  aria-invalid={!!errors.name}
-                  onChange={(e) => set('name', e.target.value)}
-                />
-                {editing ? (
-                  <span className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm text-muted-foreground">
-                    <FolderGit2 className="size-3.5" aria-hidden />
-                    {editing.projectName}
-                  </span>
-                ) : (
-                  projectPick
-                )}
-              </div>
-              {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
-            </Section>
-
-            <Section
-              title="When"
-              hint={
-                values.frequency === 'manual' || values.frequency === 'event'
-                  ? undefined
-                  : `Your time zone: ${values.timezone.replace(/_/g, ' ')}`
-              }
-              info={
-                values.frequency === 'event'
-                  ? 'Only what people do starts it: work an automation starts never starts another.'
-                  : undefined
-              }
-              docs="flows#what-starts-it"
+          >
+            {/* Beside a flow these two groups are the right column; else they flow in order. */}
+            <div
+              className={cn(beside ? 'col-start-2 row-start-1 flex flex-col gap-7' : 'contents')}
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <Pick
-                  aria-label="How often"
-                  value={values.frequency}
-                  onChange={(v) => set('frequency', v as Frequency)}
-                  className="w-60"
-                  options={[
-                    { value: 'hourly', label: 'Every hour' },
-                    { value: 'daily', label: 'Every day' },
-                    { value: 'weekdays', label: 'Every weekday' },
-                    { value: 'weekly', label: 'Every week' },
-                    { value: 'event', label: 'When something happens' },
-                    { value: 'manual', label: 'Only when I run it' },
-                  ]}
-                />
-                {values.frequency === 'event' && (
-                  <Pick
-                    aria-label="What happens"
-                    value={values.eventKind}
-                    onChange={(v) => set('eventKind', v as EventKind)}
-                    className="w-56"
-                    options={[
-                      { value: 'push', label: 'New commits on main' },
-                      { value: 'task_finished', label: 'A task finishes' },
-                      { value: 'goal_delivered', label: 'A goal is delivered' },
-                      { value: 'webhook', label: 'A webhook is called' },
-                      { value: 'service_item', label: 'A new item in a service' },
-                      { value: 'telegram', label: 'A Telegram message' },
-                    ]}
-                  />
-                )}
-                {values.frequency === 'event' && values.eventKind === 'task_finished' && (
-                  <Pick
-                    aria-label="Which tasks"
-                    value={values.taskOutcome}
-                    onChange={(v) => set('taskOutcome', v as 'done' | 'failed' | 'any')}
-                    className="w-36"
-                    options={[
-                      { value: 'done', label: 'and is done' },
-                      { value: 'failed', label: 'and fails' },
-                      { value: 'any', label: 'either way' },
-                    ]}
-                  />
-                )}
-                {values.frequency === 'weekly' && (
-                  <Pick
-                    aria-label="Day"
-                    value={values.weekday}
-                    onChange={(v) => set('weekday', v)}
-                    className="w-36"
-                    options={WEEKDAYS.map((d, i) => ({ value: String(i), label: `on ${d}` }))}
-                  />
-                )}
-                {values.frequency === 'hourly' ? (
-                  <Pick
-                    aria-label="Minute"
-                    value={values.time.slice(3)}
-                    onChange={(v) => set('time', `00:${v}`)}
-                    className="w-32"
-                    options={(MINUTES.includes(values.time.slice(3))
-                      ? MINUTES
-                      : [...MINUTES, values.time.slice(3)].sort()
-                    ).map((m) => ({ value: m, label: `at :${m}` }))}
-                  />
-                ) : values.frequency !== 'manual' && values.frequency !== 'event' ? (
+              {readOnly && (
+                <p className="flex items-center gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                  <Lock className="size-3.5" aria-hidden />
+                  Only the person who made it, or an owner, can change it.
+                </p>
+              )}
+              <Section title="Name">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
                   <Input
-                    type="time"
-                    aria-label="Time"
-                    value={values.time}
-                    onChange={(e) => e.target.value && set('time', e.target.value)}
-                    className="w-32"
+                    id="name"
+                    aria-label="Name"
+                    value={values.name}
+                    placeholder="Nightly tests"
+                    maxLength={80}
+                    aria-invalid={!!errors.name}
+                    onChange={(e) => set('name', e.target.value)}
                   />
-                ) : null}
-              </div>
-              {errors['schedule.time'] && (
-                <p className="text-xs text-destructive">{errors['schedule.time']}</p>
-              )}
-              {errors.event && <p className="text-xs text-destructive">{errors.event}</p>}
-              {values.frequency === 'event' && values.eventKind === 'service_item' && (
-                <div className="flex flex-col gap-2 rounded-xl border p-4">
-                  <div className="flex items-center gap-1">
-                    <p className="text-sm font-medium">Where new items come from</p>
-                    <InfoTip about="new items">
-                      Checked every couple of minutes. What is there now is skipped.
-                    </InfoTip>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    A tool that lists items, like a Jira search. Each new item starts this once.
-                  </p>
-                  <ServiceToolFields
-                    value={values.itemSource}
-                    onChange={(v) => set('itemSource', v)}
-                    readOnly
-                    argHint="For example a search: project = WEB AND labels = ai"
-                  />
+                  {editing ? (
+                    <span className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm text-muted-foreground">
+                      <FolderGit2 className="size-3.5" aria-hidden />
+                      {editing.projectName}
+                    </span>
+                  ) : (
+                    projectPick
+                  )}
                 </div>
-              )}
-              {values.frequency === 'event' && values.eventKind === 'telegram' && (
-                <TelegramPanel
-                  filter={values.telegramFilter}
-                  onFilter={(v) => set('telegramFilter', v)}
-                />
-              )}
-              {values.frequency === 'event' && values.eventKind === 'webhook' && (
-                <WebhookPanel
-                  automation={editing}
-                  filter={values.webhookFilter}
-                  onFilter={(v) => set('webhookFilter', v)}
-                />
-              )}
-            </Section>
+                {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+              </Section>
 
-            <Section
-              title="What it does"
-              info={
-                values.useFlow
-                  ? 'Steps run one after another. A failed step stops the flow, unless an If right after it decides.'
-                  : 'An optional check, then an answer, a job or a goal. For more steps, use a flow.'
-              }
-              docs="flows#simple-form-or-a-flow"
-            >
-              <div
-                role="tablist"
-                aria-label="How it works"
-                className="inline-flex self-start rounded-full border bg-muted/40 p-0.5"
+              <Section
+                title="When"
+                hint={
+                  values.frequency === 'manual' || values.frequency === 'event'
+                    ? undefined
+                    : `Your time zone: ${values.timezone.replace(/_/g, ' ')}`
+                }
+                info={
+                  values.frequency === 'event'
+                    ? 'Only what people do starts it: work an automation starts never starts another.'
+                    : undefined
+                }
+                docs="flows#what-starts-it"
               >
-                {(
-                  [
-                    [false, 'Simple'],
-                    [true, 'Flow'],
-                  ] as const
-                ).map(([flow, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="tab"
-                    aria-selected={values.useFlow === flow}
-                    onClick={() => set('useFlow', flow)}
-                    className={cn(
-                      'relative inline-flex h-7 items-center rounded-full px-3.5 text-xs font-medium transition-colors',
-                      values.useFlow === flow
-                        ? 'text-foreground'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {values.useFlow === flow && (
-                      <motion.span
-                        layoutId="automation-mode"
-                        className="absolute inset-0 rounded-full bg-background shadow-xs"
-                        transition={{ type: 'spring', stiffness: 500, damping: 38 }}
-                      />
-                    )}
-                    <span className="relative">{label}</span>
-                  </button>
-                ))}
-              </div>
-              {values.useFlow && (
-                <FlowView
-                  flow={values.flow}
-                  onChange={(f) => set('flow', f)}
-                  canCommand={canCommand}
-                  error={errors.flow}
-                  trigger={describeTrigger(shownSchedule, event)}
-                  storageKey={`automation:${editing?.id ?? 'new'}`}
-                  lastRun={editing?.runs.find((r) => r.steps !== null) ?? null}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Pick
+                    aria-label="How often"
+                    value={values.frequency}
+                    onChange={(v) => set('frequency', v as Frequency)}
+                    className="w-60"
+                    options={[
+                      { value: 'hourly', label: 'Every hour' },
+                      { value: 'daily', label: 'Every day' },
+                      { value: 'weekdays', label: 'Every weekday' },
+                      { value: 'weekly', label: 'Every week' },
+                      { value: 'event', label: 'When something happens' },
+                      { value: 'manual', label: 'Only when I run it' },
+                    ]}
+                  />
+                  {values.frequency === 'event' && (
+                    <Pick
+                      aria-label="What happens"
+                      value={values.eventKind}
+                      onChange={(v) => set('eventKind', v as EventKind)}
+                      className="w-56"
+                      options={[
+                        { value: 'push', label: 'New commits on main' },
+                        { value: 'task_finished', label: 'A task finishes' },
+                        { value: 'goal_delivered', label: 'A goal is delivered' },
+                        { value: 'webhook', label: 'A webhook is called' },
+                        { value: 'service_item', label: 'A new item in a service' },
+                        { value: 'telegram', label: 'A Telegram message' },
+                      ]}
+                    />
+                  )}
+                  {values.frequency === 'event' && values.eventKind === 'task_finished' && (
+                    <Pick
+                      aria-label="Which tasks"
+                      value={values.taskOutcome}
+                      onChange={(v) => set('taskOutcome', v as 'done' | 'failed' | 'any')}
+                      className="w-36"
+                      options={[
+                        { value: 'done', label: 'and is done' },
+                        { value: 'failed', label: 'and fails' },
+                        { value: 'any', label: 'either way' },
+                      ]}
+                    />
+                  )}
+                  {values.frequency === 'weekly' && (
+                    <Pick
+                      aria-label="Day"
+                      value={values.weekday}
+                      onChange={(v) => set('weekday', v)}
+                      className="w-36"
+                      options={WEEKDAYS.map((d, i) => ({ value: String(i), label: `on ${d}` }))}
+                    />
+                  )}
+                  {values.frequency === 'hourly' ? (
+                    <Pick
+                      aria-label="Minute"
+                      value={values.time.slice(3)}
+                      onChange={(v) => set('time', `00:${v}`)}
+                      className="w-32"
+                      options={(MINUTES.includes(values.time.slice(3))
+                        ? MINUTES
+                        : [...MINUTES, values.time.slice(3)].sort()
+                      ).map((m) => ({ value: m, label: `at :${m}` }))}
+                    />
+                  ) : values.frequency !== 'manual' && values.frequency !== 'event' ? (
+                    <Input
+                      type="time"
+                      aria-label="Time"
+                      value={values.time}
+                      onChange={(e) => e.target.value && set('time', e.target.value)}
+                      className="w-32"
+                    />
+                  ) : null}
+                </div>
+                {errors['schedule.time'] && (
+                  <p className="text-xs text-destructive">{errors['schedule.time']}</p>
+                )}
+                {errors.event && <p className="text-xs text-destructive">{errors.event}</p>}
+                {values.frequency === 'event' && values.eventKind === 'service_item' && (
+                  <div className="flex flex-col gap-2 rounded-xl border p-4">
+                    <div className="flex items-center gap-1">
+                      <p className="text-sm font-medium">Where new items come from</p>
+                      <InfoTip about="new items">
+                        Checked every couple of minutes. What is there now is skipped.
+                      </InfoTip>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      A tool that lists items, like a Jira search. Each new item starts this once.
+                    </p>
+                    <ServiceToolFields
+                      value={values.itemSource}
+                      onChange={(v) => set('itemSource', v)}
+                      readOnly
+                      argHint="For example a search: project = WEB AND labels = ai"
+                    />
+                  </div>
+                )}
+                {values.frequency === 'event' && values.eventKind === 'telegram' && (
+                  <TelegramPanel
+                    filter={values.telegramFilter}
+                    onFilter={(v) => set('telegramFilter', v)}
+                  />
+                )}
+                {values.frequency === 'event' && values.eventKind === 'webhook' && (
+                  <WebhookPanel
+                    automation={editing}
+                    filter={values.webhookFilter}
+                    onFilter={(v) => set('webhookFilter', v)}
+                  />
+                )}
+              </Section>
+            </div>
+
+            <div
+              className={cn(
+                beside ? 'sticky top-0 col-start-1 row-span-2 row-start-1' : 'contents',
               )}
-            </Section>
+            >
+              <Section
+                title="What it does"
+                info={
+                  values.useFlow
+                    ? 'Steps run one after another. A failed step stops the flow, unless an If right after it decides.'
+                    : 'An optional check, then an answer, a job or a goal. For more steps, use a flow.'
+                }
+                docs="flows#simple-form-or-a-flow"
+              >
+                <div
+                  role="tablist"
+                  aria-label="How it works"
+                  className="inline-flex self-start rounded-full border bg-muted/40 p-0.5"
+                >
+                  {(
+                    [
+                      [false, 'Simple'],
+                      [true, 'Flow'],
+                    ] as const
+                  ).map(([flow, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="tab"
+                      aria-selected={values.useFlow === flow}
+                      onClick={() => set('useFlow', flow)}
+                      className={cn(
+                        'relative inline-flex h-7 items-center rounded-full px-3.5 text-xs font-medium transition-colors',
+                        values.useFlow === flow
+                          ? 'text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {values.useFlow === flow && (
+                        <motion.span
+                          layoutId="automation-mode"
+                          className="absolute inset-0 rounded-full bg-background shadow-xs"
+                          transition={{ type: 'spring', stiffness: 500, damping: 38 }}
+                        />
+                      )}
+                      <span className="relative">{label}</span>
+                    </button>
+                  ))}
+                </div>
+                {values.useFlow && (
+                  <FlowView
+                    flow={values.flow}
+                    onChange={(f) => set('flow', f)}
+                    canCommand={canCommand}
+                    error={errors.flow}
+                    trigger={describeTrigger(shownSchedule, event)}
+                    storageKey={`automation:${editing?.id ?? 'new'}`}
+                    lastRun={editing?.runs.find((r) => r.steps !== null) ?? null}
+                    // What is left under the section's title and switches.
+                    tall={beside ? Math.max(380, formHeight - 158) : null}
+                  />
+                )}
+              </Section>
+            </div>
 
             {!values.useFlow && (
               <>
@@ -1052,91 +1106,95 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               </>
             )}
 
-            <Section
-              title="Results and limits"
-              info="Automations wait behind people’s work and use only idle machines."
+            <div
+              className={cn(beside ? 'col-start-2 row-start-2 flex flex-col gap-7' : 'contents')}
             >
-              <div className="flex flex-col divide-y rounded-xl border">
-                <Row
-                  title="Tell me"
-                  info="Results arrive in your Inbox, the bell at the top."
-                  control={
-                    <Pick
-                      size="sm"
-                      aria-label="Tell me"
-                      value={values.notify}
-                      onChange={(v) => set('notify', v as 'always' | 'problems')}
-                      className="w-44"
-                      options={[
-                        { value: 'always', label: 'Every result' },
-                        { value: 'problems', label: 'Only problems' },
-                      ]}
-                    />
-                  }
-                />
-                {values.frequency !== 'manual' && values.frequency !== 'event' && (
+              <Section
+                title="Results and limits"
+                info="Automations wait behind people’s work and use only idle machines."
+              >
+                <div className="flex flex-col divide-y rounded-xl border">
                   <Row
-                    title="Skip when nothing changed"
-                    info="A scheduled run waits for new commits on the main branch."
-                    control={
-                      <Switch
-                        checked={values.skipIfUnchanged}
-                        onCheckedChange={(on) => set('skipIfUnchanged', on)}
-                        aria-label="Skip when nothing changed"
-                      />
-                    }
-                  />
-                )}
-                {(actionKind === 'ask' || actionKind === 'task') && (
-                  <Row
-                    title="Stop an agent run after"
-                    info="So a stuck run never holds a machine."
+                    title="Tell me"
+                    info="Results arrive in your Inbox, the bell at the top."
                     control={
                       <Pick
                         size="sm"
-                        aria-label="Stop an agent run after"
-                        value={values.timeLimitMinutes}
-                        onChange={(v) => set('timeLimitMinutes', v)}
-                        className="w-28"
-                        options={(['15', '30', '60', '120'].includes(values.timeLimitMinutes)
-                          ? ['15', '30', '60', '120']
-                          : ['15', '30', '60', '120', values.timeLimitMinutes]
-                        ).map((n) => ({ value: n, label: `${n} min` }))}
+                        aria-label="Tell me"
+                        value={values.notify}
+                        onChange={(v) => set('notify', v as 'always' | 'problems')}
+                        className="w-44"
+                        options={[
+                          { value: 'always', label: 'Every result' },
+                          { value: 'problems', label: 'Only problems' },
+                        ]}
                       />
                     }
                   />
-                )}
-                <Row
-                  title="Runs a day, at most"
-                  info="Run now doesn’t count."
-                  control={
-                    <Pick
-                      size="sm"
-                      aria-label="Runs a day, at most"
-                      value={values.maxRunsPerDay}
-                      onChange={(v) => set('maxRunsPerDay', v)}
-                      className="w-24"
-                      options={(['1', '2', '4', '8', '12', '24'].includes(values.maxRunsPerDay)
-                        ? ['1', '2', '4', '8', '12', '24']
-                        : ['1', '2', '4', '8', '12', '24', values.maxRunsPerDay]
-                      ).map((n) => ({ value: n, label: n }))}
+                  {values.frequency !== 'manual' && values.frequency !== 'event' && (
+                    <Row
+                      title="Skip when nothing changed"
+                      info="A scheduled run waits for new commits on the main branch."
+                      control={
+                        <Switch
+                          checked={values.skipIfUnchanged}
+                          onCheckedChange={(on) => set('skipIfUnchanged', on)}
+                          aria-label="Skip when nothing changed"
+                        />
+                      }
                     />
-                  }
-                />
-              </div>
-              <p className="text-xs text-muted-foreground">
-                It pauses itself after failing 3 times in a row.
-              </p>
-            </Section>
-
-            {editing && editing.runs.length > 0 && (
-              <Section title="Recent runs">
-                <RunHistory
-                  runs={editing.runs}
-                  focus={target.kind === 'edit' ? (target.focusRun ?? null) : null}
-                />
+                  )}
+                  {(actionKind === 'ask' || actionKind === 'task') && (
+                    <Row
+                      title="Stop an agent run after"
+                      info="So a stuck run never holds a machine."
+                      control={
+                        <Pick
+                          size="sm"
+                          aria-label="Stop an agent run after"
+                          value={values.timeLimitMinutes}
+                          onChange={(v) => set('timeLimitMinutes', v)}
+                          className="w-28"
+                          options={(['15', '30', '60', '120'].includes(values.timeLimitMinutes)
+                            ? ['15', '30', '60', '120']
+                            : ['15', '30', '60', '120', values.timeLimitMinutes]
+                          ).map((n) => ({ value: n, label: `${n} min` }))}
+                        />
+                      }
+                    />
+                  )}
+                  <Row
+                    title="Runs a day, at most"
+                    info="Run now doesn’t count."
+                    control={
+                      <Pick
+                        size="sm"
+                        aria-label="Runs a day, at most"
+                        value={values.maxRunsPerDay}
+                        onChange={(v) => set('maxRunsPerDay', v)}
+                        className="w-24"
+                        options={(['1', '2', '4', '8', '12', '24'].includes(values.maxRunsPerDay)
+                          ? ['1', '2', '4', '8', '12', '24']
+                          : ['1', '2', '4', '8', '12', '24', values.maxRunsPerDay]
+                        ).map((n) => ({ value: n, label: n }))}
+                      />
+                    }
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  It pauses itself after failing 3 times in a row.
+                </p>
               </Section>
-            )}
+
+              {editing && editing.runs.length > 0 && (
+                <Section title="Recent runs">
+                  <RunHistory
+                    runs={editing.runs}
+                    focus={target.kind === 'edit' ? (target.focusRun ?? null) : null}
+                  />
+                </Section>
+              )}
+            </div>
           </fieldset>
 
           <SheetFooter className="flex-row flex-wrap items-center border-t">

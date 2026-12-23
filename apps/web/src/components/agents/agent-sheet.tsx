@@ -6,6 +6,7 @@ import {
   AGENT_BODY_LABELS,
   AGENT_COLORS,
   AUTO_AI,
+  DEFAULT_MAX_TURNS,
   AGENT_PHOTO_MAX_CHARS,
   AGENT_ROLE_LABELS,
   AGENT_ROLES,
@@ -310,7 +311,7 @@ export function AgentSheet({
   const reviewing = agent !== null && typeof agent === 'object' && 'draft' in agent ? agent : null;
   return (
     <Sheet open={agent !== null} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-2xl">
+      <SheetContent panel="agentPanel" className="flex w-full flex-col gap-0 sm:max-w-2xl">
         {/* Keyed by agent so the form state always starts from the selected agent. */}
         {agent && (
           <AgentForm
@@ -350,7 +351,7 @@ const initialValues = (agent: Agent | null): FormValues =>
         description: '',
         instructions: BLANK_INSTRUCTIONS,
         allowedTools: ['Read', 'Edit', 'Write', 'Glob', 'Grep'],
-        maxTurns: '60',
+        maxTurns: String(DEFAULT_MAX_TURNS),
         role: 'backend',
         look: { body: 'backend', color: AGENT_COLORS[5] },
         photo: null,
@@ -364,7 +365,7 @@ const valuesFromDraft = (d: AgentDraft): FormValues => ({
   description: d.description,
   instructions: d.instructions,
   allowedTools: d.allowedTools,
-  maxTurns: String(d.maxTurns ?? 60),
+  maxTurns: String(d.maxTurns ?? DEFAULT_MAX_TURNS),
   role: d.role,
   look: draftLook(d),
   thinking: d.thinking,
@@ -562,7 +563,12 @@ function AgentForm({
 
       {/* Kept mounted while switching, so the conversation and its draft stay. */}
       {creating && !draft && (
-        <div className={cn('min-h-0 flex-1 flex-col', designing ? 'flex' : 'hidden')}>
+        <div
+          className={cn(
+            'mx-auto min-h-0 w-full max-w-4xl flex-1 flex-col',
+            designing ? 'flex' : 'hidden',
+          )}
+        >
           <AgentDesigner onUse={useDraft} onManual={() => setMode('manual')} onDraft={onDraft} />
         </div>
       )}
@@ -572,7 +578,7 @@ function AgentForm({
         noValidate
         className={cn('min-h-0 flex-1 flex-col', designing ? 'hidden' : 'flex')}
       >
-        <div className="flex flex-1 flex-col gap-8 overflow-y-auto p-5">
+        <div className="panel-body flex flex-1 flex-col gap-8 overflow-y-auto p-5">
           {creating && fromMessageId && (
             <div className="flex flex-col gap-2.5 rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5">
               <p className="flex items-center gap-2 text-sm font-medium">

@@ -16,6 +16,7 @@ import { checkNewAssignee } from './assign.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
+import { postGoalResult } from './chat-results.js';
 import { getTask, loadTasks, newExecution } from './tasks.js';
 
 /** How many invalid Manager outputs are repaired automatically before asking the human. */
@@ -26,6 +27,8 @@ export interface GoalEffects {
   publish: (orgId: string, goalId: string) => void;
   /** Ask the dispatcher to look for new work. */
   dispatch: () => void;
+  /** A chat got a new message (D205). */
+  chat: (orgId: string, conversationId: string) => void;
 }
 
 /* ---------- Manager prompt ---------- */
@@ -719,12 +722,17 @@ export async function advanceGoal(scope: Scope, fx: GoalEffects, goalId: string)
     }
   }
   if (tasks.length > 0 && tasks.every((t) => t.status === 'merged')) {
-    await scope.db
+    const done = await scope.db
       .updateTable('goals')
       .set({ status: 'completed', updated_at: now })
       .where('id', '=', goalId)
-      .execute();
-    await audit(scope, 'goal.completed', { type: 'goal', id: goalId });
+      .where('status', '!=', 'completed')
+      .executeTakeFirst();
+    if (Number(done.numUpdatedRows) > 0) {
+      await audit(scope, 'goal.completed', { type: 'goal', id: goalId });
+      const chat = await postGoalResult(scope.db, goalId).catch(() => null);
+      if (chat) fx.chat(scope.orgId, chat);
+    }
   }
   fx.publish(scope.orgId, goalId);
   fx.dispatch();

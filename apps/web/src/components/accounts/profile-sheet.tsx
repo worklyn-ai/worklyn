@@ -48,6 +48,7 @@ export function ProfileSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
+        panel="profilePanel"
         className="flex w-full flex-col gap-0 sm:max-w-md"
         // Focus the sheet, not the photo: the photo would open showing its hover overlay.
         onOpenAutoFocus={(e) => {
@@ -70,7 +71,7 @@ function ProfileBody() {
         <SheetTitle>Your profile</SheetTitle>
         <SheetDescription>How teammates see you across Worklyn.</SheetDescription>
       </SheetHeader>
-      <div className="flex flex-1 flex-col gap-8 overflow-y-auto p-5">
+      <div className="panel-body flex flex-1 flex-col gap-8 overflow-y-auto p-5">
         <PhotoBlock name={me.user.name} url={me.user.avatarUrl} />
         <NameForm name={me.user.name} email={me.user.email} />
         <PasswordSection />

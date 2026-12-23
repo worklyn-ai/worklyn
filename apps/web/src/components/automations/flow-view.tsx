@@ -17,6 +17,7 @@ export function FlowView({
   trigger,
   storageKey,
   lastRun,
+  tall = null,
 }: {
   flow: FlowStep[];
   onChange: (flow: FlowStep[]) => void;
@@ -25,6 +26,8 @@ export function FlowView({
   trigger: string;
   storageKey: string;
   lastRun: AutomationRun | null;
+  /** The canvas's height when it has the room (D207); null = its normal one. */
+  tall?: number | null;
 }) {
   const [view, setView] = useState<View>(() => {
     try {
@@ -82,6 +85,7 @@ export function FlowView({
           trigger={trigger}
           storageKey={storageKey}
           lastRun={lastRun}
+          tall={tall}
         />
       ) : (
         <FlowBuilder flow={flow} onChange={onChange} canCommand={canCommand} />

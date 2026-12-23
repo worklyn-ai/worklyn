@@ -38,11 +38,14 @@ export function useLiveEvents(enabled: boolean) {
           invalidate(taskKeys.all);
           invalidate(goalKeys.all);
           invalidate(['approvals']);
+          // Work that moved on no longer needs you (D204).
+          invalidate(automationKeys.inbox);
           break;
         case 'goal.updated':
           invalidate(goalKeys.all);
           invalidate(taskKeys.all);
           invalidate(['approvals']);
+          invalidate(automationKeys.inbox);
           break;
         case 'execution.event':
           qc.setQueryData<TaskEventsData>(taskKeys.events(event.taskId), (prev) => {

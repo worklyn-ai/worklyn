@@ -50,6 +50,7 @@ import { m0046_chat_changes } from './migrations/0046_chat_changes.js';
 import { m0047_assign_and_brief } from './migrations/0047_assign_and_brief.js';
 import { m0048_shadow_clone } from './migrations/0048_shadow_clone.js';
 import { m0049_clone_answers } from './migrations/0049_clone_answers.js';
+import { m0050_more_turns } from './migrations/0050_more_turns.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -121,6 +122,7 @@ const MIGRATIONS = {
   '0047_assign_and_brief': m0047_assign_and_brief,
   '0048_shadow_clone': m0048_shadow_clone,
   '0049_clone_answers': m0049_clone_answers,
+  '0050_more_turns': m0050_more_turns,
 };
 
 const provider: MigrationProvider = {

@@ -172,6 +172,7 @@ export function FlowCanvasEditor({
   trigger,
   storageKey,
   lastRun,
+  tall = null,
 }: {
   flow: FlowStep[];
   onChange: (flow: FlowStep[]) => void;
@@ -181,6 +182,8 @@ export function FlowCanvasEditor({
   storageKey: string;
   /** The latest run of this flow, to show the path it took. */
   lastRun?: AutomationRun | null;
+  /** Its height when it has the room; a card's settings then open beside it. */
+  tall?: number | null;
 }) {
   const directory = useAgentDirectory();
   const nameOf = (id: string | null) => (id ? (directory.byId.get(id)?.name ?? null) : null);
@@ -393,6 +396,8 @@ export function FlowCanvasEditor({
     setSelected(null);
   };
 
+  // Room for the settings inside the canvas: full screen, or a wide panel (D207).
+  const inside = full || tall !== null;
   const settings = step ? (
     <StepPanel
       step={step}
@@ -402,7 +407,7 @@ export function FlowCanvasEditor({
       onChange={(s) => onChange(mapStep(flow, step.id, () => s))}
       onRemove={() => remove(step.id)}
       onClose={close}
-      scroll={full}
+      scroll={inside}
     />
   ) : null;
 
@@ -412,8 +417,9 @@ export function FlowCanvasEditor({
         storageKey={storageKey}
         nodes={nodes}
         edges={edges}
-        height={380}
-        fitMin={0.8}
+        height={tall ?? 380}
+        // With more room, a slightly smaller flow is still readable and fits whole.
+        fitMin={tall === null ? 0.8 : 0.65}
         label="The flow's steps"
         className="border bg-muted/20"
         selectedId={selected}
@@ -423,7 +429,7 @@ export function FlowCanvasEditor({
         }}
         onNodeRemove={remove}
         onFullChange={setFull}
-        panel={full ? settings : null}
+        panel={inside ? settings : null}
         hint="Click a card to change it · + adds the next step"
         toolbar={
           lastRun?.steps ? (
@@ -449,7 +455,7 @@ export function FlowCanvasEditor({
           ) : undefined
         }
       />
-      {!full && settings && <div className="rounded-xl border">{settings}</div>}
+      {!inside && settings && <div className="rounded-xl border">{settings}</div>}
     </div>
   );
 }
