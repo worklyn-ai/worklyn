@@ -533,6 +533,9 @@ export type Project = z.infer<typeof projectSchema>;
 
 /* ---------- Agents ---------- */
 
+/** Max turns of a new custom agent (D203). */
+export const DEFAULT_MAX_TURNS = 150;
+
 const agentFields = {
   name: z.string().trim().min(1, 'Required').max(80),
   description: z.string().trim().max(300),
@@ -563,7 +566,7 @@ export const agentCreateSchema = z.object({
   allowedTools: agentFields.allowedTools.default(['Read', 'Edit', 'Write', 'Glob', 'Grep']),
   /** The chat message whose draft this agent was made from (D100): marks it as used. */
   fromMessageId: z.string().min(1).max(100).optional(),
-  maxTurns: agentFields.maxTurns.default(60),
+  maxTurns: agentFields.maxTurns.default(DEFAULT_MAX_TURNS),
   look: agentFields.look.default(null),
   photo: agentFields.photo.default(null),
   engine: agentFields.engine.default(null),

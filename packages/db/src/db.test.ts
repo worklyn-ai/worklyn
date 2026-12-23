@@ -1,4 +1,4 @@
-import { sql } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   connect,
@@ -7,6 +7,7 @@ import {
   type DbConfig,
   type DbHandle,
 } from './index.js';
+import { m0050_more_turns } from './migrations/0050_more_turns.js';
 
 // SQLite always; PostgreSQL when WORKLYN_TEST_PG_URL is set (CI provides it).
 const configs: [string, DbConfig][] = [['sqlite', { type: 'sqlite', file: ':memory:' }]];
@@ -77,6 +78,7 @@ describe.each(configs)('database (%s)', (name, config) => {
       '0047_assign_and_brief',
       '0048_shadow_clone',
       '0049_clone_answers',
+      '0050_more_turns',
     ]);
     expect(await migrateToLatest(handle.db)).toEqual([]);
 
@@ -118,6 +120,49 @@ describe.each(configs)('database (%s)', (name, config) => {
     const err = await migrateToLatest(handle.db).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(NewerDatabaseError);
     expect((err as NewerDatabaseError).unknown).toEqual(['9999_from_the_future']);
+  });
+
+  it('gives built-in agents more turns, but keeps a number someone chose', async () => {
+    handle = connect(config);
+    await migrateToLatest(handle.db);
+    const now = new Date().toISOString();
+    await handle.db
+      .insertInto('organizations')
+      .values({ id: 'org1', name: 'Acme', created_at: now })
+      .execute();
+    const agent = (id: string, role: 'backend' | 'frontend' | 'qa', turns: number, custom = 0) => ({
+      id,
+      organization_id: 'org1',
+      role,
+      name: id,
+      description: '',
+      instructions: 'x',
+      allowed_tools: '[]',
+      max_turns: turns,
+      runtime: 'claude-code' as const,
+      custom,
+      created_at: now,
+      updated_at: now,
+    });
+    await handle.db
+      .insertInto('agent_definitions')
+      .values([
+        agent('untouched', 'backend', 80),
+        agent('chosen', 'frontend', 120),
+        agent('custom', 'qa', 40, 1),
+      ])
+      .execute();
+    await m0050_more_turns.up(handle.db as unknown as Kysely<unknown>);
+    const rows = await handle.db
+      .selectFrom('agent_definitions')
+      .select(['id', 'max_turns'])
+      .orderBy('id')
+      .execute();
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.max_turns]))).toEqual({
+      untouched: 200,
+      chosen: 120,
+      custom: 40,
+    });
   });
 
   it('enforces unique project names per organization', async () => {

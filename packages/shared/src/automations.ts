@@ -337,15 +337,25 @@ export const notificationSchema = z.object({
   body: z.string(),
   /** Where it leads in the app, e.g. /tasks/…. */
   link: z.string().nullable(),
+  /** Null while anything about it is unread. */
   readAt: z.string().nullable(),
   createdAt: z.string(),
+  /** How many there are about the same task, goal or chat: only the newest is listed (D204). */
+  updates: z.number(),
 });
 export type Notification = z.infer<typeof notificationSchema>;
 
 export const inboxSchema = z.object({
   items: z.array(notificationSchema),
   unread: z.number(),
+  /** Unread approvals, warnings and failures: what the bell counts (D204). */
+  needsYou: z.number(),
+  /** Pass as `before` for the next page; null at the end. */
+  next: z.string().nullable(),
 });
+/** needs: unread approvals, warnings and failures; all: everything, read or not. */
+export const inboxViewSchema = z.enum(['needs', 'all']);
+export type InboxView = z.infer<typeof inboxViewSchema>;
 export type Inbox = z.infer<typeof inboxSchema>;
 
 /* ---------- Schedules ---------- */

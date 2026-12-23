@@ -18,7 +18,7 @@ import type { LiveBus } from '../live/bus.js';
 import { createConversation, sendMessage } from './chat.js';
 import { nowIso, type Scope } from './context.js';
 import { approvePlan, createGoal, getGoal, regeneratePlan, type GoalEffects } from './goals.js';
-import { notify } from './notifications.js';
+import { notify, settleItems } from './notifications.js';
 import { callServiceTool, type ServiceToolDeps } from './service-tools.js';
 import { createTask, queueAttempt } from './tasks.js';
 import { acceptTask } from './accept.js';
@@ -859,6 +859,7 @@ export class FlowRunner {
         approve ? 'success' : 'failure',
         approve ? `Approved by ${who}` : `Declined by ${who}`,
       );
+      await settleItems(this.deps.db, this.deps.bus, row.organization_id, runLink(runId));
       if (await this.moveOn(row, run, state, flow, step)) await this.advance(row, run, state);
       return true;
     });
@@ -886,6 +887,7 @@ export class FlowRunner {
           const step = flatten(flow).find((s) => s.id === loaded.state.wait!.stepId);
           if (!step) return;
           this.done(loaded.state, step.id, 'failure', 'Nobody answered in time');
+          await settleItems(this.deps.db, this.deps.bus, loaded.row.organization_id, runLink(r.id));
           if (await this.moveOn(loaded.row, loaded.run, loaded.state, flow, step)) {
             await this.advance(loaded.row, loaded.run, loaded.state);
           }

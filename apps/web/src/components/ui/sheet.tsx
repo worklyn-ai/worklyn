@@ -1,7 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import { usePanelSize } from '@/lib/panel-width';
 import { cn } from '@/lib/utils';
+import { PanelEdge, PanelFullButton } from './panel-resize';
 import { XIcon } from 'lucide-react';
 import { Dialog as SheetPrimitive } from 'radix-ui';
 
@@ -37,44 +39,88 @@ function SheetOverlay({
   );
 }
 
-function SheetContent({
-  className,
-  children,
-  side = 'right',
-  showCloseButton = true,
-  ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
+type SheetContentProps = React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: 'top' | 'right' | 'bottom' | 'left';
   showCloseButton?: boolean;
-}) {
+  /** A right-hand panel remembers its size in this browser under this name (D207, D210). */
+  panel?: string;
+};
+
+function SheetContent({ side = 'right', panel = 'panel', ...props }: SheetContentProps) {
   return (
     <SheetPortal>
       <SheetOverlay />
-      <SheetPrimitive.Content
-        data-slot="sheet-content"
-        className={cn(
-          'fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500',
-          side === 'right' &&
-            'inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm',
-          side === 'left' &&
-            'inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm',
-          side === 'top' &&
-            'inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
-          side === 'bottom' &&
-            'inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
-          className,
-        )}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <SheetPrimitive.Close className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
-            <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
-          </SheetPrimitive.Close>
-        )}
-      </SheetPrimitive.Content>
+      {side === 'right' ? (
+        <ResizablePanel panel={panel} {...props} />
+      ) : (
+        <SheetPanel side={side} {...props} />
+      )}
     </SheetPortal>
+  );
+}
+
+/** Every right-hand panel: drag its left edge to any width, or fill the window (D210). */
+function ResizablePanel({
+  panel,
+  className,
+  style,
+  children,
+  ...props
+}: Omit<SheetContentProps, 'side'> & { panel: string }) {
+  const resize = usePanelSize(`worklyn.${panel}`);
+  const [dragging, setDragging] = React.useState(false);
+  const { full, width } = resize.size;
+  const to = full ? '100vw' : width ? `${width}px` : null;
+  return (
+    <SheetPanel
+      side="right"
+      style={to ? ({ ...style, '--panel-width': to } as React.CSSProperties) : style}
+      className={cn(
+        className,
+        dragging ? 'transition-none' : 'transition-[max-width] duration-300',
+        to && 'sm:max-w-(--panel-width)!',
+      )}
+      {...props}
+    >
+      {children}
+      <PanelFullButton panel={resize} />
+      <PanelEdge panel={resize} onDragging={setDragging} />
+    </SheetPanel>
+  );
+}
+
+function SheetPanel({
+  className,
+  children,
+  side,
+  showCloseButton = true,
+  ...props
+}: Omit<SheetContentProps, 'panel'>) {
+  return (
+    <SheetPrimitive.Content
+      data-slot="sheet-content"
+      className={cn(
+        'fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500',
+        side === 'right' &&
+          'inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm',
+        side === 'left' &&
+          'inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm',
+        side === 'top' &&
+          'inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top',
+        side === 'bottom' &&
+          'inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      {showCloseButton && (
+        <SheetPrimitive.Close className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
+          <XIcon className="size-4" />
+          <span className="sr-only">Close</span>
+        </SheetPrimitive.Close>
+      )}
+    </SheetPrimitive.Content>
   );
 }
 
@@ -82,8 +128,8 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="sheet-header"
-      // Room on the right for the close button.
-      className={cn('flex flex-col gap-1.5 p-4 pr-12', className)}
+      // Room on the right for the close and full-screen buttons.
+      className={cn('flex flex-col gap-1.5 p-4 pr-12 sm:pr-24', className)}
       {...props}
     />
   );

@@ -5,6 +5,7 @@ import type { Database } from '@worklyn/db';
 import {
   automationCreateSchema,
   automationUpdateSchema,
+  inboxViewSchema,
   type Automation,
   type Inbox,
 } from '@worklyn/shared';
@@ -24,6 +25,10 @@ import { getInbox, markRead } from '../services/notifications.js';
 
 type IdParams = { Params: { id: string } };
 
+const inboxQuerySchema = z.object({
+  view: inboxViewSchema.optional(),
+  before: z.string().max(200).optional(),
+});
 const markReadSchema = z.object({ ids: z.array(z.string()).max(200).optional() });
 const decisionSchema = z.object({ approve: z.boolean() });
 
@@ -94,7 +99,9 @@ export async function automationRoutes(
     engine.newWebhookSecret(requireScope(request, db), request.params.id),
   );
 
-  app.get('/api/inbox', async (request): Promise<Inbox> => getInbox(requireScope(request, db)));
+  app.get('/api/inbox', async (request): Promise<Inbox> =>
+    getInbox(requireScope(request, db), parse(inboxQuerySchema, request.query)),
+  );
 
   app.post('/api/inbox/read', async (request, reply) => {
     const { ids } = parse(markReadSchema, request.body ?? {});

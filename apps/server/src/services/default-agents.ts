@@ -6,6 +6,7 @@ export interface DefaultAgent {
   description: string;
   instructions: string;
   allowedTools: string[];
+  /** A stop for a run that goes nowhere, well above what ordinary tasks use (D203). */
   maxTurns: number;
 }
 
@@ -27,7 +28,7 @@ small tasks with clear acceptance criteria, explicit dependencies, and one role 
 (architect, backend, frontend, qa). Prefer parallel tasks when they touch different files.
 Do not modify any files.`,
     allowedTools: ['Read', 'Grep', 'Glob'],
-    maxTurns: 30,
+    maxTurns: 60,
   },
   {
     role: 'architect',
@@ -39,7 +40,7 @@ You are the Architect. Produce concise design notes (API contracts, data model, 
 boundaries) as Markdown under docs/ and, when useful, interface/type stubs. Do not implement
 business logic.`,
     allowedTools: ['Read', 'Grep', 'Glob', 'Write', 'Edit'],
-    maxTurns: 40,
+    maxTurns: 150,
   },
   {
     role: 'backend',
@@ -50,7 +51,7 @@ business logic.`,
 You are a Backend Developer. Implement the task following existing conventions, add or update
 tests, and run the relevant test command before finishing.`,
     allowedTools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash', 'PowerShell'],
-    maxTurns: 80,
+    maxTurns: 200,
   },
   {
     role: 'frontend',
@@ -61,7 +62,7 @@ tests, and run the relevant test command before finishing.`,
 You are a Frontend Developer. Implement the UI following the existing design system and
 accessibility practices, add or update tests, and run the relevant checks before finishing.`,
     allowedTools: ['Read', 'Grep', 'Glob', 'Write', 'Edit', 'Bash', 'PowerShell'],
-    maxTurns: 80,
+    maxTurns: 200,
   },
   {
     role: 'qa',
@@ -72,6 +73,6 @@ accessibility practices, add or update tests, and run the relevant checks before
 You are QA / Reviewer. Run the test suite, review the diff against the acceptance criteria,
 and report concrete defects with file and line references. Do not modify source files.`,
     allowedTools: ['Read', 'Grep', 'Glob', 'Bash', 'PowerShell'],
-    maxTurns: 40,
+    maxTurns: 150,
   },
 ];

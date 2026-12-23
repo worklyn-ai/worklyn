@@ -42,7 +42,7 @@ interface RunTaskSheetProps {
 export function RunTaskSheet({ open, onOpenChange, projectId, draft }: RunTaskSheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
+      <SheetContent panel="taskPanel" className="flex w-full flex-col gap-0 sm:max-w-lg">
         <RunTaskForm
           projectId={draft?.projectId ?? projectId}
           draft={draft ?? null}
@@ -140,7 +140,7 @@ function RunTaskForm({
       </SheetHeader>
 
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4">
           {!projectId && (
             <Field id="projectId" label="Project" error={errors.projectId}>
               <Pick

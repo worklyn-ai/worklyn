@@ -159,7 +159,9 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
           {m.name}
           {isMe && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
         </div>
-        <div className="truncate text-xs text-muted-foreground">{m.email}</div>
+        <div className="truncate text-xs text-muted-foreground">
+          {confirming ? 'Also disconnects their computers' : m.email}
+        </div>
       </div>
       {canManage && !isMe ? (
         <>

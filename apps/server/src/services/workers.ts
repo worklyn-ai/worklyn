@@ -90,7 +90,17 @@ export async function findWorkerByToken(
     .where('token_hash', '=', hashToken(token))
     .where('revoked_at', 'is', null)
     .executeTakeFirst();
-  return row ?? null;
+  if (!row) return null;
+  // The computer of someone no longer on the team (D209): it must not get the team's work.
+  if (row.kind === 'remote' && row.owner_user_id) {
+    const owner = await db
+      .selectFrom('users')
+      .select('id')
+      .where('id', '=', row.owner_user_id)
+      .executeTakeFirst();
+    if (!owner) return null;
+  }
+  return row;
 }
 
 export async function listWorkers(
@@ -224,6 +234,57 @@ export async function revokeWorker(scope: Scope, workerId: string): Promise<bool
     .where('revoked_at', 'is', null)
     .executeTakeFirst();
   return Number(res.numUpdatedRows) === 1;
+}
+
+/**
+ * Someone leaves the team (D209): their computers stop being workers, and work waiting for
+ * them can run elsewhere. The server's built-in worker stays, as a Shared one.
+ */
+export async function releaseWorkersOf(
+  db: Kysely<Database>,
+  orgId: string,
+  userId: string,
+): Promise<{ revoked: string[]; shared: string[] }> {
+  const theirs = await db
+    .selectFrom('workers')
+    .select(['id', 'kind'])
+    .where('organization_id', '=', orgId)
+    .where('owner_user_id', '=', userId)
+    .where('revoked_at', 'is', null)
+    .execute();
+  const idsOf = (kind: 'local' | 'remote') =>
+    theirs.filter((w) => w.kind === kind).map((w) => w.id);
+  const revoked = idsOf('remote');
+  const shared = idsOf('local');
+  if (revoked.length) {
+    await db
+      .updateTable('workers')
+      .set({ revoked_at: nowIso() })
+      .where('id', 'in', revoked)
+      .execute();
+  }
+  if (shared.length) {
+    await db
+      .updateTable('workers')
+      .set({ owner_user_id: null, only_owner: 0 })
+      .where('id', 'in', shared)
+      .execute();
+  }
+  await db
+    .updateTable('executions')
+    .set({ pinned_user_id: null })
+    .where('organization_id', '=', orgId)
+    .where('pinned_user_id', '=', userId)
+    .execute();
+  for (const table of ['tasks', 'goals'] as const) {
+    await db
+      .updateTable(table)
+      .set({ assignee_id: null })
+      .where('organization_id', '=', orgId)
+      .where('assignee_id', '=', userId)
+      .execute();
+  }
+  return { revoked, shared };
 }
 
 /**

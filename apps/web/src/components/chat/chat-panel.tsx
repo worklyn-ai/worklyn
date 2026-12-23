@@ -12,6 +12,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarSync,
+  CircleCheck,
   Check,
   CheckCircle2,
   HelpCircle,
@@ -682,6 +683,28 @@ const MessageRow = memo(function MessageRow({
       </div>
     );
   }
+  if (m.kind === 'task_result' || m.kind === 'goal_result') {
+    const Icon = m.error ? TriangleAlert : CircleCheck;
+    return (
+      <div className="flex gap-3 rounded-2xl border p-4">
+        <Icon
+          className={cn('mt-2.5 h-4 w-4 shrink-0', m.error ? 'text-destructive' : 'text-primary')}
+        />
+        <div className="min-w-0 flex-1">
+          <Markdown text={m.content} />
+          {m.taskId && (
+            <Link
+              to={m.kind === 'goal_result' ? `/goals/${m.taskId}` : `/tasks/${m.taskId}`}
+              className="mt-3 inline-flex items-center gap-1 text-sm text-primary"
+            >
+              {m.kind === 'goal_result' ? 'Open goal' : 'Open task'}
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
   if (m.kind === 'rework') {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -925,7 +948,8 @@ export function ChatPanel({
               conversationId={conversationId!}
               projectId={projectId}
               m={m}
-              latest={i === messages.length - 1}
+              // A result arriving meanwhile doesn't close an open question (D205).
+              latest={messages.slice(i + 1).every((x) => x.kind.endsWith('_result'))}
               question={
                 // Only a project chat's answers, not a task's or a design chat's.
                 !taskId && !designing && !m.proposal && messages[i - 1]?.role === 'user'

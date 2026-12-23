@@ -10,6 +10,8 @@ import {
   type Me,
   type Team,
 } from '@worklyn/shared';
+import type { LiveBus } from '../live/bus.js';
+import type { WorkerHub } from '../live/worker-hub.js';
 import { requireOwner, requireScope, setSessionCookie } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
 import { createSession, resolveSession } from '../services/identity.js';
@@ -27,7 +29,10 @@ type IdParams = { Params: { id: string } };
 type TokenParams = { Params: { token: string } };
 
 /** Teammates (D63): owners invite by link; invitees create their own account. */
-export async function teamRoutes(app: FastifyInstance, { db }: { db: Kysely<Database> }) {
+export async function teamRoutes(
+  app: FastifyInstance,
+  { db, hub, bus }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus },
+) {
   // Everyone in the workspace can see who is on the team.
   app.get('/api/team', async (request): Promise<Team> => getTeam(requireScope(request, db)));
 
@@ -51,7 +56,16 @@ export async function teamRoutes(app: FastifyInstance, { db }: { db: Kysely<Data
   });
 
   app.delete<IdParams>('/api/team/members/:id', async (request, reply) => {
-    await removeMember(requireOwner(request, db), request.params.id);
+    const scope = requireOwner(request, db);
+    const { revoked, shared } = await removeMember(scope, request.params.id);
+    // Their computers stop at once; what ran on them carries on elsewhere (D94, D209).
+    for (const id of revoked) hub.disconnect(id);
+    for (const id of shared) {
+      hub.setOwner(id, null);
+      hub.setOnlyOwner(id, false);
+    }
+    bus.publish(scope.orgId, { type: 'workers.updated' });
+    void hub.dispatch();
     return reply.code(204).send();
   });
 

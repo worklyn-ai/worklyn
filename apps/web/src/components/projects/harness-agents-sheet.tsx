@@ -226,7 +226,7 @@ export function HarnessAgentsSheet({
 }) {
   return (
     <Sheet open={Boolean(project)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-xl">
+      <SheetContent panel="harnessPanel" className="flex w-full flex-col gap-0 sm:max-w-xl">
         {project && <HarnessAgentsBody project={project} />}
       </SheetContent>
     </Sheet>
@@ -247,7 +247,7 @@ function HarnessAgentsBody({ project }: { project: Project }) {
         </SheetDescription>
       </SheetHeader>
 
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+      <div className="panel-body flex flex-1 flex-col gap-6 overflow-y-auto p-4">
         <section>
           <h3 className="text-sm font-semibold">Roles in this project</h3>
           <ul className="mt-1 divide-y">

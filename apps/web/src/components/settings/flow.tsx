@@ -212,7 +212,7 @@ export function FlowRow() {
       />
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="w-full gap-0 sm:max-w-md">
+        <SheetContent panel="flowPanel" className="w-full gap-0 sm:max-w-md">
           <SheetHeader className="border-b">
             <SheetTitle>
               <img
@@ -227,7 +227,7 @@ export function FlowRow() {
               Keep your team’s Flow project in step with what the agents are doing.
             </SheetDescription>
           </SheetHeader>
-          <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+          <div className="panel-body flex flex-1 flex-col gap-6 overflow-y-auto p-4">
             <div>
               <h3 className="flex items-center gap-1 text-sm font-semibold">
                 Connection

@@ -54,6 +54,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @worklyn/db test
+      # The Inbox counts and groups in SQL, so it runs on both databases too (D204).
+      - run: pnpm --filter "@worklyn/server^..." build
+      - run: pnpm --filter @worklyn/server exec vitest run src/inbox.test.ts
 
   # The publishable package works from a clean install (npx worklyn).
   package:

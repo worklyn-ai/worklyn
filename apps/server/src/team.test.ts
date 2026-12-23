@@ -138,4 +138,41 @@ describe('team: invites, roles and owner-only actions', () => {
     expect((await call('DELETE', `/api/team/members/${dara!.id}`, owner)).statusCode).toBe(204);
     expect((await call('GET', '/api/auth/me', member)).statusCode).toBe(401);
   });
+
+  it('stops the invite links of an owner who is removed or made a member (D208)', async () => {
+    const team = async () => (await call('GET', '/api/team', owner)).json() as Team;
+    const second = { ...MEMBER, email: 'second@example.com' };
+    const third = { ...MEMBER, email: 'third@example.com' };
+    const mine = await invite();
+    const makeInvite = async (cookie: string) =>
+      (await call('POST', '/api/team/invites', cookie, { role: 'owner' })).json() as CreatedInvite;
+
+    // Made a member: the link stops, and stays stopped when they are an owner again.
+    const dara = await join((await invite('owner')).token);
+    const daraId = (await team()).members.find((m) => m.email === MEMBER.email)!.id;
+    const kept = await makeInvite(dara.cookie);
+    expect((await team()).invites).toHaveLength(2);
+    await call('PATCH', `/api/team/members/${daraId}`, owner, { role: 'member' });
+    expect((await call('GET', `/api/invites/${kept.token}`)).statusCode).toBe(410);
+    await call('PATCH', `/api/team/members/${daraId}`, owner, { role: 'owner' });
+    expect((await join(kept.token, second)).res.statusCode).toBe(410);
+
+    // Removed: the same.
+    const again = await makeInvite(dara.cookie);
+    await call('DELETE', `/api/team/members/${daraId}`, owner);
+    expect((await join(again.token, second)).res.statusCode).toBe(410);
+
+    // Left over from someone removed before this fix.
+    const old = await invite('owner');
+    await t.handle.db
+      .updateTable('invites')
+      .set({ created_by: daraId })
+      .where('id', '=', old.invite.id)
+      .execute();
+    expect((await join(old.token, second)).res.statusCode).toBe(410);
+
+    // Other people's links still work.
+    expect((await team()).invites.map((i) => i.id)).toEqual([mine.invite.id]);
+    expect((await join(mine.token, third)).res.statusCode).toBe(201);
+  });
 });

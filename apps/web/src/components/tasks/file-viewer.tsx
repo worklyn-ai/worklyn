@@ -61,9 +61,9 @@ export function FileViewer({
 
   return (
     <Sheet open={Boolean(file)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-3xl">
+      <SheetContent panel="filePanel" className="flex w-full flex-col gap-0 p-0 sm:max-w-3xl">
         <SheetHeader className="border-b px-5 py-4">
-          <SheetTitle className="flex items-center gap-2 pr-8 font-mono text-sm">
+          <SheetTitle className="flex items-center gap-2 font-mono text-sm">
             <FileCode2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="truncate" title={shownPath}>
               {shownPath}
