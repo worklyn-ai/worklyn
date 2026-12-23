@@ -130,9 +130,8 @@ export function PlanEditor({
         <span className="min-w-0 flex-1">
           <span className="font-medium">Merge finished tasks automatically</span>
           <span className="mt-0.5 block text-muted-foreground">
-            Each task merges into the goal branch as soon as its agent finishes, and the next tasks
-            start. You try and review the whole goal once at the end, then ship it as one pull
-            request. Off: you accept every task yourself.
+            Finished tasks merge into the goal branch by themselves, and you review the whole goal
+            once. Off: you accept every task yourself.
           </span>
         </span>
         <Switch className="mt-0.5" checked={autoMerge} onCheckedChange={setAutoMerge} />

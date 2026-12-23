@@ -16,7 +16,7 @@ export const FIRST_STEPS: FirstStep[] = [
   { title: 'Create your workspace', detail: 'open the Setup link above, once' },
   {
     title: 'Sign in a coding AI',
-    detail: 'Claude Code, Codex or Gemini CLI on this computer',
+    detail: 'Claude Code, Codex, Gemini CLI or another one, on this computer',
   },
   { title: 'Add a project', detail: 'any folder, a git URL, or start fresh' },
   { title: 'Give your team a goal', detail: 'the Manager plans it, you approve the plan' },

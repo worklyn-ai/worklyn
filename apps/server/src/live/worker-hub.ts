@@ -5,7 +5,11 @@ import { formatDuration, silentLogger, type Logger } from '@worklyn/shared/log';
 import {
   AGENT_ROLE_LABELS,
   agentRoleSchema,
+  AUTOMATIC_ENGINES,
+  ENGINE_ORDER,
+  engineNames,
   ENGINES,
+  MAX_REPORTED_MODELS,
   PROTOCOL_VERSION,
   resolvePlugins,
   runModel,
@@ -25,7 +29,13 @@ import {
   type ServerToWorker,
   type WorkerToServer,
 } from '@worklyn/shared';
-import { firstEngine, resolveAiChoice, storedEngines, type LiveEngines } from '../services/ai.js';
+import {
+  firstEngine,
+  keepLimits,
+  resolveAiChoice,
+  storedEngines,
+  type LiveEngines,
+} from '../services/ai.js';
 import { nowIso } from '../services/context.js';
 import { COMMON } from '../services/default-agents.js';
 import { combineInstructions } from '../services/harness-agents.js';
@@ -187,6 +197,8 @@ interface Connection {
   onlyOwner: boolean;
   /** Coding AIs installed on the machine (D96). */
   engines: EngineId[];
+  /** The models an AI reported here, when it can say (D195, D197). */
+  models: Map<EngineId, string[]>;
   /** AIs paused after a usage limit on this machine's account (D83), until when (ms). */
   paused: Map<EngineId, number>;
   /** Which AI runs each execution here (D96). */
@@ -195,6 +207,8 @@ interface Connection {
   name: string;
   /** Who the machine is signed in as (D113): names only, kept in memory, never stored. */
   signIns: SignIn[];
+  /** What this worker understands beyond protocol 1. */
+  features: string[];
 }
 
 /** Whether a machine's sign-ins can push to a git host (D113). */
@@ -221,11 +235,12 @@ const clipReason = (reason: string | null | undefined) => {
 
 /**
  * A run stopped because the machine's AI account hit its usage or rate limit (D83), in the words
- * Claude Code, Codex ("hit your usage limit") and Gemini CLI ("quota", "exhausted") use (D96).
+ * Claude Code, Codex ("hit your usage limit") and Gemini CLI ("quota", "exhausted") use (D96);
+ * OpenCode passes on its provider's ("rate limit", "quota"); Copilot has "premium requests".
  */
 export const isUsageLimit = (reason: string | null) =>
   !!reason &&
-  /usage limit|rate limit|limit reached|hit your limit|out of (extra )?usage|quota|resource_exhausted|exhausted your/i.test(
+  /usage limit|rate limit|limit reached|hit your limit|out of (extra )?usage|quota|resource_exhausted|exhausted your|premium request/i.test(
     reason,
   );
 
@@ -478,6 +493,8 @@ export class WorkerHub {
   >();
 
   /** Folder listings asked of people's own workers (D128). */
+  /** Machines asked for their plan limits (D199), by request. */
+  private limitReads = new Map<string, { workerId: string; done: () => void }>();
   private listings = new Map<
     string,
     { workerId: string; resolve: (r: ListFoldersResult) => void }
@@ -618,6 +635,35 @@ export class WorkerHub {
   ownWorkerOnline = (userId: string) =>
     [...this.conns.values()].some((c) => c.ownerUserId === userId);
 
+  /** Whether a machine is connected, and can say how much of its AI plans is used (D199). */
+  limitsStatus = (workerId: string): 'online' | 'old' | 'offline' => {
+    const conn = this.conns.get(workerId);
+    return !conn ? 'offline' : conn.features.includes('plan-limits') ? 'online' : 'old';
+  };
+
+  /** Ask these machines for their plan limits (D199); done when all answered or took too long. */
+  async refreshLimits(workerIds: string[], timeoutMs = 15_000): Promise<void> {
+    await Promise.all(
+      workerIds.map((workerId) => {
+        const conn = this.conns.get(workerId);
+        if (!conn?.features.includes('plan-limits')) return undefined;
+        const requestId = randomUUID();
+        return new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            this.limitReads.delete(requestId);
+            resolve();
+          };
+          const timer = setTimeout(done, timeoutMs);
+          this.limitReads.set(requestId, { workerId, done });
+          conn.socket.send(
+            JSON.stringify({ type: 'read_limits', requestId } satisfies ServerToWorker),
+          );
+        });
+      }),
+    );
+  }
+
   /** This person's computers online now, and who each is signed in as (D113). */
   signInsOf = (userId: string) =>
     [...this.conns.values()]
@@ -755,8 +801,10 @@ export class WorkerHub {
 
     this.conns.get(worker.id)?.socket.close(4004, 'Replaced by new connection');
     // Older workers only report Claude Code's version (D96).
-    const installed: InstalledEngine[] =
-      msg.caps.engines ?? storedEngines(null, msg.caps.claudeVersion);
+    const before = storedEngines(worker.engines, worker.claude_version);
+    const installed: InstalledEngine[] = (
+      msg.caps.engines ?? storedEngines(null, msg.caps.claudeVersion)
+    ).map((e) => keepLimits(e, before));
     await this.db
       .updateTable('workers')
       .set({
@@ -807,10 +855,12 @@ export class WorkerHub {
       ownerUserId: worker.owner_user_id,
       onlyOwner: worker.only_owner === 1,
       engines: installed.map((e) => e.id),
+      models: new Map(installed.flatMap((e) => (e.models ? [[e.id, e.models] as const] : []))),
       paused: new Map(),
       engineOf: new Map(),
       name: worker.name,
       signIns: msg.caps.signIns ?? [],
+      features: msg.caps.features,
     };
     this.conns.set(worker.id, conn);
     socket.send(
@@ -818,7 +868,7 @@ export class WorkerHub {
         type: 'welcome',
         workerId: worker.id,
         abort,
-        features: ['partial-text', 'account-updates'],
+        features: ['partial-text', 'account-updates', 'plan-limits'],
       } satisfies ServerToWorker),
     );
     this.bus.publish(conn.orgId, { type: 'workers.updated' });
@@ -831,7 +881,7 @@ export class WorkerHub {
     });
     if (!installed.length) {
       this.log.warn(
-        `No coding AI is installed on ${worker.name} (Claude Code, Codex or Gemini CLI): it cannot run tasks`,
+        `No coding AI is installed on ${worker.name} (${engineNames()}): it cannot run tasks`,
       );
     }
     void this.dispatch();
@@ -880,7 +930,8 @@ export class WorkerHub {
               if (!latest) return e;
               const rest = { ...e };
               delete rest.account;
-              return latest.account ? { ...rest, account: latest.account } : rest;
+              delete rest.limits;
+              return keepLimits(latest.account ? { ...rest, account: latest.account } : rest, [e]);
             },
           );
           await this.db
@@ -920,6 +971,32 @@ export class WorkerHub {
             }
           }
         }
+        return;
+      }
+      case 'plan_limits': {
+        // How much of its AIs' plans is used (D199). Its own id for a request is not trusted
+        // to be another machine's.
+        const row = await this.db
+          .selectFrom('workers')
+          .select(['engines', 'claude_version'])
+          .where('id', '=', conn.workerId)
+          .executeTakeFirst();
+        const engines = storedEngines(row?.engines ?? null, row?.claude_version ?? null);
+        for (const { id, windows, ageMs } of msg.limits) {
+          const engine = engines.find((e) => e.id === id);
+          const age = Math.min(ageMs, 60_000);
+          if (engine) engine.limits = { at: new Date(Date.now() - age).toISOString(), windows };
+        }
+        if (msg.limits.length) {
+          await this.db
+            .updateTable('workers')
+            .set({ engines: JSON.stringify(engines) })
+            .where('id', '=', conn.workerId)
+            .execute();
+          this.bus.publish(conn.orgId, { type: 'limits.updated' });
+        }
+        const asked = msg.requestId ? this.limitReads.get(msg.requestId) : undefined;
+        if (asked?.workerId === conn.workerId) asked.done();
         return;
       }
       case 'accept': {
@@ -1340,6 +1417,15 @@ export class WorkerHub {
         if (required.length) return engines.includes('claude') ? 'claude' : null;
         return firstEngine(engines);
       };
+      /** Whether the machine has the chosen model; yes when it doesn't say, or can't list all. */
+      const modelOk = (c: Connection) => {
+        // Where Worklyn knows models itself, the list is a menu, not a limit (D197): a model typed
+        // in may be valid and simply not listed.
+        if (!choice.engine || ENGINES[choice.engine].models.length) return true;
+        const models = c.models.get(choice.engine);
+        if (!models || !choice.model || models.length >= MAX_REPORTED_MODELS) return true;
+        return models.includes(choice.model);
+      };
       const pluginsOk = (c: Connection, engine: EngineId | null) =>
         engine !== 'claude' || resolvePlugins(required, c.plugins).missing.length === 0;
 
@@ -1364,7 +1450,7 @@ export class WorkerHub {
       );
       // Whose machine the work is waiting for, when it may only run on one person's machines.
       const waitingOn = q.pinned_user_id ?? assigned ?? (ownOnly ? requester : null);
-      const withEngine = allowed.filter((c) => engineAmong(c.engines) !== null);
+      const withEngine = allowed.filter((c) => engineAmong(c.engines) !== null && modelOk(c));
       const withPlugins = withEngine.filter((c) => pluginsOk(c, engineAmong(c.engines)));
       const eligible = withPlugins.filter((c) => {
         const engine = engineAmong(this.available(c, now));
@@ -1374,6 +1460,10 @@ export class WorkerHub {
       let waitReason: string | null = null;
       if (anyOnline && eligible.length === 0) {
         const wanted = choice.engine ? ENGINES[choice.engine].name : null;
+        // AIs that are there but only run when a person picks them (D195).
+        const byHand = ENGINE_ORDER.filter(
+          (id) => !AUTOMATIC_ENGINES.includes(id) && allowed.some((c) => c.engines.includes(id)),
+        );
         if (orgConns.length === 0) {
           waitReason = "Waiting for one of this project's machines to come online";
         } else if (allowed.length === 0) {
@@ -1384,10 +1474,14 @@ export class WorkerHub {
               : "Waiting for a worker: the online machines only run their owners' work";
         } else if (withEngine.length === 0) {
           waitReason = wanted
-            ? `Waiting for a machine with ${wanted}`
+            ? allowed.some((c) => c.engines.includes(choice.engine!))
+              ? `Waiting for a machine where ${wanted} has the model ${choice.model}. Add it there and restart Worklyn, or pick another model`
+              : `Waiting for a machine with ${wanted}`
             : required.length
               ? `Waiting for a worker with Claude Code and: ${required.join(', ')}`
-              : 'Waiting for a machine with a coding AI (Claude Code, Codex or Gemini CLI)';
+              : byHand.length
+                ? `Waiting: ${engineNames(byHand)} is never picked automatically. Choose it under Settings → AI, or for this task`
+                : `Waiting for a machine with a coding AI (${engineNames()})`;
         } else if (withPlugins.length === 0) {
           waitReason = waitingOn
             ? `Waiting: ${await nameOf(waitingOn)}'s machine needs the Claude Code plugin ${required.join(', ')} for this project. Install it there, and it starts`
@@ -1437,11 +1531,16 @@ export class WorkerHub {
       if (!conn) continue;
       const engine = engineAmong(this.available(conn, now))!;
       // A quick task's first attempt may run on the AI's fastest model (D107).
-      const model = runModel(engine, choice.engine ? choice.model : null, {
-        task: q.quick === 1,
-        attempt: q.attempt,
-        enabled: await this.quickFast(q.organization_id),
-      });
+      const model = runModel(
+        engine,
+        choice.engine ? choice.model : null,
+        {
+          task: q.quick === 1,
+          attempt: q.attempt,
+          enabled: await this.quickFast(q.organization_id),
+        },
+        conn.models.get(engine),
+      );
 
       const assignment = await this.buildAssignment(q.id, engine, model);
       if (!assignment) {

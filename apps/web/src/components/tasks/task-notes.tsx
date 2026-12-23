@@ -54,8 +54,8 @@ export function TaskNotes({ task }: { task: Task }) {
       </div>
       <p className="text-xs text-muted-foreground">
         {open
-          ? 'Thought of something while it works? Add it here: it goes back to the agent as soon as this run ends.'
-          : 'These are waiting: they go with the next Request changes.'}
+          ? 'They go to the agent when this run ends.'
+          : 'They go with the next Request changes.'}
       </p>
       {waiting.length > 0 && (
         <ul className="flex flex-col gap-1.5">

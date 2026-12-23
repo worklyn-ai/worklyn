@@ -2,7 +2,9 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   AUTO_AI,
+  AUTOMATIC_ENGINES,
   ENGINE_ORDER,
+  ENGINES,
   engineIdSchema,
   installedEngineSchema,
   MODEL_ID,
@@ -32,6 +34,21 @@ export function storedEngines(
     /* fall through */
   }
   return claudeVersion ? [{ id: 'claude', version: claudeVersion }] : [];
+}
+
+/** Which account an AI is signed in with, to tell one from another. */
+export const accountKey = (e: InstalledEngine) =>
+  JSON.stringify([e.account?.method, e.account?.email, e.account?.organization]);
+
+/** The plan limits read before (D199), as long as the AI is signed in to the same account. */
+export function keepLimits(engine: InstalledEngine, before: InstalledEngine[]): InstalledEngine {
+  // The server's own reading: never what a worker's hello says.
+  const rest = { ...engine };
+  delete rest.limits;
+  const last = before.find((e) => e.id === engine.id);
+  return last?.limits && accountKey(last) === accountKey(engine)
+    ? { ...rest, limits: last.limits }
+    : rest;
 }
 
 /**
@@ -86,10 +103,10 @@ export async function resolveAiChoice(db: Kysely<Database>, taskId: string): Pro
   return toChoice(row.ai_engine, row.ai_model);
 }
 
-/** The engine "automatic" picks from a set of available ones: the first in ENGINE_ORDER. */
+/** The engine "automatic" picks from a set of available ones: the first in AUTOMATIC_ENGINES. */
 export function firstEngine(available: Iterable<EngineId>): EngineId | null {
   const set = new Set(available);
-  return ENGINE_ORDER.find((id) => set.has(id)) ?? null;
+  return AUTOMATIC_ENGINES.find((id) => set.has(id)) ?? null;
 }
 
 /** What the hub knows about connected machines, for the overview. */
@@ -114,6 +131,8 @@ export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOve
   const connected = live.connected(scope.orgId);
   const engines = ENGINE_ORDER.map((id) => {
     const versions = new Set<string>();
+    const models = new Set<string>();
+    const modelNames: Record<string, string> = {};
     let machines = 0;
     // Who each AI is signed in as stays with the machine's owner (D97).
     const mine: AiOverview['engines'][number]['mine'] = [];
@@ -122,6 +141,11 @@ export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOve
       if (!found) continue;
       machines++;
       versions.add(found.version);
+      // Model names can tell which services a person uses: a teammate's own machine keeps them.
+      if (!w.owner_user_id || w.owner_user_id === scope.actor.id) {
+        for (const m of found.models ?? []) models.add(m);
+        Object.assign(modelNames, found.modelNames);
+      }
       if (scope.actor.id && w.owner_user_id === scope.actor.id) {
         mine.push({
           worker: w.name,
@@ -137,6 +161,11 @@ export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOve
       online: online.length,
       machines,
       versions: [...versions].sort().reverse(),
+      // The AI's own order (most capable first), except where there are many providers' (D195).
+      models: ENGINES[id].models.length
+        ? [...models]
+        : [...models].sort((a, b) => a.localeCompare(b)),
+      modelNames,
       paused: online.length > 0 && online.every((c) => c.paused.includes(id)),
       mine,
     };

@@ -100,7 +100,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://mcp.context7.com/mcp',
     auth: ['none', 'token'],
     tokenHelp: 'Optional: an API key from context7.com raises the rate limit',
-    color: '#10B981',
+    color: '#059669',
   },
   {
     id: 'deepwiki',
@@ -110,7 +110,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     features: ['Explanations and docs of public open-source repositories'],
     url: 'https://mcp.deepwiki.com/mcp',
     auth: ['none'],
-    color: '#3B82F6',
+    color: '#0F1017',
   },
   {
     id: 'cloudflare-docs',
@@ -134,7 +134,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://api.githubcopilot.com/mcp/',
     auth: ['token'],
     tokenHelp: 'GitHub → Settings → Developer settings → Personal access tokens',
-    color: '#8B949E',
+    color: '#181717',
   },
   {
     id: 'gitlab',
@@ -147,7 +147,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     url: 'https://gitlab.com/api/v4/mcp',
     auth: ['oauth'],
-    color: '#FC6D26',
+    color: '#FFFFFF',
   },
   {
     id: 'huggingface',
@@ -158,7 +158,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     url: 'https://huggingface.co/mcp',
     auth: ['token'],
     tokenHelp: 'Hugging Face → Settings → Access Tokens (read)',
-    color: '#FFD21E',
+    color: '#FFFFFF',
   },
   {
     id: 'figma',
@@ -171,7 +171,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     url: 'https://mcp.figma.com/mcp',
     auth: ['oauth'],
-    color: '#F24E1E',
+    color: '#FFFFFF',
   },
   {
     id: 'canva',
@@ -184,7 +184,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     url: 'https://mcp.canva.com/mcp',
     auth: ['oauth'],
-    color: '#00C4CC',
+    color: '#FFFFFF',
   },
   {
     id: 'cloudflare-observability',
@@ -220,7 +220,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     url: 'https://mcp.posthog.com/mcp',
     auth: ['oauth'],
-    color: '#1D4AFF',
+    color: '#FFFFFF',
   },
   {
     id: 'vercel',
@@ -246,7 +246,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogEntry[] = [
     ],
     url: 'https://mcp.netlify.com/mcp',
     auth: ['oauth'],
-    color: '#05BDBA',
+    color: '#000000',
   },
   {
     id: 'cloudflare-workers',

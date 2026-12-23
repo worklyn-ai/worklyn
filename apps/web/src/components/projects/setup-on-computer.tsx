@@ -156,8 +156,7 @@ function SetupCard({
         <div>
           <p className="font-semibold">Set up {project.name} on this computer</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Agents work on the server. To run and test their work, you need the project here too.
-            Each person does this once, on their own computer: your worker does the work.
+            To run and test the agents’ work, you need the project here too. You do this once.
           </p>
         </div>
       </div>
@@ -180,10 +179,9 @@ function SetupCard({
       ) : (
         <div className="flex flex-col gap-3 rounded-xl border p-4">
           <p className="text-sm">
-            Your worker copies the project from Worklyn: fast on your network, and no GitHub or
-            GitLab sign-in needed.
+            Copied from Worklyn: no GitHub or GitLab sign-in needed.
             {source.data?.upstream
-              ? ' Afterwards, pull, push and pull requests go to the real repository with your own account.'
+              ? ' After that, pull and push use the real repository, with your own account.'
               : ''}
           </p>
           <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
@@ -247,18 +245,15 @@ function SetupCard({
           <div className="mt-2 flex flex-col gap-2 text-xs text-muted-foreground">
             {source.data?.upstream ? (
               <>
-                <p>
-                  Clone it with your own access to the repository, then choose its folder above:
-                </p>
+                <p>Clone it, then choose its folder above:</p>
                 <Command text={`git clone ${source.data.upstream} ${folderName}`} />
               </>
             ) : (
               <p>
-                This project lives in a folder on the Worklyn PC, so there is no address to clone
-                from. Use “Get a copy here”.
+                It lives in a folder on the Worklyn PC, so there is no address to clone. Use “Get a
+                copy here”.
               </p>
             )}
-            <p>Worklyn projects are Git repositories (GitHub, GitLab, Gitea, a private server).</p>
           </div>
         )}
       </div>

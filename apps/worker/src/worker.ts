@@ -3,9 +3,13 @@ import { cleanupWorkerData } from './cleanup.js';
 import { detectSignIns, signInsKey } from './sign-ins.js';
 import {
   ENGINES,
+  LIMITS_ENGINES,
   PROTOCOL_VERSION,
+  engineNames,
+  installCommand,
   type EngineAccount,
   type EngineId,
+  type PlanWindow,
   type SignIn,
   serverToWorkerSchema,
   type Assignment,
@@ -21,6 +25,7 @@ import { listFolders } from './folders.js';
 import { runSetupProject } from './setup-project.js';
 import { installedPlugins, installedSkills } from './harness.js';
 import { readEngineAccount } from './accounts.js';
+import { readPlanLimits } from './limits.js';
 import {
   allowedEngines,
   engineCommandsFromEnv,
@@ -75,6 +80,10 @@ const HEARTBEAT_MS = 15_000;
 const SIGN_IN_CHECK_MS = 10 * 60_000;
 /** How often the AI accounts are read again (D122): a few small config files. */
 const ACCOUNT_CHECK_MS = 60_000;
+/** An AI's plan limits (D199) are not asked again sooner than this, however many people look. */
+const LIMITS_FRESH_MS = 10_000;
+/** After a run, its AI's limits are read once more, but at most this often. */
+const LIMITS_AFTER_RUN_MS = 60_000;
 
 /**
  * Connects to the Worklyn server over WebSocket (outbound only), receives assignments,
@@ -142,6 +151,38 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
   // Who each AI is signed in as (D122): read at start (in the probe), then every minute, so
   // switching accounts shows without restarting the worker. Sent only when it changes.
   const readAccount = options.readAccount ?? ((id: EngineId) => readEngineAccount(id));
+  // How much of each AI's plan is used (D199): read when someone looks and after a run.
+  const limitReads = new Map<EngineId, { at: number; read: Promise<PlanWindow[] | null> }>();
+  const sendLimits = async (requestId: string | null, ids: EngineId[]) => {
+    const limits = await Promise.all(
+      ids.map(async (id) => {
+        let last = limitReads.get(id);
+        if (!last || Date.now() - last.at > LIMITS_FRESH_MS) {
+          last = {
+            at: Date.now(),
+            read: readPlanLimits(id, engineCommands[id]).catch(() => null),
+          };
+          limitReads.set(id, last);
+        }
+        const windows = await last.read;
+        return windows ? [{ id, windows, ageMs: Math.max(0, Date.now() - last.at) }] : [];
+      }),
+    );
+    if (stopped || !ready || !serverFeatures.has('plan-limits')) return;
+    send({ type: 'plan_limits', requestId, limits: limits.flat() });
+  };
+  const limitTimers = new Set<NodeJS.Timeout>();
+  const limitsAfterRun = (id: EngineId) => {
+    if (!serverFeatures.has('plan-limits') || !LIMITS_ENGINES.includes(id)) return;
+    if (Date.now() - (limitReads.get(id)?.at ?? 0) < LIMITS_AFTER_RUN_MS) return;
+    // A moment later: the run it just finished has to be counted first.
+    const timer = setTimeout(() => {
+      limitTimers.delete(timer);
+      void sendLimits(null, [id]);
+    }, 3_000);
+    timer.unref?.();
+    limitTimers.add(timer);
+  };
   let accounts: { id: EngineId; account: EngineAccount | null }[] | null = null;
   let sentAccounts = '';
   void probePromise.then((probe) => {
@@ -158,7 +199,11 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
           })),
         ),
       )
-      .then((list) => void (accounts = list))
+      .then((list) => {
+        // Another account has other limits: never answer with the last one's.
+        if (JSON.stringify(list) !== JSON.stringify(accounts)) limitReads.clear();
+        accounts = list;
+      })
       .catch(() => undefined);
   }, options.accountCheckMs ?? ACCOUNT_CHECK_MS);
   accountCheck.unref?.();
@@ -187,7 +232,9 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
     streamsText = probe.streamsText;
     installed = new Set(probe.installed.map((e) => e.id));
     for (const id of probe.tooOld) {
-      log.warn(`${ENGINES[id].name} is too old for Worklyn: update it (${ENGINES[id].install})`);
+      log.warn(
+        `${ENGINES[id].name} is too old for Worklyn: update it (${installCommand(id, process.platform === 'win32')})`,
+      );
     }
     if (probe.installed.length) {
       log.debug(
@@ -195,7 +242,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       );
     } else {
       log.warn(
-        'No coding AI was found on this machine. Install Claude Code, Codex or Gemini CLI (e.g. "npm install -g @anthropic-ai/claude-code"), run it once to sign in, then restart Worklyn.',
+        `No coding AI was found on this machine. Install ${engineNames()} (e.g. "npm install -g @anthropic-ai/claude-code"), run it once to sign in, then restart Worklyn.`,
       );
     }
   });
@@ -285,6 +332,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       });
     } finally {
       running.delete(a.executionId);
+      if (!a.check) limitsAfterRun(a.agent.engine);
     }
   };
 
@@ -345,6 +393,12 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
           else log.warn(r.error ?? 'Could not set the project up');
           send({ type: 'setup_project_result', requestId: msg.request.requestId, ...r });
         });
+        break;
+      case 'read_limits':
+        void sendLimits(
+          msg.requestId,
+          LIMITS_ENGINES.filter((id) => installed.has(id)),
+        );
         break;
       case 'list_folders':
         // Browse for a project folder on this computer (D128): folder names only.
@@ -422,6 +476,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
               if (helloAccounts) sentAccounts = JSON.stringify(helloAccounts);
               return signIns;
             }),
+            features: ['plan-limits'],
           },
           running: [...running.keys()],
         } satisfies WorkerToServer),
@@ -474,6 +529,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       clearInterval(heartbeat);
       clearInterval(signInCheck);
       clearInterval(accountCheck);
+      for (const timer of limitTimers) clearTimeout(timer);
       clearTimeout(cleanupStart);
       clearInterval(cleanupDaily);
       clearTimeout(reconnectTimer);

@@ -34,8 +34,7 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
       <SpotlightCard className="min-w-0 p-5">
         <h2 className="text-sm font-semibold">Try it</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          This task is part of a goal. Try the whole goal at once, with every merged task, and ship
-          it as one pull request.
+          It is part of a goal: try the whole goal at once.
         </p>
         <Button variant="outline" asChild className="mt-3 w-full">
           <Link to={`/goals/${task.goalId}`}>Open the goal</Link>
@@ -55,7 +54,7 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
         {task.status === 'accepted'
           ? task.prUrl
             ? 'Its pull request is open: ask for changes there.'
-            : 'Found a problem while trying it? Request changes sends it back to the agent, on the same branch.'
+            : 'Found a problem? Request changes sends it back to the agent.'
           : 'Run it like any branch before you accept it.'}
       </p>
 

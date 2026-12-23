@@ -135,7 +135,7 @@ export function GoalsPage() {
           <div>
             <div className="text-lg font-semibold">No goals yet</div>
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-              Describe an outcome. The Manager plans it, you approve, and the team builds it.
+              Describe an outcome. You approve the plan before work starts.
             </p>
           </div>
           {hasProjects ? (
@@ -193,7 +193,7 @@ export function GoalsPage() {
           ))}
         </SpotlightCard>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {shown.map((g, i) => (
             <motion.div
               key={g.id}

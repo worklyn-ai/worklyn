@@ -388,7 +388,7 @@ export function DashboardPage() {
         </SpotlightCard>
       </motion.section>
 
-      <motion.section variants={item} className="grid gap-4 lg:grid-cols-2">
+      <motion.section variants={item} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <GettingStarted
           serverOnline={status === 'online'}
           hasProject={projectCount > 0}

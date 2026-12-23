@@ -284,6 +284,8 @@ export type LiveEvent =
   | { type: 'execution.partial'; taskId: string; executionId: string; text: string }
   | { type: 'goal.updated'; goalId: string }
   | { type: 'workers.updated' }
+  /** New plan limits (D199) were read; who may see which is decided when they are asked for. */
+  | { type: 'limits.updated' }
   | { type: 'chat.updated'; conversationId: string }
   /** Automations and their runs changed (D110). */
   | { type: 'automations.updated' }

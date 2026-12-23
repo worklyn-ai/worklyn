@@ -37,8 +37,7 @@ function NoProjectYet() {
         <div>
           <h1 className="text-lg font-semibold">Add a project to start chatting</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Chats are about a project&apos;s code: agents read the repository to answer, and can
-            turn your ideas into tasks.
+            Agents read its code to answer, and turn your ideas into tasks.
           </p>
         </div>
         {isOwner ? (

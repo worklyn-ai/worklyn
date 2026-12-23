@@ -20,6 +20,7 @@ import { RECIPES, describeSteps, whenNext, type Recipe } from '@/components/auto
 import { RunStrip, RUN_STYLE } from '@/components/automations/run-history';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
+import { LearnMore } from '@/components/ui/info-tip';
 import { CardsLoading } from '@/components/ui/loading';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -60,8 +61,7 @@ export function AutomationsPage() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Automations</h1>
           <p className="mt-1 max-w-2xl text-muted-foreground">
-            Work that runs by itself. A quick check runs first without AI; the agents step in only
-            when something needs doing.
+            Work that runs by itself. <LearnMore page="flows" />
           </p>
         </div>
         <Button onClick={() => setTarget({ kind: 'new', describe: true })}>
@@ -99,11 +99,9 @@ export function AutomationsPage() {
               <h2 className="text-lg font-semibold">
                 {list.length ? 'More ideas' : 'Start from a recipe'}
               </h2>
-              <p className="text-sm text-muted-foreground">
-                Pick one and adjust it, or describe your own in a sentence.
-              </p>
+              <p className="text-sm text-muted-foreground">Pick one and adjust it.</p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {RECIPES.map((r, i) => (
                 <motion.div
                   key={r.id}

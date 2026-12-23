@@ -50,7 +50,7 @@ export function welcomeSteps(input: {
       {
         key: 'ai',
         label: 'Sign a coding AI in on it',
-        hint: 'Claude Code, Codex or Gemini CLI, signed in on that computer.',
+        hint: 'Claude Code, Codex, Gemini CLI or another one, signed in on that computer.',
         to: '/workers',
         done: withAi,
       },
@@ -73,7 +73,7 @@ export function welcomeSteps(input: {
         key: 'team',
         label: 'Invite your team',
         hint: 'Settings → Team. Each person signs in as themselves.',
-        to: '/settings',
+        to: '/settings/team',
         done: input.people > 1,
       },
     ];

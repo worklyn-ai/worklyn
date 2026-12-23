@@ -114,7 +114,7 @@ export function AgentDesigner({
         <FolderGit2 className="size-8 text-muted-foreground" aria-hidden />
         <p className="font-medium">Add a project first</p>
         <p className="max-w-sm text-sm text-muted-foreground">
-          The AI reads a project to tailor the agent to your code. You can also set one up yourself.
+          The AI reads it to fit the agent to your code.
         </p>
         <Button variant="outline" onClick={onManual}>
           <PencilLine className="size-4" />
@@ -134,8 +134,7 @@ export function AgentDesigner({
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Describe the agent you want</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              The AI drafts it from your words and your project. You check everything before it is
-              created.
+              You check everything before it is created.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               {EXAMPLES.map((e) => (

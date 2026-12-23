@@ -89,8 +89,7 @@ export function FixGoalCard({ goal }: { goal: Goal }) {
           Found a problem?
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Tried it and something&apos;s off? Say what&apos;s wrong. An agent fixes it on the goal
-          branch, with everything merged so far, before you ship.
+          Say what&apos;s wrong. An agent fixes it on the goal branch before you ship.
         </p>
         <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
           <Textarea

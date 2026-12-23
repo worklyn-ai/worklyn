@@ -40,6 +40,95 @@ export function engineStatus(overview: AiOverview | undefined, id: EngineId): st
   return 'Not installed';
 }
 
+/** How many of a machine's models show at once; typing narrows the rest. */
+const SHOWN_MODELS = 6;
+
+/** The models that match every word typed, best first: those whose own name matches. */
+export function matchModels(
+  models: string[],
+  query: string,
+  names: Record<string, string> = {},
+): string[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const found = models.filter((m) => hit(`${m} ${names[m] ?? ''}`));
+  const byName = (m: string) => hit(names[m] ?? m.slice(m.lastIndexOf('/') + 1));
+  return [...found.filter(byName), ...found.filter((m) => !byName(m))];
+}
+
+/** The models the machines reported (D195), with a search once there are more than a few. */
+export function ReportedModels({
+  engine,
+  models,
+  names,
+  value,
+  onPick,
+  render,
+}: {
+  engine: EngineId;
+  models: string[];
+  /** The AI's own names for them. */
+  names?: Record<string, string>;
+  value: string | null;
+  onPick: (model: string) => void;
+  /** One model's row, e.g. a menu item; a plain button when absent. */
+  render?: (model: string, name: string, provider: string) => ReactNode;
+}) {
+  const [query, setQuery] = useState('');
+  if (!models.length) return null;
+  // The picked one is always in view.
+  const found = matchModels(
+    value && models.includes(value) ? [value, ...models.filter((m) => m !== value)] : models,
+    query,
+    names,
+  );
+  return (
+    <div className="flex flex-col gap-0.5">
+      {models.length > SHOWN_MODELS && (
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          // Typing here must not jump around the menu.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') e.stopPropagation();
+            if (e.key === 'Enter' && query.trim() && found[0]) onPick(found[0]);
+          }}
+          placeholder={`Search ${models.length} models…`}
+          aria-label="Search models"
+          className="mb-1 h-8 w-full rounded-md border bg-transparent px-2 text-sm outline-none focus:border-foreground/30"
+        />
+      )}
+      {found.slice(0, SHOWN_MODELS).map((m) => {
+        const name = names?.[m] ?? modelLabel(engine, m);
+        const provider = m.slice(0, Math.max(0, m.indexOf('/')));
+        if (render) return render(m, name, provider);
+        return (
+          <button
+            key={m}
+            type="button"
+            title={m}
+            aria-pressed={m === value}
+            onClick={() => onPick(m)}
+            className="relative flex w-full items-center rounded-sm py-1.5 pr-2 pl-8 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent"
+          >
+            <span className="absolute left-2.5 flex size-4 items-center justify-center">
+              {m === value && <Check className="size-3.5" />}
+            </span>
+            <span className="truncate">{name}</span>
+            <span className="ml-auto shrink-0 pl-3 text-xs text-muted-foreground">{provider}</span>
+          </button>
+        );
+      })}
+      {found.length > SHOWN_MODELS && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          {found.length - SHOWN_MODELS} more: type to narrow them down
+        </p>
+      )}
+      {!found.length && <p className="px-2 py-1 text-xs text-muted-foreground">No model matches</p>}
+    </div>
+  );
+}
+
 /**
  * Pick a coding AI and model (D96): automatic, an AI with its own default model, or a model.
  * Shared by chats, tasks, agents and the workspace settings.
@@ -70,6 +159,7 @@ export function AiPicker({
 }) {
   const overview = useAiOverview().data;
   const [custom, setCustom] = useState('');
+  const [open, setOpen] = useState(false);
   const customEngine: EngineId = value.engine ?? overview?.automatic ?? 'claude';
   const customOk = MODEL_ID.test(custom.trim());
 
@@ -88,7 +178,7 @@ export function AiPicker({
   );
 
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         disabled={disabled}
         aria-label={`${title}: ${choiceShort(value)}`}
@@ -137,8 +227,15 @@ export function AiPicker({
           const engine = ENGINES[id];
           const status = engineStatus(overview, id);
           const missing = status === 'Not installed';
+          const info = overview?.engines.find((e) => e.id === id);
+          const reported = info?.models ?? [];
+          // Worklyn's own short list only while no machine has said what it has (D197).
+          const known = reported.length ? [] : engine.models;
           const extra =
-            value.engine === id && value.model && !engine.models.some((m) => m.id === value.model)
+            value.engine === id &&
+            value.model &&
+            !known.some((m) => m.id === value.model) &&
+            !reported.includes(value.model)
               ? value.model
               : null;
           return (
@@ -150,7 +247,18 @@ export function AiPicker({
                 <span className="ml-auto text-[11px] text-muted-foreground">{status}</span>
               </div>
               {item({ engine: id, model: null }, 'Default model', engine.vendor)}
-              {engine.models.map((m) => item({ engine: id, model: m.id }, m.label, m.hint))}
+              {known.map((m) => item({ engine: id, model: m.id }, m.label, m.hint))}
+              <ReportedModels
+                engine={id}
+                models={reported}
+                names={info?.modelNames}
+                value={value.engine === id ? value.model : null}
+                onPick={(model) => {
+                  onChange({ engine: id, model });
+                  setOpen(false);
+                }}
+                render={(model, name, provider) => item({ engine: id, model }, name, provider)}
+              />
               {extra && item({ engine: id, model: extra }, extra, 'Custom')}
             </div>
           );

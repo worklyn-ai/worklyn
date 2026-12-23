@@ -110,8 +110,7 @@ export function AutomationDesigner({
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Say what should happen</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              In your own words. The AI looks at your project to get the commands right; you check
-              everything before it is saved.
+              In your own words. You check everything before it is saved.
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               {EXAMPLES.map((e) => (

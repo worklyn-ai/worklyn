@@ -104,8 +104,8 @@ export function GitBlock() {
         )}
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground">
-        Optional: used when your computer is off, or isn’t signed in to the project’s host. Pull
-        requests you open are then pushed from here, as you.
+        Optional: pushes your pull requests, as you, when your computer is off or not signed in to
+        the host.
       </p>
 
       {git?.connected && !editing ? (

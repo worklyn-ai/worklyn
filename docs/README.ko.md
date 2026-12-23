@@ -37,7 +37,7 @@ npx worklyn@latest        # http://127.0.0.1:5690에서 최신 Worklyn 실행
 채팅창 속 코딩 AI가 손 빠른 요리사라면, Worklyn은 그 요리사가 일하는 주방입니다.
 
 - **역할을 나눈 AI 팀.** 매니저가 계획을 세우고 백엔드, 프런트엔드, QA, 보안 등 분야별 에이전트가 동시에 작업합니다. 필요한 역할을 직접 정의할 수도 있고, 에이전트가 읽고 쓰고 실행한 내용을 줄 단위로 볼 수 있습니다.
-- **이미 쓰는 AI를 함께 사용.** 각 도구에 본인 계정으로 로그인해 Claude Code, Codex, Gemini CLI를 함께 쓸 수 있습니다. 계획, 구현, 검토를 서로 다른 도구에 맡길 수도 있습니다.
+- **이미 쓰는 AI를 함께 사용.** 각 도구에 본인 계정으로 로그인해 Claude Code, Codex, Gemini CLI, Antigravity CLI, GitHub Copilot CLI를 함께 쓸 수 있고, OpenCode로 다른 모델도 쓸 수 있습니다. 계획, 구현, 검토를 서로 다른 도구에 맡길 수도 있습니다.
 - **결정권은 사람에게.** 계획은 승인을 기다리고, 변경 사항은 줄 단위로 검토하며, 모든 작업 시도의 기록을 남깁니다. 승인한 변경 사항은 본인의 Git 계정으로 풀 리퀘스트를 열어 제출합니다.
 - **내 컴퓨터에서 내 코드로.** Worklyn은 직접 호스팅하는 오픈소스입니다. 등록한 PC, 노트북, 서버에서 에이전트를 실행할 수 있고, 컴퓨터가 절전 모드에 들어가거나 재시작해도 작업 상태가 유지됩니다.
 - **기존 도구와 연동.** GitHub, GitLab, Jira, Linear, Notion, Sentry, Flow 및 모든 MCP 서버와 연결할 수 있습니다. 정해진 일정에 맞춰, 웹훅을 받았을 때, 또는 새 이슈가 생성됐을 때 자동화를 실행할 수 있습니다.
@@ -64,7 +64,7 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 
 `@latest`를 붙여 실행하세요. `npx worklyn`만 입력하면 npx가 처음 저장한 버전을 계속 사용합니다. 새 버전이 나오면 Worklyn이 터미널과 앱에서 알려 줍니다(`WORKLYN_UPDATE_CHECK=off`로 끌 수 있습니다).
 
-<http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
+<http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), [OpenCode](https://opencode.ai) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
 
 **Docker로 실행** (서버만 컨테이너에서 실행하며, 에이전트는 워커에서 실행합니다.)
 

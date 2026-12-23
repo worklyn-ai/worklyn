@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { LearnMore } from '@/components/ui/info-tip';
 import { Switch } from '@/components/ui/switch';
 import { AddWorkerSheet } from '@/components/workers/add-worker-sheet';
 import { errorMessage } from '@/lib/api';
@@ -402,7 +403,7 @@ export function WorkersPage() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Workers</h1>
           <p className="mt-1 text-muted-foreground">
-            Machines that run your agents. This machine is a worker out of the box.
+            Machines that run your agents. <LearnMore page="concepts#workers" />
           </p>
         </div>
         {isOwner && (
@@ -418,7 +419,7 @@ export function WorkersPage() {
       ) : workers.isError ? (
         <p className="text-sm text-destructive">{errorMessage(workers.error)}</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {workers.data.map((w, i) => (
             <motion.div
               key={w.id}
@@ -444,9 +445,8 @@ export function WorkersPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Revoke "{revoking?.name}"?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its credential stops working immediately and it is disconnected. A task it is running
-              is marked lost and can be retried on another worker. This cannot be undone; add the
-              machine again to reconnect it.
+              It is disconnected at once, and a task it is running is marked lost (you can retry it
+              on another worker). This cannot be undone; to reconnect it, add the machine again.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

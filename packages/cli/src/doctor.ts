@@ -1,6 +1,7 @@
 import { exec } from 'node:child_process';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { promisify } from 'node:util';
+import { engineNames } from '@worklyn/shared';
 import { paint } from '@worklyn/shared/log';
 import { findGitBash } from '@worklyn/worker/find-bash';
 
@@ -36,7 +37,7 @@ export function checkNodeVersion(version = process.version): CheckResult {
 }
 
 /** Commands probed by doctor. Fixed constants only: they are run through a shell. */
-type ProbedCommand = 'git' | 'claude' | 'codex' | 'gemini';
+type ProbedCommand = 'git' | 'claude' | 'codex' | 'gemini' | 'opencode' | 'agy' | 'copilot';
 
 async function commandVersion(command: ProbedCommand): Promise<string | null> {
   try {
@@ -65,12 +66,26 @@ export function checkGitBash(
   };
 }
 
+/** OpenCode works from version 2 (D195); version 1 is another package. */
+export function checkOpencode(version: string): CheckResult {
+  const ok = Number.parseInt(version, 10) >= 2;
+  return {
+    name: 'OpenCode',
+    ok,
+    detail: ok ? version : `${version} is too old: npm install -g @opencode/cli`,
+    required: false,
+  };
+}
+
 export async function runChecks(dataDir: string): Promise<CheckResult[]> {
-  const [git, claude, codex, gemini] = await Promise.all([
+  const [git, claude, codex, gemini, opencode, antigravity, copilot] = await Promise.all([
     commandVersion('git'),
     commandVersion('claude'),
     commandVersion('codex'),
     commandVersion('gemini'),
+    commandVersion('opencode'),
+    commandVersion('agy'),
+    commandVersion('copilot'),
   ]);
   // Agents need one coding AI (D96): list the ones installed, warn only when there are none.
   const ais: CheckResult[] = (
@@ -78,10 +93,13 @@ export async function runChecks(dataDir: string): Promise<CheckResult[]> {
       ['Claude Code', claude],
       ['Codex', codex],
       ['Gemini CLI', gemini],
+      ['Antigravity CLI', antigravity],
+      ['GitHub Copilot CLI', copilot],
     ] as const
   ).flatMap(([name, version]) =>
     version ? [{ name, ok: true, detail: version, required: false }] : [],
   );
+  if (opencode) ais.push(checkOpencode(opencode));
 
   let dataDirOk = true;
   try {
@@ -101,8 +119,7 @@ export async function runChecks(dataDir: string): Promise<CheckResult[]> {
           {
             name: 'Coding AI',
             ok: false,
-            detail:
-              'none found: install Claude Code, Codex or Gemini CLI — agents cannot run on this machine',
+            detail: `none found: install ${engineNames()} — agents cannot run on this machine`,
             required: false,
           },
         ]),

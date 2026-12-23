@@ -42,11 +42,13 @@ function NavEntry({
   index,
   badge = 0,
   collapsed,
+  roomy,
 }: {
   item: NavItem;
   index: number;
   badge?: number;
   collapsed: boolean;
+  roomy: boolean;
 }) {
   const end = item.to === '/' || item.to === '/chat';
   // Worked out here rather than through NavLink's className/children functions: the
@@ -66,7 +68,7 @@ function NavEntry({
           aria-label={collapsed ? item.label : undefined}
           className={cn(
             'group relative flex items-center rounded-xl text-sm outline-none transition-colors',
-            collapsed ? 'size-10 justify-center' : 'h-9 gap-3 px-3',
+            collapsed ? 'size-10 justify-center' : cn('gap-3 px-3', roomy ? 'h-11' : 'h-9'),
             'focus-visible:ring-2 focus-visible:ring-ring/60',
             isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
             !isActive && collapsed && 'hover:bg-accent/70',
@@ -148,12 +150,67 @@ function SidebarGlyph({ className }: { className?: string }) {
 const toggleClass =
   'group flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60';
 
-export function AppSidebar({ status, version }: { status: ServerStatus; version?: string }) {
-  const [open, setOpen] = useSidebarOpen();
-  const collapsed = !open;
+/** Everything the menu lists; `roomy` has taller rows, for a finger. */
+export function SidebarNav({
+  collapsed = false,
+  roomy = false,
+}: {
+  collapsed?: boolean;
+  roomy?: boolean;
+}) {
   const approvalCount = useApprovals().data?.length ?? 0;
   const workspace = NAV_ITEMS.filter((i) => i.section === 'workspace');
   const system = NAV_ITEMS.filter((i) => i.section === 'system');
+  return (
+    <nav
+      className={cn(
+        'mt-8 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto [scrollbar-width:thin]',
+        collapsed ? 'items-center gap-3' : '-mx-1 px-1',
+      )}
+      aria-label="Main"
+    >
+      <div>
+        <SectionTitle collapsed={collapsed}>Workspace</SectionTitle>
+        <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
+          {workspace.map((item, i) => (
+            <NavEntry
+              key={item.to}
+              item={item}
+              index={i}
+              collapsed={collapsed}
+              roomy={roomy}
+              badge={item.to === '/approvals' ? approvalCount : 0}
+            />
+          ))}
+        </ul>
+      </div>
+      <div>
+        <SectionTitle collapsed={collapsed}>System</SectionTitle>
+        <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
+          {system.map((item, i) => (
+            <NavEntry
+              key={item.to}
+              item={item}
+              index={workspace.length + i}
+              collapsed={collapsed}
+              roomy={roomy}
+            />
+          ))}
+        </ul>
+      </div>
+      {!collapsed && (
+        <>
+          <ChatRecents />
+          <StatusCounters />
+        </>
+      )}
+    </nav>
+  );
+}
+
+export function AppSidebar({ status, version }: { status: ServerStatus; version?: string }) {
+  const [open, setOpen] = useSidebarOpen();
+  const collapsed = !open;
 
   return (
     <aside
@@ -200,47 +257,7 @@ export function AppSidebar({ status, version }: { status: ServerStatus; version?
         </div>
       )}
 
-      <nav
-        className={cn(
-          'mt-8 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto [scrollbar-width:thin]',
-          collapsed ? 'items-center gap-3' : '-mx-1 px-1',
-        )}
-        aria-label="Main"
-      >
-        <div>
-          <SectionTitle collapsed={collapsed}>Workspace</SectionTitle>
-          <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
-            {workspace.map((item, i) => (
-              <NavEntry
-                key={item.to}
-                item={item}
-                index={i}
-                collapsed={collapsed}
-                badge={item.to === '/approvals' ? approvalCount : 0}
-              />
-            ))}
-          </ul>
-        </div>
-        <div>
-          <SectionTitle collapsed={collapsed}>System</SectionTitle>
-          <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
-            {system.map((item, i) => (
-              <NavEntry
-                key={item.to}
-                item={item}
-                index={workspace.length + i}
-                collapsed={collapsed}
-              />
-            ))}
-          </ul>
-        </div>
-        {!collapsed && (
-          <>
-            <ChatRecents />
-            <StatusCounters />
-          </>
-        )}
-      </nav>
+      <SidebarNav collapsed={collapsed} />
 
       <div className={cn('flex flex-col gap-2 border-t pt-3', collapsed && 'items-center')}>
         {collapsed ? (

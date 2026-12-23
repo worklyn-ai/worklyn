@@ -40,7 +40,7 @@ export function ServiceToolFields({
   }
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Pick
           aria-label="Service"
           value={value.serviceId}
@@ -82,7 +82,10 @@ export function ServiceToolFields({
       {argNames.length > 0 && (
         <div className="flex flex-col gap-2">
           {argNames.map((name) => (
-            <label key={name} className="grid items-center gap-2 sm:grid-cols-[9rem_1fr]">
+            <label
+              key={name}
+              className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[9rem_1fr]"
+            >
               <span className="truncate font-mono text-xs text-muted-foreground">{name}</span>
               <Input
                 value={value.args[name] ?? ''}

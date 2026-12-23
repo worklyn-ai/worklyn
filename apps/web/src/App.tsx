@@ -118,7 +118,7 @@ const routes: [string, ComponentType][] = [
   ['chat', ChatPage],
   ['projects/:id', ProjectDetailPage],
   ['chat/:id', ChatPage],
-  ['settings', SettingsPage],
+  ['settings/:section?', SettingsPage],
   // Usage (D131): opened from Settings → Coding AI, not the sidebar.
   ['usage', UsagePage],
   ['*', ComingSoonPage],

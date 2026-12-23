@@ -1,4 +1,11 @@
-import type { Usage, UsageTotals } from '@worklyn/shared';
+import {
+  LIMITS_ENGINES,
+  type PlanLimit,
+  type PlanLimits,
+  type Usage,
+  type UsageTotals,
+} from '@worklyn/shared';
+import { accountKey, storedEngines } from './ai.js';
 import type { Scope } from './context.js';
 
 /* ---------- Usage (D131): what the AI did and what it cost ---------- */
@@ -41,6 +48,9 @@ const ENGINE_NAMES: Record<string, string> = {
   claude: 'Claude Code',
   codex: 'Codex',
   gemini: 'Gemini CLI',
+  opencode: 'OpenCode',
+  antigravity: 'Antigravity CLI',
+  copilot: 'GitHub Copilot CLI',
 };
 
 /** A run that stopped at its agent's turn limit (D130). */
@@ -201,5 +211,89 @@ export async function readUsage(
           (r) => r.worker_name ?? 'Unknown machine',
         )
       : null,
+  };
+}
+
+/* ---------- Plan limits (D199): how much of each AI plan is used ---------- */
+
+/** The machines whose plan limits a view shows: your own, or everyone's (owners). */
+async function limitMachines(scope: Scope, view: 'me' | 'team') {
+  if (view === 'me' && !scope.actor.id) return [];
+  let query = scope.db
+    .selectFrom('workers as w')
+    .leftJoin('users as u', 'u.id', 'w.owner_user_id')
+    .select([
+      'w.id',
+      'w.name',
+      'w.engines',
+      'w.claude_version',
+      'w.owner_user_id as owner_id',
+      'u.name as owner_name',
+    ])
+    .where('w.organization_id', '=', scope.orgId)
+    .where('w.revoked_at', 'is', null)
+    .orderBy('w.created_at');
+  if (view === 'me') query = query.where('w.owner_user_id', '=', scope.actor.id);
+  return query.execute();
+}
+
+export const limitMachineIds = async (scope: Scope, view: 'me' | 'team') =>
+  (await limitMachines(scope, view)).map((w) => w.id);
+
+const BEST = { online: 0, old: 1, offline: 2 };
+
+/**
+ * The last plan limits read (D199), per person and AI account: machines signed in alike share
+ * one, with the newest reading. Whose account it is stays with the machine's owner (D97).
+ */
+export async function readPlanLimits(
+  scope: Scope,
+  view: 'me' | 'team',
+  statusOf: (workerId: string) => PlanLimit['status'],
+): Promise<PlanLimits> {
+  const people = new Map<string | null, { name: string; accounts: Map<string, PlanLimit> }>();
+  for (const w of await limitMachines(scope, view)) {
+    let person = people.get(w.owner_id);
+    if (!person) {
+      person = { name: w.owner_name ?? '', accounts: new Map() };
+      people.set(w.owner_id, person);
+    }
+    const status = statusOf(w.id);
+    for (const e of storedEngines(w.engines, w.claude_version)) {
+      if (!LIMITS_ENGINES.includes(e.id)) continue;
+      // Without a known account, two machines may not share one.
+      const account = e.account?.email ? accountKey(e) : w.id;
+      const seen = person.accounts.get(`${e.id}:${account}`);
+      if (!seen) {
+        person.accounts.set(`${e.id}:${account}`, {
+          key: `${e.id}:${w.id}`,
+          engine: e.id,
+          plan: e.account?.plan ?? null,
+          machines: [w.name],
+          status,
+          at: e.limits?.at ?? null,
+          windows: e.limits?.windows ?? [],
+        });
+        continue;
+      }
+      seen.machines.push(w.name);
+      if (BEST[status] < BEST[seen.status]) seen.status = status;
+      if (e.limits && (!seen.at || e.limits.at > seen.at)) {
+        seen.at = e.limits.at;
+        seen.windows = e.limits.windows;
+      }
+    }
+  }
+  const order = (id: string | null) => (id === null ? 2 : id === scope.actor.id ? 0 : 1);
+  return {
+    people: [...people]
+      .filter(([, p]) => p.accounts.size > 0)
+      .sort(([a, p], [b, q]) => order(a) - order(b) || p.name.localeCompare(q.name))
+      .map(([id, p]) => ({
+        person: id === null ? null : { id, name: p.name },
+        limits: [...p.accounts.values()].sort(
+          (a, b) => LIMITS_ENGINES.indexOf(a.engine) - LIMITS_ENGINES.indexOf(b.engine),
+        ),
+      })),
   };
 }

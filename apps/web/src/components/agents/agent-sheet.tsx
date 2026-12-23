@@ -577,10 +577,10 @@ function AgentForm({
             <div className="flex flex-col gap-2.5 rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5">
               <p className="flex items-center gap-2 text-sm font-medium">
                 <Sparkles className="size-4 text-primary" aria-hidden />
-                Drafted with AI: check it, then create it
+                Drafted with AI
               </p>
               <p className="text-xs text-muted-foreground">
-                Read its instructions and what it may do. Change anything you like.
+                Check its instructions and what it may do before you create it.
               </p>
               <DraftAbilities tools={values.allowedTools} />
             </div>
@@ -666,7 +666,7 @@ function AgentForm({
           </Section>
 
           <Section title="Identity">
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <Field id="name" label="Name" error={errors.name}>
                 <Input
                   id="name"
@@ -680,7 +680,7 @@ function AgentForm({
                 id="role"
                 label="Works as"
                 error={errors.role}
-                {...(custom && { hint: 'Tasks, plans and reviews treat it as this role.' })}
+                {...(custom && { info: 'Tasks, plans and reviews treat it as this role.' })}
               >
                 {custom ? (
                   <Pick
@@ -706,7 +706,7 @@ function AgentForm({
           </Section>
 
           <Section title="Brain">
-            <div className="grid gap-5 sm:grid-cols-[1fr_1fr_7rem]">
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-[1fr_1fr_7rem]">
               <Field id="model" label="AI and model" error={errors.model || errors.engine}>
                 <AiPicker
                   variant="field"
@@ -752,7 +752,12 @@ function AgentForm({
                   ))}
                 </div>
               </Field>
-              <Field id="maxTurns" label="Max turns" error={errors.maxTurns}>
+              <Field
+                id="maxTurns"
+                label="Max turns"
+                error={errors.maxTurns}
+                info="The most steps it takes in one run. Then it stops, with its work so far kept."
+              >
                 <Input
                   id="maxTurns"
                   type="number"
@@ -766,8 +771,7 @@ function AgentForm({
             </div>
             {values.thinking === 'deep' && (
               <p className="-mt-2 text-xs text-muted-foreground">
-                Deep think gives the agent a large thinking budget: better on hard problems, slower,
-                and it costs more.
+                Better on hard problems. Slower, and it costs more.
               </p>
             )}
           </Section>
@@ -777,7 +781,8 @@ function AgentForm({
               id="allowedTools"
               label="Allowed tools"
               error={toolsError}
-              hint="Claude Code tools this agent may use, e.g. Bash(npm test:*). Codex and Gemini CLI follow only whether it may change files."
+              hint="Other AIs than Claude Code follow only whether it may change files."
+              info="Claude Code tools it may use, e.g. Bash(npm test:*) for one command."
             >
               <ToolsInput
                 id="allowedTools"
@@ -833,7 +838,7 @@ function AgentForm({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {agent?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its tasks are kept; any of them not started yet run with the built-in{' '}
+              Its tasks are kept. Those not started yet run with the built-in{' '}
               {agent ? AGENT_ROLE_LABELS[agent.role] : ''} instead. This can&apos;t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -651,6 +651,13 @@ export const aiOverviewSchema = z.object({
       /** Machines that had it when last seen. */
       machines: z.number(),
       versions: z.array(z.string()),
+      /**
+       * Models reported by your own and the shared machines (D195, D197); empty when none could
+       * say.
+       */
+      models: z.array(z.string()),
+      /** The AI's own names for them, by id. */
+      modelNames: z.record(z.string(), z.string()),
       /** Every online machine that has it is paused after a usage limit. */
       paused: z.boolean(),
       /** Your own machines that have it, with the account it is signed in as (D97). */

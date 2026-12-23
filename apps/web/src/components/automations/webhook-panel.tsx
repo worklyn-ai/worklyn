@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, Loader2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Automation } from '@worklyn/shared';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { errorMessage } from '@/lib/api';
 import { useNewWebhookSecret } from '@/lib/queries';
@@ -61,11 +62,13 @@ export function WebhookPanel({
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-4">
       <div>
-        <p className="text-sm font-medium">Only when it contains (optional)</p>
-        <p className="text-xs text-muted-foreground">
-          Text in the event name or the body, like <span className="font-mono">pull_request</span>{' '}
-          or <span className="font-mono">opened</span>. Empty: every call.
-        </p>
+        <div className="flex items-center gap-1">
+          <p className="text-sm font-medium">Only when it contains (optional)</p>
+          <InfoTip about="the filter">
+            Text in the event name or the body, like <span className="font-mono">opened</span>.
+            Empty: every call.
+          </InfoTip>
+        </div>
         <Input
           aria-label="Only when it contains"
           value={filter}
@@ -80,26 +83,30 @@ export function WebhookPanel({
       {saved ? (
         <div className="flex flex-col gap-3 border-t pt-3">
           <div>
-            <p className="text-sm font-medium">Address</p>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Paste it as the webhook URL in GitHub, GitLab, Gitea or any service.
-            </p>
+            <div className="mb-2 flex items-center gap-1">
+              <p className="text-sm font-medium">Address</p>
+              <InfoTip about="the address">
+                Paste it as the webhook URL in GitHub, GitLab, Gitea or any service.
+              </InfoTip>
+            </div>
             <CopyValue value={`${window.location.origin}${saved.path}`} label="the address" />
             {LOCAL_ONLY && (
               <p className="mt-2 flex gap-1.5 text-xs text-amber-700 dark:text-warning">
                 <TriangleAlert className="mt-px size-3.5 shrink-0" />
-                This address only works on this computer. For services on the internet, give Worklyn
-                a public address (WORKLYN_PUBLIC_URL or a tunnel).
+                It only works on this computer. Services on the internet need a public address
+                (WORKLYN_PUBLIC_URL or a tunnel).
               </p>
             )}
           </div>
           <div>
-            <p className="text-sm font-medium">Secret</p>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Calls without it are refused. Use it as the webhook secret (GitHub, Gitea), the secret
-              token (GitLab), or send <span className="font-mono">Authorization: Bearer</span> with
-              it.
-            </p>
+            <div className="flex items-center gap-1">
+              <p className="text-sm font-medium">Secret</p>
+              <InfoTip about="the secret">
+                Use it as the webhook secret (GitHub, Gitea) or the secret token (GitLab), or send{' '}
+                <span className="font-mono">Authorization: Bearer</span> with it.
+              </InfoTip>
+            </div>
+            <p className="mb-2 text-xs text-muted-foreground">Calls without it are refused.</p>
             {secret ? (
               <>
                 <CopyValue value={secret} label="the secret" />
@@ -130,7 +137,7 @@ export function WebhookPanel({
             )}
             {saved.hasSecret && !secret && (
               <p className="mt-1.5 text-xs text-muted-foreground">
-                It has a secret. A new one replaces it straight away.
+                A new one replaces the old one straight away.
               </p>
             )}
           </div>

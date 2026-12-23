@@ -243,8 +243,7 @@ function HarnessAgentsBody({ project }: { project: Project }) {
       <SheetHeader className="border-b">
         <SheetTitle>Harness agents · {project.name}</SheetTitle>
         <SheetDescription>
-          Agents defined in this repo's <code>.claude/agents</code> folder. Pick one for a Worklyn
-          role and that role follows it on this project's tasks.
+          Pick an agent from this repo's <code>.claude/agents</code> for a Worklyn role.
         </SheetDescription>
       </SheetHeader>
 
@@ -266,8 +265,8 @@ function HarnessAgentsBody({ project }: { project: Project }) {
             )}
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Read from <span className="font-mono">{project.defaultBranch}</span>. Importing takes a
-            snapshot; import again after the file changes.
+            From <span className="font-mono">{project.defaultBranch}</span>. Import again after the
+            file changes.
           </p>
 
           <AnimatePresence mode="wait" initial={false}>

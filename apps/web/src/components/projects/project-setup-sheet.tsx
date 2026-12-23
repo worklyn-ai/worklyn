@@ -114,9 +114,7 @@ function SetupBody({ project, onClose }: { project: Project; onClose: () => void
       <SheetHeader className="border-b">
         <SheetTitle>Set up for agents</SheetTitle>
         <SheetDescription>
-          Give the agents working on {project.name} a guide, your docs, reference projects, a
-          harness and plugins. Files arrive as a task you review, never straight on{' '}
-          {project.defaultBranch}.
+          Files arrive as a task you review, never straight on {project.defaultBranch}.
         </SheetDescription>
       </SheetHeader>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 *:shrink-0">
@@ -172,11 +170,11 @@ export function AgentSetupCard({ project }: { project: Project }) {
           <Wand2 className="size-4 text-primary" />
           Agent setup
         </h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {ready
-            ? 'What agents get from this repository.'
-            : 'Agents work better with a project guide (CLAUDE.md), your docs and a harness.'}
-        </p>
+        {!ready && (
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Agents work better with a guide, your docs and a harness.
+          </p>
+        )}
         <div className="mt-2">
           {info.isPending ? (
             <Shimmer className="h-6 w-72" />

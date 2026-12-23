@@ -95,7 +95,13 @@ describe('coding AIs beyond Claude Code (D96)', () => {
       enabled: true,
       dataDir: mkdtempSync(join(tmpdir(), 'worklyn-data-')),
       claudeCommand: fixture('fake-claude.mjs'),
-      engineCommands: { codex: fixture('fake-codex.mjs'), gemini: fixture('fake-gemini.mjs') },
+      engineCommands: {
+        codex: fixture('fake-codex.mjs'),
+        gemini: fixture('fake-gemini.mjs'),
+        opencode: fixture('fake-opencode.mjs'),
+        antigravity: fixture('fake-antigravity.mjs'),
+        copilot: fixture('fake-copilot.mjs'),
+      },
       engines,
     });
     app = await buildApp({ db: handle.db, localWorker: worker });
@@ -136,6 +142,9 @@ describe('coding AIs beyond Claude Code (D96)', () => {
         ['claude', 1, '9.9.9'],
         ['codex', 1, '0.99.0'],
         ['gemini', 1, '0.40.0'],
+        ['opencode', 0, undefined],
+        ['antigravity', 0, undefined],
+        ['copilot', 0, undefined],
       ]);
       const [machine] = await api<Worker[]>('GET', '/api/workers');
       expect(machine!.engines.map((e) => e.id)).toEqual(['claude', 'codex', 'gemini']);
@@ -306,6 +315,145 @@ describe('coding AIs beyond Claude Code (D96)', () => {
       expect(overview.engines.find((e) => e.id === 'gemini')).toMatchObject({
         online: 0,
         machines: 0,
+      });
+    });
+  });
+
+  describe('with Antigravity and Copilot installed (D196)', () => {
+    beforeEach(() => start(['antigravity', 'copilot']));
+
+    it('runs them only when picked: work changes files, chats do not', async () => {
+      const overview = await api<AiOverview>('GET', '/api/ai');
+      expect(overview.automatic).toBeNull();
+      const task = await newTask();
+      const queued = await waitFor(
+        () => api<Task>('GET', `/api/tasks/${task.id}`),
+        (t) => !!t.latestExecution?.waitReason,
+      );
+      expect(queued.latestExecution?.waitReason).toContain(
+        'Antigravity CLI or GitHub Copilot CLI is never picked automatically',
+      );
+
+      for (const engine of ['antigravity', 'copilot'] as const) {
+        const done = await settled((await newTask({ ai: { engine, model: null } })).id);
+        expect(done.status).toBe('review');
+        expect(done.latestExecution?.engine).toBe(engine);
+        expect(done.latestExecution?.changes.map((c) => c.path)).toEqual([`${engine}.txt`]);
+
+        const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+        for (const count of [2, 4]) {
+          await api('POST', `/api/conversations/${conv.id}/messages`, {
+            content: 'What is here?',
+            ai: { engine, model: null },
+          });
+          const detail = await waitFor(
+            () => api<ConversationDetail>('GET', `/api/conversations/${conv.id}`),
+            (d) => d.messages.length === count && d.messages.at(-1)?.status === 'done',
+          );
+          expect(detail.messages.at(-1)!.content).toContain(
+            engine === 'copilot' ? 'deny=shell,write,memory' : 'commands=false',
+          );
+        }
+      }
+    });
+  });
+
+  describe('with Codex reporting its models (D197)', () => {
+    beforeEach(() => start(['codex']));
+
+    it('offers what it reported, and still runs a model typed in', async () => {
+      const overview = await api<AiOverview>('GET', '/api/ai');
+      expect(overview.engines.find((e) => e.id === 'codex')).toMatchObject({
+        models: ['gpt-9-astra', 'o9-mini'],
+        modelNames: { 'o9-mini': 'O9 Mini' },
+      });
+      const typed = { engine: 'codex', model: 'gpt-reserve' } as const;
+      const task = await settled((await newTask({ ai: typed })).id);
+      expect(task.status).toBe('review');
+      expect(task.latestExecution).toMatchObject(typed);
+    });
+  });
+
+  describe('with OpenCode installed (D195)', () => {
+    beforeEach(() => start(['opencode']));
+
+    it('is never picked automatically, and says so', async () => {
+      const overview = await api<AiOverview>('GET', '/api/ai');
+      expect(overview.automatic).toBeNull();
+      expect(overview.engines.find((e) => e.id === 'opencode')).toMatchObject({
+        online: 1,
+        versions: ['2.6.7'],
+        models: ['huggingface/zai-org/GLM-5.3', 'ollama/qwen3:8b'],
+      });
+      const task = await newTask();
+      const queued = await waitFor(
+        () => api<Task>('GET', `/api/tasks/${task.id}`),
+        (t) => !!t.latestExecution?.waitReason,
+      );
+      expect(queued.latestExecution?.waitReason).toContain('never picked automatically');
+    });
+
+    it('runs the model a task picked, and waits when no machine has it', async () => {
+      const task = await settled(
+        (await newTask({ ai: { engine: 'opencode', model: 'ollama/qwen3:8b' } })).id,
+      );
+      expect(task.status).toBe('review');
+      expect(task.latestExecution).toMatchObject({ engine: 'opencode', model: 'ollama/qwen3:8b' });
+      expect(task.latestExecution?.changes.map((c) => c.path)).toEqual(['opencode.txt']);
+
+      const other = await newTask({ ai: { engine: 'opencode', model: 'openai/gpt-6-luna' } });
+      const queued = await waitFor(
+        () => api<Task>('GET', `/api/tasks/${other.id}`),
+        (t) => !!t.latestExecution?.waitReason,
+      );
+      expect(queued.latestExecution?.waitReason).toContain('has the model openai/gpt-6-luna');
+    });
+
+    it('answers chats without changing anything, each time with the whole conversation', async () => {
+      const conv = await api<Conversation>('POST', '/api/conversations', { projectId });
+      const ask = async (content: string, count: number) => {
+        await api('POST', `/api/conversations/${conv.id}/messages`, {
+          content,
+          ai: { engine: 'opencode', model: null },
+        });
+        return waitFor(
+          () => api<ConversationDetail>('GET', `/api/conversations/${conv.id}`),
+          (d) => d.messages.length === count && d.messages.at(-1)?.status === 'done',
+        );
+      };
+      for (const [question, count] of [
+        ['What is here?', 2],
+        ['And now?', 4],
+      ] as const) {
+        const detail = await ask(question, count);
+        expect(detail.messages.at(-1)!.content).toContain('agent=worklyn model=default auto=false');
+      }
+    });
+
+    it("keeps a teammate's own machine's models to that person", async () => {
+      const other = 'someone-else';
+      const now = new Date().toISOString();
+      await handle.db
+        .insertInto('users')
+        .values({
+          id: other,
+          organization_id: (
+            await handle.db.selectFrom('organizations').select('id').executeTakeFirstOrThrow()
+          ).id,
+          role: 'member',
+          avatar_id: null,
+          updated_at: now,
+          email: 'other@example.test',
+          name: 'Other',
+          password_hash: 'x',
+          created_at: now,
+        })
+        .execute();
+      await handle.db.updateTable('workers').set({ owner_user_id: other }).execute();
+      const overview = await api<AiOverview>('GET', '/api/ai');
+      expect(overview.engines.find((e) => e.id === 'opencode')).toMatchObject({
+        machines: 1,
+        models: [],
       });
     });
   });

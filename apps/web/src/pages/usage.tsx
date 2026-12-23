@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { ArrowLeft, ArrowUpRight, Ban, CircleAlert, Coins, Hash, Laptop, Zap } from 'lucide-react';
 import type { EngineId, Usage, UsageTotals } from '@worklyn/shared';
 import { AiLogo } from '@/components/ai/ai-logo';
+import { PlanLimitsCard } from '@/components/ai/plan-limits';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { CardsLoading } from '@/components/ui/loading';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -11,8 +12,8 @@ import { useIsOwner, useMe, useUsage, useWorkers } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /*
- * Usage (D131): what the AI ran and what it cost, from Worklyn's own records. No AI is asked,
- * nothing runs on anyone's computer. Yours: work that ran on your machines, with your AI
+ * Usage (D131): what the AI ran and what it cost, from Worklyn's own records, below how much of
+ * each AI's plan is used (D199), which the AIs themselves say. Yours: work that ran on your machines, with your AI
  * account. Owners also see the team.
  */
 
@@ -111,7 +112,7 @@ function Stat({
 
 function Totals({ t }: { t: UsageTotals }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Stat icon={Coins} label="Cost" value={money(t.costUsd)} hint="As the AI reported it" />
       <Stat
         icon={Hash}
@@ -293,8 +294,7 @@ function MyMachines() {
   if (!mine.length) {
     return (
       <p className="text-xs text-muted-foreground">
-        No machine is yours yet, so nothing ran on your AI account. An owner sets whose machine it
-        is on the Workers page.
+        No machine is yours yet. An owner sets that on the Workers page.
       </p>
     );
   }
@@ -352,7 +352,7 @@ export function UsagePage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link
-            to="/settings#ai"
+            to="/settings/ai"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="size-3" /> Coding AI
@@ -360,8 +360,8 @@ export function UsagePage() {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Usage</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {view === 'team'
-              ? "What every machine ran, with its own AI account. From Worklyn's records: no AI is asked."
-              : "What ran on your machines, with your AI account. From Worklyn's records: no AI is asked."}
+              ? 'What every machine ran, with its own AI account.'
+              : 'What ran on your machines, with your AI account.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -385,6 +385,8 @@ export function UsagePage() {
         </div>
       </div>
 
+      <PlanLimitsCard view={owner ? view : 'me'} />
+
       {view === 'me' && <MyMachines />}
 
       {usage.isPending ? (
@@ -404,7 +406,7 @@ export function UsagePage() {
             </p>
           )}
           <DayChart usage={data} range={range} />
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {data.byPerson && <Breakdown title="By person (whose machine)" rows={data.byPerson} />}
             {data.byMachine && (
               <Breakdown
