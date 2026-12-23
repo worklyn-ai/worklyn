@@ -28,6 +28,7 @@ import {
 } from '@/components/projects/agent-setup-fields';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import {
@@ -78,19 +79,19 @@ const SOURCES: { value: Source; label: string; description: string; icon: Lucide
   {
     value: 'fresh',
     label: 'Start fresh',
-    description: 'A new repository, made here. Describe it, and agents start building.',
+    description: 'A new repository. Describe it, and agents start building.',
     icon: Sparkles,
   },
   {
     value: 'git',
     label: 'Git repository',
-    description: 'From GitHub, GitLab, Bitbucket or your own git server.',
+    description: 'GitHub, GitLab, Bitbucket or your own server.',
     icon: Globe,
   },
   {
     value: 'folder',
     label: 'Folder on this PC',
-    description: 'Any folder on the computer that runs Worklyn, in git or not yet.',
+    description: 'On the computer that runs Worklyn, in git or not.',
     icon: FolderGit2,
   },
 ];
@@ -104,20 +105,16 @@ function FolderNotes({ found }: { found: RepoInspection }) {
   const note = (text: string) => <span className="text-foreground/80">{text}</span>;
   if (found.git === 'none') {
     return note(
-      'Not in git yet. When you add it, Worklyn starts tracking it with git for you: a hidden .git folder, a .gitignore if it has none, and a first commit. Your files stay as they are, and your own edits are saved before each piece of work starts.',
+      'Not in git yet. Worklyn adds a hidden .git folder, a .gitignore if there is none, and a first commit. Your files stay as they are; your edits are committed before each piece of work.',
     );
   }
   if (found.git === 'no-commits') {
-    return note(
-      'This repository has no commits yet: Worklyn makes the first one with what is there.',
-    );
+    return note('No commits yet: Worklyn makes the first one with what is there.');
   }
   return (
     <>
       {found.insideRepo &&
-        note(
-          `This folder is inside the git repository at ${found.insideRepo}: that whole repository becomes the project.`,
-        )}
+        note(`Inside the repository at ${found.insideRepo}: all of it becomes the project.`)}
       {found.uncommitted > 0 &&
         note(
           `${found.uncommitted} ${found.uncommitted === 1 ? 'file has' : 'files have'} changes that aren't committed. Agents start from your last commit, so commit what they should see.`,
@@ -321,9 +318,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
     <>
       <SheetHeader className="border-b">
         <SheetTitle>New project</SheetTitle>
-        <SheetDescription>
-          Start from nothing, or bring code you have. Then give the agents what they need.
-        </SheetDescription>
+        <SheetDescription>Start fresh, or bring code you have.</SheetDescription>
         <ol className="mt-2 flex items-center gap-2 text-xs" aria-label="Steps">
           {STEPS.map((s, i) => (
             <li key={s.key} className="flex items-center gap-2">
@@ -364,10 +359,6 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
               </span>
             </button>
           ))}
-          <p className="mt-2 text-xs text-muted-foreground">
-            Any project can be set up for agents later too: CLAUDE.md, docs, reference projects, a
-            harness, plugins.
-          </p>
         </div>
       )}
 
@@ -403,7 +394,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
               id="parent"
               label="Where"
               error={freshErrors.parent}
-              hint="A folder on the PC that runs Worklyn. The new repository goes inside it."
+              info="A folder on the PC that runs Worklyn. The new repository goes inside it."
             >
               <div className="flex gap-2">
                 <Input
@@ -462,7 +453,7 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
                         id="remoteUrl"
                         label="Empty remote repository"
                         error={freshErrors.remoteUrl}
-                        hint="Create an empty repository on GitHub or GitLab and paste its URL: it becomes origin, and pull requests go there."
+                        info="Create an empty repository on GitHub or GitLab and paste its URL. It becomes origin, and pull requests go there."
                       >
                         <Input
                           id="remoteUrl"
@@ -696,10 +687,7 @@ function ProjectForm({
       {!flow && (
         <SheetHeader className="border-b">
           <SheetTitle>{isEdit ? 'Edit project' : 'New project'}</SheetTitle>
-          <SheetDescription>
-            A project connects Worklyn to one git repository. Workers clone it with their own git
-            credentials.
-          </SheetDescription>
+          <SheetDescription>One git repository your agents work in.</SheetDescription>
         </SheetHeader>
       )}
 
@@ -761,6 +749,11 @@ function ProjectForm({
             id="repoUrl"
             label={source === 'git' ? 'Repository URL' : 'Project folder'}
             error={errors.repoUrl}
+            info={
+              source === 'git'
+                ? 'Workers clone it with their own git sign-in.'
+                : 'Not in git yet? Worklyn sets that up.'
+            }
             hint={
               inspect.isPending ? (
                 <span className="inline-flex items-center gap-1.5">
@@ -787,9 +780,9 @@ function ProjectForm({
                   <FolderNotes found={found} />
                 </span>
               ) : source === 'git' ? (
-                'An https or ssh URL from GitHub, GitLab, Bitbucket or your own git server.'
+                'An https or ssh URL.'
               ) : (
-                'Any folder on the PC that runs Worklyn. Not in git yet? Worklyn sets that up for you.'
+                'A folder on the PC that runs Worklyn.'
               )
             }
           >
@@ -844,12 +837,14 @@ function ProjectForm({
                 strokeWidth={1.75}
               />
               <div className="min-w-0 flex-1">
-                <span id="harness-label" className="block text-[13px] font-medium">
-                  Use this repo's agent harness
+                <span className="flex items-center gap-1 text-[13px] font-medium">
+                  <span id="harness-label">Use this repo's agent harness</span>
+                  <InfoTip about="the agent harness" docs="setting-up-projects#set-up-for-agents">
+                    Its CLAUDE.md and project settings apply either way.
+                  </InfoTip>
                 </span>
                 <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Agents may run the skills and sub-agents in the repo's <code>.claude/</code>{' '}
-                  folder. Its <code>CLAUDE.md</code> and project settings always apply.
+                  Agents may run the skills and sub-agents in its <code>.claude/</code> folder.
                 </span>
               </div>
               <Switch
@@ -873,7 +868,8 @@ function ProjectForm({
                         id="plugins"
                         label="Required plugins (optional)"
                         error={pluginsError}
-                        hint="Claude Code plugins the agents need, e.g. my-plugin or my-plugin@my-marketplace. Only workers that have them installed take this project's tasks."
+                        hint="Only workers that have them take this project's tasks."
+                        info="Claude Code plugins the agents need, e.g. my-plugin or my-plugin@my-marketplace."
                       >
                         <Input
                           {...input('plugins')}
@@ -889,7 +885,8 @@ function ProjectForm({
                     id="mcpServers"
                     label="Approved MCP servers (optional)"
                     error={harnessError}
-                    hint="Names from .mcp.json on the default branch, comma-separated. Only these start, on the worker machines."
+                    hint="Only these start, on the worker machines."
+                    info="Names from .mcp.json on the default branch, with commas between."
                   >
                     <Input
                       {...input('mcpServers')}
@@ -964,7 +961,7 @@ function ProjectForm({
                     id="flowProjectId"
                     label="Flow project ID (optional)"
                     error={errors.flowProjectId}
-                    hint="Tasks sync to this Flow project."
+                    info="Tasks sync to this Flow project."
                   >
                     <Input
                       {...input('flowProjectId')}

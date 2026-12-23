@@ -746,6 +746,8 @@ export interface ChatPanelProps {
   onConversation?: (id: string) => void;
   /** Shown at the start of the composer's toolbar (e.g. the project of a new chat). */
   toolbarStart?: React.ReactNode;
+  /** Shown under the suggestions while the chat is empty. */
+  emptyExtra?: React.ReactNode;
   className?: string;
 }
 
@@ -762,6 +764,7 @@ export function ChatPanel({
   taskId = null,
   onConversation,
   toolbarStart,
+  emptyExtra,
   className,
 }: ChatPanelProps) {
   const attach = useComposerFiles();
@@ -913,6 +916,7 @@ export function ChatPanel({
                   ))}
                 </div>
               )}
+              {emptyExtra && <div className="mt-4 w-full max-w-xl text-left">{emptyExtra}</div>}
             </div>
           )}
           {messages.map((m, i) => (
@@ -995,7 +999,7 @@ export function ChatPanel({
             placeholder={placeholder}
             className="field-sizing-content max-h-52 min-h-10 w-full resize-none bg-transparent px-2 py-2 text-[15px] outline-none placeholder:text-muted-foreground"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:flex-nowrap">
             <input
               ref={fileInput}
               type="file"
@@ -1020,7 +1024,7 @@ export function ChatPanel({
               hidden={designing}
               role="radiogroup"
               aria-label="What to do"
-              className="flex rounded-full border p-0.5 text-xs"
+              className="flex shrink-0 rounded-full border p-0.5 text-xs whitespace-nowrap"
             >
               {(['ask', 'change'] as const).map((m) => (
                 <button
@@ -1097,8 +1101,7 @@ export function ChatPanel({
           </div>
         </div>
         <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
-          Answers run on your own machine first, with its coding AI account. Agents can make
-          mistakes: check important answers.
+          Runs on your machine first, with its AI account. Agents can make mistakes.
         </p>
       </div>
     </div>

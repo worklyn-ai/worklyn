@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  Check,
   CheckCircle2,
-  ChevronRight,
   KeyRound,
   Loader2,
   LogIn,
@@ -12,7 +10,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  ServerCog,
   TriangleAlert,
   Unplug,
 } from 'lucide-react';
@@ -26,12 +23,20 @@ import {
   type ConnectorAuth,
   type ConnectorCatalogEntry,
 } from '@worklyn/shared';
-import { SpotlightCard } from '@/components/effects/spotlight-card';
+import { ConnectorTile } from '@/components/settings/connector-tile';
+import { FlowRow } from '@/components/settings/flow';
+import {
+  RowStatus,
+  SettingsList,
+  SettingsPane,
+  SettingsRow,
+  ToggleRow,
+} from '@/components/settings/settings-row';
 import { Field } from '@/components/forms/field';
 import { PasswordInput } from '@/components/forms/password-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
+import { InfoTip } from '@/components/ui/info-tip';
 import {
   Sheet,
   SheetContent,
@@ -45,6 +50,7 @@ import {
   useAddConnector,
   useCheckConnector,
   useConnectors,
+  useFlowSettings,
   useIsOwner,
   useRemoveConnector,
   useStartConnectorOAuth,
@@ -69,161 +75,16 @@ const CUSTOM: ConnectorCatalogEntry = {
   color: '#71717A',
 };
 
-type Filter = 'All' | 'Connected' | (typeof CONNECTOR_CATEGORIES)[number];
-
-/** Readable text on a brand color: dark on light colors, white on the rest. */
-function inkOn(hex: string) {
-  const n = Number.parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#111114' : '#FFFFFF';
-}
-
-/**
- * Services with a bundled logo in /integrations/<id>.svg: marks from Simple Icons (CC0, the
- * source OpenHands uses too), served from this server so no request leaves for a CDN. Brand
- * names and logos belong to their owners and only show which service a card is for.
- */
-const LOGOS = new Set([
-  'linear',
-  'atlassian',
-  'asana',
-  'notion',
-  'cloudflare-docs',
-  'github',
-  'gitlab',
-  'huggingface',
-  'sentry',
-  'posthog',
-  'supabase',
-  'neon',
-  'stripe',
-]);
-
-/** App-icon style tile: the service's color with its logo (or initials). */
-export function ConnectorTile({
-  entry,
-  size = 'md',
-}: {
-  entry: Pick<ConnectorCatalogEntry, 'id' | 'name' | 'color'>;
-  size?: 'md' | 'lg';
-}) {
-  const initials =
-    entry.id === CUSTOM_CONNECTOR
-      ? null
-      : entry.name
-          .replace(/&.*/, '')
-          .split(/[\s-]+/)
-          .filter(Boolean)
-          .slice(0, 2)
-          .map((w) => w[0]!.toUpperCase())
-          .join('');
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'flex shrink-0 items-center justify-center font-semibold tracking-tight shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12),0_1px_2px_rgb(0_0_0/0.2)]',
-        size === 'lg' ? 'size-11 rounded-[13px] text-base' : 'size-9 rounded-[10px] text-[13px]',
-      )}
-      style={{
-        background: entry.color,
-        color: inkOn(entry.color),
-      }}
-    >
-      {LOGOS.has(entry.id) ? (
-        // The mark is painted with the tile's ink through a mask, so it reads on any brand color.
-        <span
-          className={size === 'lg' ? 'size-6' : 'size-[18px]'}
-          style={{
-            backgroundColor: inkOn(entry.color),
-            mask: `url(/integrations/${entry.id}.svg) center / contain no-repeat`,
-            WebkitMask: `url(/integrations/${entry.id}.svg) center / contain no-repeat`,
-          }}
-        />
-      ) : (
-        (initials ?? <ServerCog className={size === 'lg' ? 'size-5' : 'size-4'} />)
-      )}
-    </span>
-  );
-}
-
-function StatusDot({ tone, children }: { tone: 'ok' | 'error' | 'off'; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 text-xs',
-        tone === 'ok' && 'text-success',
-        tone === 'error' && 'text-destructive',
-        tone === 'off' && 'text-muted-foreground',
-      )}
-    >
-      <span
-        className={cn(
-          'h-1.5 w-1.5 rounded-full',
-          tone === 'ok' && 'bg-success',
-          tone === 'error' && 'bg-destructive',
-          tone === 'off' && 'bg-muted-foreground/40',
-        )}
-      />
-      {children}
-    </span>
-  );
-}
-
 function connectorStatus(list: Connector[]) {
-  if (!list.length) return <StatusDot tone="off">Not connected</StatusDot>;
-  if (list.some((c) => c.lastError)) return <StatusDot tone="error">Needs attention</StatusDot>;
-  if (!list.some((c) => c.enabled)) return <StatusDot tone="off">Connected · off</StatusDot>;
+  if (!list.length) return null;
+  if (list.some((c) => c.lastError)) return <RowStatus tone="danger">Needs attention</RowStatus>;
+  if (!list.some((c) => c.enabled)) return 'Off';
   const tools = list.reduce((n, c) => n + (c.toolCount ?? 0), 0);
   return (
-    <StatusDot tone="ok">
+    <RowStatus tone="success">
       {list.length > 1 ? `${list.length} connected` : 'Connected'}
       {tools ? ` · ${tools} tools` : ''}
-    </StatusDot>
-  );
-}
-
-function CatalogCard({
-  entry,
-  connected,
-  onOpen,
-}: {
-  entry: ConnectorCatalogEntry;
-  connected: Connector[];
-  onOpen: () => void;
-}) {
-  return (
-    <SpotlightCard
-      role="button"
-      tabIndex={0}
-      aria-haspopup="dialog"
-      aria-label={`${entry.name}: ${connected.length ? 'manage' : 'connect'}`}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      className="group flex cursor-pointer flex-col gap-4 p-5 transition-colors outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <div className="flex items-center gap-3">
-        <ConnectorTile entry={entry} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold tracking-tight">{entry.name}</div>
-          <div className="truncate text-xs text-muted-foreground">
-            {entry.id === CUSTOM_CONNECTOR ? 'Any MCP server' : entry.category}
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-      </div>
-      <p className="text-sm text-muted-foreground">{entry.description}</p>
-      <div className="mt-auto flex items-center justify-between border-t pt-3">
-        {connectorStatus(connected)}
-        <span className="text-xs font-medium text-foreground/80">
-          {connected.length ? 'Manage' : 'Connect'}
-        </span>
-      </div>
-    </SpotlightCard>
+    </RowStatus>
   );
 }
 
@@ -234,35 +95,6 @@ const AUTH_LABEL: Record<ConnectorAuth, string> = {
   token: 'Access token',
   none: 'No sign-in',
 };
-
-function SettingRow({
-  title,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  title: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label
-      className={cn(
-        'flex items-start gap-3 rounded-xl border p-3 transition-colors',
-        disabled ? 'opacity-60' : 'cursor-pointer hover:bg-accent/30',
-      )}
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-xs text-muted-foreground">{description}</span>
-      </span>
-      <Switch className="mt-0.5" checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </label>
-  );
-}
 
 function ManageConnector({
   connector,
@@ -309,20 +141,22 @@ function ManageConnector({
           <span className="min-w-0 break-words">{c.lastError}</span>
         </div>
       )}
-      <SettingRow
-        title="Agents can use it"
-        description="Every agent run in this workspace gets its tools. Credentials stay on the server."
-        checked={c.enabled}
-        disabled={!isOwner}
-        onChange={(enabled) => set({ enabled })}
-      />
-      <SettingRow
-        title="Allow changes"
-        description="Tasks may use every tool this service provides: create, update and delete, as the person who asked. Chats follow “Changes from chat”. Agents delete only when told to, and every change is recorded. Off: read-only."
-        checked={c.write}
-        disabled={!isOwner || !c.enabled}
-        onChange={(write) => set({ write })}
-      />
+      <SettingsList>
+        <ToggleRow
+          title="Agents can use it"
+          checked={c.enabled}
+          disabled={!isOwner}
+          onChange={(enabled) => set({ enabled })}
+        />
+        <ToggleRow
+          title="Allow changes"
+          note="Create, update and delete, as the person who asked. Off: read-only."
+          info="Chats follow “Changes from chat”. Agents delete only when told to, and every change is recorded."
+          checked={c.write}
+          disabled={!isOwner || !c.enabled}
+          onChange={(write) => set({ write })}
+        />
+      </SettingsList>
       {isOwner && (
         <div className="flex flex-wrap gap-2 pt-1">
           <Button
@@ -517,8 +351,7 @@ function ConnectForm({
       </Button>
       {method === 'oauth' && (
         <p className="-mt-1 text-xs text-muted-foreground">
-          You sign in on {label}&apos;s page and come straight back. Worklyn keeps the sign-in
-          encrypted and renews it on its own.
+          You sign in on {label}&apos;s page and come straight back.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -603,18 +436,13 @@ function ConnectorSheet({
           <SheetDescription>{entry.description}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
-          <ul className="flex flex-col gap-2.5">
-            {entry.features.map((f) => (
-              <li key={f} className="flex gap-2.5 text-sm text-muted-foreground">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-foreground/70" />
-                {f}
-              </li>
-            ))}
-          </ul>
-
-          <div className="flex flex-col gap-4 border-t pt-5">
-            <h3 className="text-sm font-semibold">
+          <div className="flex flex-col gap-4">
+            <h3 className="flex items-center gap-1 text-sm font-semibold">
               {custom && connected.length > 1 ? 'Servers' : 'Connection'}
+              <InfoTip about="how agents connect" docs="integrations#safe-by-default">
+                {entry.features.join('. ')}. The sign-in stays encrypted on this server: agents
+                reach the service with a key that only works during their run.
+              </InfoTip>
             </h3>
             <AnimatePresence initial={false} mode="popLayout">
               {connected.map((c, i) => (
@@ -653,10 +481,6 @@ function ConnectorSheet({
                 </Button>
               )
             )}
-            <p className="text-xs text-muted-foreground">
-              Agents reach it through this server with a key that only works while their run is
-              active. Workers never receive the sign-in.
-            </p>
           </div>
         </div>
       </SheetContent>
@@ -666,15 +490,11 @@ function ConnectorSheet({
 
 /* ---------- The section ---------- */
 
-/**
- * Settings → Integrations: Flow (passed in) and the connector catalog, with search and
- * category filters.
- */
-export function IntegrationsSection({ flowCard }: { flowCard: ReactNode }) {
+/** Settings → Integrations (D92): what is connected first, then every service by kind. */
+export function IntegrationsPane() {
   const connectors = useConnectors();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>('All');
   // The sheet keeps its entry while it animates closed.
   const [sheet, setSheet] = useState<{ id: string; open: boolean } | null>(null);
   const setOpenId = (id: string) => setSheet({ id, open: true });
@@ -709,88 +529,73 @@ export function IntegrationsSection({ flowCard }: { flowCard: ReactNode }) {
   const entries = [...CONNECTOR_CATALOG, CUSTOM];
   const q = query.trim().toLowerCase();
   const visible = entries.filter((e) => {
-    if (filter === 'Connected' && !byCatalog.has(e.id)) return false;
-    if (filter !== 'All' && filter !== 'Connected' && e.category !== filter) return false;
     if (!q) return true;
     return `${e.name} ${e.category} ${e.description}`.toLowerCase().includes(q);
   });
-  const showFlow =
-    (filter === 'All' || filter === 'Project management') &&
-    (!q || 'flow project management tasks'.includes(q));
-  const connectedCount = byCatalog.size;
-  const filters: Filter[] = [
-    'All',
-    ...(connectedCount ? (['Connected'] as const) : []),
-    ...CONNECTOR_CATEGORIES,
-  ];
+  const flowOn = !!useFlowSettings().data?.configured;
+  const showFlow = !q || 'flow project management tasks'.includes(q);
+  const row = (entry: ConnectorCatalogEntry) => (
+    <SettingsRow
+      key={entry.id}
+      icon={<ConnectorTile entry={entry} size="sm" />}
+      title={entry.name}
+      status={connectorStatus(byCatalog.get(entry.id) ?? [])}
+      onOpen={() => setOpenId(entry.id)}
+    />
+  );
+  const flow = <FlowRow key="flow" />;
+  const connected = visible.filter((e) => byCatalog.has(e.id));
+  const groups = [
+    { label: 'Connected', rows: [...(showFlow && flowOn ? [flow] : []), ...connected.map(row)] },
+    ...CONNECTOR_CATEGORIES.map((category) => ({
+      label: category,
+      rows: [
+        ...(showFlow && !flowOn && category === 'Project management' ? [flow] : []),
+        ...visible
+          .filter((e) => e !== CUSTOM && e.category === category && !byCatalog.has(e.id))
+          .map(row),
+      ],
+    })),
+    {
+      label: 'Your own',
+      rows: visible.includes(CUSTOM) && !byCatalog.has(CUSTOM.id) ? [row(CUSTOM)] : [],
+    },
+  ].filter((g) => g.rows.length > 0);
   const openEntry = entries.find((e) => e.id === sheet?.id) ?? null;
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-medium text-muted-foreground">Integrations</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground/80">
-            Services your agents can use while they work, through MCP.
-          </p>
-        </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search integrations"
-            aria-label="Search integrations"
-            className="h-9 pl-9"
-          />
-        </div>
+    <SettingsPane
+      title="Integrations"
+      description="Services your agents can use while they work."
+      info="Agents only read, unless you allow changes for a service. Each project can turn a service off."
+      docs="integrations"
+    >
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search integrations"
+          aria-label="Search integrations"
+          className="h-9 pl-9"
+        />
       </div>
-      <div role="tablist" aria-label="Filter integrations" className="flex flex-wrap gap-1.5">
-        {filters.map((f) => (
-          <button
-            key={f}
-            type="button"
-            role="tab"
-            aria-selected={filter === f}
-            onClick={() => setFilter(f)}
-            className={cn(
-              'h-7 rounded-full border px-3 text-xs transition-colors',
-              filter === f
-                ? 'border-primary/40 bg-primary/15 text-foreground'
-                : 'text-muted-foreground hover:border-foreground/20 hover:text-foreground',
-            )}
-          >
-            {f}
-            {f === 'Connected' && (
-              <span className="ml-1 text-muted-foreground">{connectedCount}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      {visible.length === 0 && !showFlow ? (
-        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No integration matches. Any service with an MCP server can be added as a{' '}
+      {groups.map((g) => (
+        <SettingsList key={g.label} label={g.label}>
+          {g.rows}
+        </SettingsList>
+      ))}
+      {!groups.length && (
+        <p className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+          No match.{' '}
           <button
             type="button"
             className="text-foreground underline-offset-4 hover:underline"
             onClick={() => setOpenId(CUSTOM_CONNECTOR)}
           >
-            custom server
+            Add your own MCP server
           </button>
-          .
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {showFlow && flowCard}
-          {visible.map((entry) => (
-            <CatalogCard
-              key={entry.id}
-              entry={entry}
-              connected={byCatalog.get(entry.id) ?? []}
-              onOpen={() => setOpenId(entry.id)}
-            />
-          ))}
-        </div>
+        </p>
       )}
       {openEntry && (
         <ConnectorSheet
@@ -800,6 +605,6 @@ export function IntegrationsSection({ flowCard }: { flowCard: ReactNode }) {
           onOpenChange={(open) => setSheet((s) => s && { ...s, open })}
         />
       )}
-    </section>
+    </SettingsPane>
   );
 }

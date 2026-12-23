@@ -7,6 +7,7 @@ const PACKAGE_SCRIPTS: Record<string, string[]> = {
   claude: ['@anthropic-ai', 'claude-code', 'cli.js'],
   codex: ['@openai', 'codex', 'bin', 'codex.js'],
   gemini: ['@google', 'gemini-cli', 'dist', 'index.js'],
+  copilot: ['@github', 'copilot', 'npm-loader.js'],
 };
 
 /**
@@ -65,7 +66,10 @@ export function resolveCommand(
   const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming');
   const localAppData = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
   const dirs = [
-    ...(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean),
+    ...(env.PATH ?? env.Path ?? '')
+      .split(delimiter)
+      // VS Code's copilot.exe only offers to install Copilot CLI: it would hide the real one.
+      .filter((dir) => dir && !/[\\/]copilot-shim[\\/]?$/i.test(dir)),
     // Usual install folders, even when they aren't on PATH in this window.
     join(home, '.local', 'bin'),
     join(appData, 'npm'),

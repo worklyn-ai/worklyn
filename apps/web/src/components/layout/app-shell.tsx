@@ -9,7 +9,8 @@ import { WelcomeTour } from '@/components/onboarding/welcome-tour';
 import { CommandMenu } from '@/components/layout/command-menu';
 import { ConnectionBanner } from '@/components/layout/connection-banner';
 import { InboxBell } from '@/components/layout/inbox-bell';
-import { Logo } from '@/components/layout/logo';
+import { Logo, LogoMark } from '@/components/layout/logo';
+import { MobileMenu } from '@/components/layout/mobile-menu';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { AiStatus } from '@/components/ai/ai-status';
 import { StatusPill } from '@/components/status-pill';
@@ -19,7 +20,6 @@ import { AgentDirectoryProvider } from '@/lib/agent-directory';
 import { findNavItem } from '@/lib/nav';
 import { useAgents, useApprovals, useMe } from '@/lib/queries';
 import { useApprovalAlerts } from '@/lib/notify';
-import type { ShellContext } from '@/lib/shell-context';
 
 export function AppShell() {
   const { status, health, recovered } = useHealth();
@@ -29,8 +29,10 @@ export function AppShell() {
   const approvals = useApprovals().data;
   useApprovalAlerts(approvals, me?.user.id ?? '', me?.user.role === 'owner');
   const location = useLocation();
-  const outlet = useOutlet({ status } satisfies ShellContext);
+  const outlet = useOutlet();
   const current = findNavItem(location.pathname);
+  // Usage opens from Settings and is not in the menu (D131).
+  const title = current?.label ?? (location.pathname === '/usage' ? 'Usage' : 'Not found');
   // Chat fills the whole content area, like a chat app.
   const fullBleed = location.pathname === '/chat' || location.pathname.startsWith('/chat/');
   const version = health?.version;
@@ -61,23 +63,30 @@ export function AppShell() {
         <AppSidebar status={status} {...(version !== undefined && { version })} />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-20 flex items-center gap-4 border-b bg-background/85 px-4 py-3 backdrop-blur-md md:px-8">
-            <div className="md:hidden">
-              <Logo />
+          <header className="sticky top-0 z-20 flex items-center gap-2 border-b bg-background/85 px-4 py-3 sm:gap-4 backdrop-blur-md md:px-8">
+            <div className="flex shrink-0 items-center gap-1 md:hidden">
+              <MobileMenu status={status} {...(version !== undefined && { version })} />
+              {/* The name too when there is room: a phone needs it for the buttons. */}
+              <span className="sm:hidden">
+                <LogoMark size={36} draw={false} />
+              </span>
+              <span className="hidden sm:block">
+                <Logo />
+              </span>
             </div>
             <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
               <span className="text-muted-foreground">Worklyn</span>
               <span className="text-muted-foreground/40">/</span>
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
-                  key={current?.label}
+                  key={title}
                   className="font-medium"
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.18 }}
                 >
-                  {current?.label ?? 'Not found'}
+                  {title}
                 </motion.span>
               </AnimatePresence>
             </div>
@@ -95,7 +104,8 @@ export function AppShell() {
           <main className="flex-1">
             <AnimatePresence mode="wait">
               <motion.div
-                key={location.pathname}
+                // Moving between settings changes the page beside the list, not the whole screen.
+                key={location.pathname.replace(/^\/settings\/.*/, '/settings')}
                 initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}

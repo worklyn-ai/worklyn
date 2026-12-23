@@ -41,8 +41,8 @@ export function ProjectFolderDialog({
             Where is {projectName} on this computer?
           </DialogTitle>
           <DialogDescription>
-            Your own clone of it. &quot;Try it&quot; puts task and goal branches there for you (your
-            worker does it), and Ctrl+click in the console opens its files in {editorName}.
+            Your own clone of it. &quot;Try it&quot; puts branches there, and Ctrl+click in the
+            console opens its files in {editorName}.
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so it starts from the saved folder each time. */}

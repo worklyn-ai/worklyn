@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Check, Copy, KeyRound, Server, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { workerInputSchema, type EnrolledWorker } from '@worklyn/shared';
+import { engineNames, workerInputSchema, type EnrolledWorker } from '@worklyn/shared';
 import { Field } from '@/components/forms/field';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
@@ -94,8 +94,7 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
       <SheetHeader className="border-b">
         <SheetTitle>Connect “{enrolled.worker.name}”</SheetTitle>
         <SheetDescription>
-          Run this on the machine. It needs Node 22.16+, git and a coding AI: Claude Code, Codex or
-          Gemini CLI.
+          Run this on the machine. It needs Node 22.16+, git and a coding AI: {engineNames()}.
         </SheetDescription>
       </SheetHeader>
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
@@ -138,14 +137,14 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
         <CopyBlock text={command} />
         <p className="-mt-2 text-xs text-muted-foreground">
           {info?.workerPackage
-            ? 'Installs Worklyn from this server, then connects. Later starts only need the part after the first ";". Updates install themselves: the worker follows this server’s version, so no reinstall.'
+            ? 'Installs Worklyn from this server, then connects. Later starts only need the part after the first ";". It updates itself.'
             : 'This Worklyn has no worker package to hand out yet, so the other machine can’t install from it (Worklyn isn’t on npm yet). On the PC that runs Worklyn: stop it, run pnpm build (it makes the package), start it again, then open Add machine again for the one-line install.'}
         </p>
         {info?.workerPackage && (
           <div className="flex flex-col gap-1.5">
             <p className="text-xs text-muted-foreground">
-              Optional, after it connects once: keep it running without a terminal, starting at
-              sign-in (D143). Stop the worker in the terminal first.
+              Optional: once it has connected, keep it running without a terminal, from sign-in.
+              Stop the worker in the terminal first.
             </p>
             <CopyBlock text={serviceCommandFor(shell, origin, enrolled.token)} />
           </div>
@@ -210,9 +209,7 @@ function NewWorkerForm({ onCreated }: { onCreated: (e: EnrolledWorker) => void }
     <>
       <SheetHeader className="border-b">
         <SheetTitle>Add a worker</SheetTitle>
-        <SheetDescription>
-          Another machine that runs agents. It connects out to this server; no ports to open on it.
-        </SheetDescription>
+        <SheetDescription>It connects out to this server: no ports to open.</SheetDescription>
       </SheetHeader>
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
@@ -228,7 +225,7 @@ function NewWorkerForm({ onCreated }: { onCreated: (e: EnrolledWorker) => void }
           <Field
             id="workerOwner"
             label="Whose machine is it?"
-            hint="Their goals and chats run here first, with the AI account signed in on this machine."
+            hint="Their work runs here first, with the AI account signed in on it."
           >
             <Pick
               id="workerOwner"
@@ -248,7 +245,7 @@ function NewWorkerForm({ onCreated }: { onCreated: (e: EnrolledWorker) => void }
             id="maxConcurrency"
             label="Tasks at once"
             error={errors.maxConcurrency}
-            hint="How many agents this machine runs in parallel."
+            info="How many agents this machine runs in parallel."
           >
             <Input
               id="maxConcurrency"

@@ -37,7 +37,7 @@ Give a goal, and an AI manager plans it. Specialist agents build it across your 
 A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around it:
 
 - **A team, not a chat.** A manager plans, specialists (backend, frontend, QA, security, or ones you describe) work in parallel, and you see every line they read, write and run.
-- **Every AI you have.** Claude Code, Codex and Gemini CLI, signed in with your own accounts. Mix them: plan with one, build with another, let a third review.
+- **Every AI you have.** Claude Code, Codex, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, and any other model through OpenCode, signed in with your own accounts. Mix them: plan with one, build with another, let a third review.
 - **People stay in charge.** Plans wait for approval, every change is reviewed line by line, and each attempt is kept. Approved work leaves as a pull request under your own git account.
 - **Your machines, your code.** Self-hosted and open source. Every PC, laptop or server you add runs agents; work survives sleep and restarts.
 - **Connected to your tools.** GitHub, GitLab, Jira, Linear, Notion, Sentry, Flow and any MCP server; automations on a schedule, a webhook or a new issue.
@@ -64,7 +64,7 @@ npx worklyn stop           # stop it, even if its terminal was closed
 
 Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first time. Worklyn also tells you, in the terminal and in the app, when a newer version is out (`WORKLYN_UPDATE_CHECK=off` turns that check off).
 
-Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [Gemini CLI](https://github.com/google-gemini/gemini-cli) (see [Coding AIs](#coding-ais)).
+Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [OpenCode](https://opencode.ai) (see [Coding AIs](#coding-ais)).
 
 **Docker** (server only; agents run on workers):
 
@@ -176,7 +176,7 @@ Or add the project with its SSH address (`git@github.com:you/your-repo.git`) and
 
 ## Develop
 
-Requires Node ≥ 22.16, pnpm, git. A coding AI (Claude Code, Codex or Gemini CLI) is needed for agents to run.
+Requires Node ≥ 22.16, pnpm, git. A coding AI (see [Coding AIs](#coding-ais)) is needed for agents to run.
 
 ```bash
 pnpm install
@@ -213,15 +213,22 @@ Configuration (environment variables):
 
 Each worker finds the coding AIs installed on its machine and uses them with that machine's own sign-in:
 
-| AI          | Install                                    | Models offered                         |
-| ----------- | ------------------------------------------ | -------------------------------------- |
-| Claude Code | `npm install -g @anthropic-ai/claude-code` | Opus, Sonnet, Haiku                    |
-| Codex       | `npm install -g @openai/codex`             | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
-| Gemini CLI  | `npm install -g @google/gemini-cli`        | Gemini Pro, Flash, Flash-Lite          |
+| AI                 | Install                                                   | Models offered                   |
+| ------------------ | --------------------------------------------------------- | -------------------------------- |
+| Claude Code        | `npm install -g @anthropic-ai/claude-code`                | Opus, Sonnet, Haiku and more     |
+| Codex              | `npm install -g @openai/codex`                            | Every model your account has     |
+| Gemini CLI         | `npm install -g @google/gemini-cli`                       | Gemini Pro, Flash, Flash-Lite    |
+| OpenCode 2         | `npm install -g @opencode/cli`                            | Whatever it has on that machine  |
+| Antigravity CLI    | [Google's installer](https://antigravity.google/docs/cli) | Whatever your Google account has |
+| GitHub Copilot CLI | `npm install -g @github/copilot`                          | Every model your plan has        |
 
-Sign in once (run `claude`, `codex` or `gemini`), then restart Worklyn. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too.
+Sign in once (run `claude`, `codex`, `gemini`, `agy`, `copilot login` or `opencode auth login`), then restart Worklyn. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too. Worklyn asks each AI for its models when it starts, so a new one shows up after a restart.
 
-`WORKLYN_ENGINES=claude,gemini` limits the AIs a worker offers. Harness skills, plugins and agent tool lists are Claude Code features; Codex and Gemini CLI follow only whether an agent may change files.
+**Hugging Face, API keys and local models** work through [OpenCode](https://opencode.ai) (version 2; the older `opencode-ai` package is not supported). Add a provider with `opencode auth login`, or run Ollama or LM Studio, then restart Worklyn and pick one of the models that machine reports. Keys stay with OpenCode on that machine; Worklyn never stores them. Automatic never picks OpenCode, because API models can charge per run. A local model needs a context of 64k tokens or more to do agent work.
+
+**Antigravity CLI** (1.5.8 or newer) and **GitHub Copilot CLI** run on the Google or GitHub account signed in on the machine. Copilot runs count toward that plan's premium requests. Like OpenCode, they run only when you pick them. Copilot never gets a `GH_TOKEN` or `GITHUB_TOKEN`, from the machine or a project's secrets, as it would sign in with it.
+
+`WORKLYN_ENGINES=claude,gemini` limits the AIs a worker offers. Harness skills, plugins and agent tool lists are Claude Code features; the other AIs follow only whether an agent may change files.
 
 ## Add more machines
 
@@ -273,7 +280,7 @@ Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it unde
 apps/server     Fastify API; serves the built web UI
 apps/web        React + Vite + shadcn/ui + Tailwind + Motion
 packages/shared zod schemas and constants shared by all apps
-apps/worker     worker runtime: repo cache, git worktrees, Claude Code, Codex and Gemini CLI adapters
+apps/worker     worker runtime: repo cache, git worktrees, one adapter per coding AI
 packages/db     Kysely schema + migrations (SQLite via node:sqlite, or PostgreSQL)
 packages/cli    the `worklyn` command (start, doctor)
 ```

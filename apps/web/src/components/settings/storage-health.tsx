@@ -1,19 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HardDrive, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { CleanupResult, Diagnostics } from '@worklyn/shared';
-import { SettingsRow } from '@/components/settings/settings-row';
+import { SettingsPane } from '@/components/settings/settings-row';
 import { Button } from '@/components/ui/button';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { InfoTip } from '@/components/ui/info-tip';
 import { api, errorMessage } from '@/lib/api';
-import { useIsOwner } from '@/lib/queries';
 
 export function formatBytes(n: number | null | undefined): string {
   if (n === null || n === undefined) return '—';
@@ -35,33 +28,15 @@ const uptime = (s: number) =>
       : `${Math.floor(s / 60)} min`;
 
 /** Storage and health (D151): owners see what the server keeps and can clean up. */
-export function StorageHealthCard() {
-  const isOwner = useIsOwner();
-  const [open, setOpen] = useState(false);
-  if (!isOwner) return null;
+export function StoragePane() {
   return (
-    <>
-      <SettingsRow
-        icon={<HardDrive className="h-4 w-4" strokeWidth={1.75} />}
-        title="Storage & health"
-        description="What this server keeps, free disk space, and a cleanup of old run logs."
-        onOpen={() => setOpen(true)}
-      />
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
-          <SheetHeader className="border-b">
-            <SheetTitle>Storage &amp; health</SheetTitle>
-            <SheetDescription>
-              Machines also clean up by themselves: run folders after 7 days, and checkouts unused
-              for 30 days with nothing unsaved.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
-            {open && <HealthBody />}
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+    <SettingsPane
+      title="Storage & health"
+      info="Machines also clean up by themselves: run folders after 7 days, and checkouts unused for 30 days with nothing unsaved."
+      docs="self-hosting"
+    >
+      <HealthBody />
+    </SettingsPane>
   );
 }
 
@@ -116,26 +91,32 @@ function HealthBody() {
           </div>
         ))}
       </dl>
-      <div className="space-y-1.5">
-        <p className="text-xs font-medium text-muted-foreground">In the data folder</p>
-        <ul className="divide-y rounded-lg border text-sm">
-          {d.folders.map((f) => (
-            <li key={f.name} className="flex justify-between px-4 py-1.5">
-              <span className="font-mono text-xs">{f.name}</span>
-              <span className="text-xs">
-                {f.partial ? 'over ' : ''}
-                {formatBytes(f.bytes)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {d.folders.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">In the data folder</p>
+          <ul className="divide-y rounded-lg border text-sm">
+            {d.folders.map((f) => (
+              <li key={f.name} className="flex justify-between px-4 py-1.5">
+                <span className="font-mono text-xs">{f.name}</span>
+                <span className="text-xs">
+                  {f.partial ? 'over ' : ''}
+                  {formatBytes(f.bytes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="space-y-2 rounded-lg border p-4">
-        <p className="text-sm font-medium">Clean up</p>
+        <p className="flex items-center gap-1 text-sm font-medium">
+          Clean up
+          <InfoTip about="Clean up">
+            For merged, accepted or cancelled tasks. Expired sign-ins and guest links go too, then
+            the database is compacted: Worklyn may pause for a few seconds.
+          </InfoTip>
+        </p>
         <p className="text-xs text-muted-foreground">
-          Removes the step-by-step log of runs on merged, accepted or cancelled tasks that ended
-          before the age you pick (their summaries and changes stay), plus expired sign-ins and
-          guest links, then compacts the database. Worklyn may pause for a few seconds.
+          Deletes old step-by-step logs of finished tasks. Their summaries and changes stay.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {([30, 90, 180] as const).map((n) => (

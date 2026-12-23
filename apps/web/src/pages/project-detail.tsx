@@ -87,8 +87,8 @@ export function ProjectDetailPage() {
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {readers.length
-                ? `Agents of ${readers.map((r) => r.name).join(', ')} read it while they work, and never change it.`
-                : 'Other projects can read it while they work, and never change it. None does yet.'}{' '}
+                ? `Agents of ${readers.map((r) => r.name).join(', ')} read it, and never change it.`
+                : 'Other projects can read it, and never change it. None does yet.'}{' '}
               It stays out of tasks, chats, goals and automations.
             </p>
           </div>

@@ -13,6 +13,7 @@ import type {
   Me,
   MyConnections,
   MyFolder,
+  PlanLimits,
   ProjectSource,
   SignIn,
   Task,
@@ -706,6 +707,46 @@ describe('remote workers over the server git mirror', () => {
     expect(team.totals.runs).toBe(1);
     expect(team.byPerson?.map((p) => p.label)).toEqual(['Dara']);
     expect(team.byMachine?.map((m) => m.label)).toEqual(["Dara's Mac"]);
+
+    // Plan limits (D199): asked of the machines; each person sees their own, owners everyone's.
+    const limitsAs = (cookieOf: string, view: 'me' | 'team', refresh = true) =>
+      app.inject({
+        method: refresh ? 'POST' : 'GET',
+        url: `/api/usage/limits${refresh ? '/refresh' : ''}?view=${view}`,
+        headers: { cookie: cookieOf },
+      });
+    const hersLimits = (await limitsAs(dara.cookie, 'me')).json() as PlanLimits;
+    expect(hersLimits.people.map((p) => p.person?.name)).toEqual(['Dara']);
+    expect(hersLimits.people[0]!.limits).toMatchObject([
+      {
+        engine: 'claude',
+        machines: ["Dara's Mac"],
+        status: 'online',
+        windows: [
+          { kind: 'session', usedPercent: 36 },
+          { kind: 'weekly', usedPercent: 40 },
+          { kind: 'weekly', name: 'Opus' },
+        ],
+      },
+    ]);
+    // Read just now, not only kept from before.
+    expect(Date.now() - Date.parse(hersLimits.people[0]!.limits[0]!.at!)).toBeLessThan(60_000);
+    for (const refresh of [true, false]) {
+      expect((await limitsAs(dara.cookie, 'team', refresh)).statusCode).toBe(403);
+      const mineOnly = (await limitsAs(cookie, 'me', refresh)).json() as PlanLimits;
+      expect(JSON.stringify(mineOnly)).not.toContain('Dara');
+    }
+    const everyone = (await limitsAs(cookie, 'team')).json() as PlanLimits;
+    expect(everyone.people.map((p) => p.person?.name)).toContain('Dara');
+    // Percentages only: never whose AI account it is.
+    expect(JSON.stringify(everyone)).not.toContain('@');
+    // Offline, the last reading stays, and says so.
+    await workers.pop()!.stop();
+    const offline = await waitFor(
+      async () => (await limitsAs(dara.cookie, 'me', false)).json() as PlanLimits,
+      (l) => l.people[0]?.limits[0]?.status === 'offline',
+    );
+    expect(offline.people[0]!.limits[0]!.windows).toHaveLength(3);
   });
 
   it('runs work an owner assigns to a teammate on their machine, by itself (D183)', async () => {

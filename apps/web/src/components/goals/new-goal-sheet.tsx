@@ -103,9 +103,7 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
         <AgentAvatar role="manager" size={40} state="thinking" />
         <div>
           <SheetTitle>New goal</SheetTitle>
-          <SheetDescription>
-            The Manager reads the repo and proposes a plan for you to approve.
-          </SheetDescription>
+          <SheetDescription>You approve a plan before work starts.</SheetDescription>
         </div>
       </SheetHeader>
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
@@ -125,8 +123,8 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
             label="Plan with"
             hint={
               workflow
-                ? 'The workflow runs on its own branch and asks you its questions with options to click.'
-                : 'The Manager splits the goal into tasks for you to approve.'
+                ? 'It runs on its own branch and asks you its questions.'
+                : 'It splits the goal into tasks for you to approve.'
             }
           >
             <Pick
@@ -156,7 +154,7 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
             id="prompt"
             label="Describe what you want"
             error={errors.prompt}
-            hint="Outcome, constraints, and how you will judge it done. The Manager turns this into tasks."
+            info="The outcome, the limits, and how you will judge it done."
           >
             <Textarea
               id="prompt"

@@ -21,7 +21,7 @@ import {
 } from '@worklyn/shared';
 import { GitBlock } from '@/components/accounts/git-block';
 import { PasswordInput } from '@/components/forms/password-input';
-import { ConnectorTile } from '@/components/settings/connectors';
+import { ConnectorTile } from '@/components/settings/connector-tile';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import {
@@ -366,8 +366,7 @@ export function MyAccountsSheet({
         <SheetHeader className="border-b">
           <SheetTitle>Your accounts</SheetTitle>
           <SheetDescription>
-            Work you start runs as you. Worklyn uses what your computer is already signed in to, so
-            most of the time there is nothing to set up.
+            Work you start runs as you, with what your computer is signed in to.
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-1 flex-col gap-7 overflow-y-auto px-5 py-6">
@@ -392,7 +391,7 @@ export function MyAccountsSheet({
               {(c.usesFlow || c.services.length > 0) && (
                 <Section
                   title="Services"
-                  hint="Agents use the team’s account. Use your own so your work happens as you."
+                  hint="Agents use the team’s account unless you add your own."
                 >
                   <Services c={c} />
                 </Section>

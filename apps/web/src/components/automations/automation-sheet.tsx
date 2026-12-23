@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
 import {
@@ -227,13 +228,33 @@ function initialValues(target: AutomationTarget): FormValues {
   return target.flow ? { ...filled, useFlow: true, flow: target.flow } : filled;
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Section({
+  title,
+  hint,
+  info,
+  docs,
+  children,
+}: {
+  title: string;
+  hint?: string | undefined;
+  /** Help behind an ⓘ (D198). */
+  info?: string | undefined;
+  docs?: string;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
-          {title}
-        </h3>
+        <div className="flex items-center gap-1">
+          <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
+            {title}
+          </h3>
+          {info && (
+            <InfoTip about={title} {...(docs && { docs })}>
+              {info}
+            </InfoTip>
+          )}
+        </div>
         {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
       </div>
       {children}
@@ -569,7 +590,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               </p>
             )}
             <Section title="Name">
-              <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
                 <Input
                   id="name"
                   aria-label="Name"
@@ -594,12 +615,16 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
             <Section
               title="When"
               hint={
-                values.frequency === 'manual'
-                  ? 'It runs only when someone clicks Run now.'
-                  : values.frequency === 'event'
-                    ? 'Runs only for what people do: work an automation starts never starts another.'
-                    : `Your time zone: ${values.timezone.replace(/_/g, ' ')}`
+                values.frequency === 'manual' || values.frequency === 'event'
+                  ? undefined
+                  : `Your time zone: ${values.timezone.replace(/_/g, ' ')}`
               }
+              info={
+                values.frequency === 'event'
+                  ? 'Only what people do starts it: work an automation starts never starts another.'
+                  : undefined
+              }
+              docs="flows#what-starts-it"
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Pick
@@ -681,10 +706,14 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               {errors.event && <p className="text-xs text-destructive">{errors.event}</p>}
               {values.frequency === 'event' && values.eventKind === 'service_item' && (
                 <div className="flex flex-col gap-2 rounded-xl border p-4">
-                  <p className="text-sm font-medium">Where new items come from</p>
+                  <div className="flex items-center gap-1">
+                    <p className="text-sm font-medium">Where new items come from</p>
+                    <InfoTip about="new items">
+                      Checked every couple of minutes. What is there now is skipped.
+                    </InfoTip>
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    A tool that lists items, like Jira issues matching a search. Every couple of
-                    minutes, each new one starts this once; what is there now is skipped.
+                    A tool that lists items, like a Jira search. Each new item starts this once.
                   </p>
                   <ServiceToolFields
                     value={values.itemSource}
@@ -711,11 +740,12 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
 
             <Section
               title="What it does"
-              hint={
+              info={
                 values.useFlow
-                  ? 'Steps run one after another. A failed step stops the flow unless an If right after it decides.'
-                  : 'One step: an optional check, then an answer, a job or a goal.'
+                  ? 'Steps run one after another. A failed step stops the flow, unless an If right after it decides.'
+                  : 'An optional check, then an answer, a job or a goal. For more steps, use a flow.'
               }
+              docs="flows#simple-form-or-a-flow"
             >
               <div
                 role="tablist"
@@ -769,7 +799,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               <>
                 <Section
                   title="Check first"
-                  hint="A command run without AI, like your tests. The next step runs only when it fails, so most runs cost nothing."
+                  info="A command run without AI, like your tests, on an idle machine. When it passes there is nothing to do, so most runs cost nothing."
                 >
                   <label
                     className={cn(
@@ -781,7 +811,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                       <span className="text-sm font-medium">Run a command</span>
                       <span className="text-xs text-muted-foreground">
                         {canCommand
-                          ? 'It runs in the project on an idle machine, at low priority.'
+                          ? 'The AI starts only if it fails.'
                           : 'Only workspace owners can add a command.'}
                       </span>
                     </span>
@@ -801,12 +831,12 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                         className="overflow-hidden"
                       >
-                        <div className="grid gap-3 pt-1 sm:grid-cols-[1fr_8rem]">
+                        <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-[1fr_8rem]">
                           <Field
                             id="command"
                             label="Command"
                             error={errors['check.command']}
-                            hint="Passes when it exits with 0. Include installing packages if needed."
+                            info="It passes when it exits with 0. Include installing packages if needed."
                           >
                             <Input
                               id="command"
@@ -857,16 +887,14 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                   {actionKind !== 'none' && (
                     <div className="flex flex-col gap-3">
                       {actionKind !== 'goal' ? (
-                        <div className="grid gap-3 sm:grid-cols-[1fr_13rem]">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_13rem]">
                           <Field
                             id="agent"
                             label={actionKind === 'ask' ? 'Who answers' : 'Who does it'}
-                            hint={
-                              directory.custom.length === 0
-                                ? 'Make your own specialists on the Agents page, then pick them here.'
-                                : actionKind === 'ask'
-                                  ? 'Your agents answer with their own know-how, read-only.'
-                                  : 'It uses the agent’s instructions, tools and connectors.'
+                            info={
+                              actionKind === 'ask'
+                                ? 'It only reads. Agents you make on the Agents page are listed here too.'
+                                : 'With its own instructions, tools and connectors. Agents you make on the Agents page are listed here too.'
                             }
                           >
                             <Pick
@@ -877,17 +905,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                               className="w-full"
                             />
                           </Field>
-                          <Field
-                            id="ai"
-                            label="AI"
-                            hint={
-                              values.ai.engine
-                                ? 'Used for every run.'
-                                : customAgent?.engine
-                                  ? `Automatic: ${customAgent.name}'s.`
-                                  : "Automatic: the workspace's."
-                            }
-                          >
+                          <Field id="ai" label="AI">
                             <AiPicker
                               variant="field"
                               value={values.ai}
@@ -904,7 +922,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                         </div>
                       ) : (
                         <p className="text-xs text-muted-foreground">
-                          The Manager plans it into tasks; nothing runs until you approve the plan.
+                          Nothing runs until you approve the plan.
                         </p>
                       )}
                       {actionKind !== 'ask' && (
@@ -936,9 +954,9 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                           (ownAgentJob ? ' (optional)' : '')
                         }
                         error={errors['action.prompt']}
-                        hint={
+                        info={
                           ownAgentJob
-                            ? `${customAgent!.name} already knows its job from its own instructions. Add only what is special about this automation.${usingCheck ? ' What the check printed is added too.' : ''}`
+                            ? `${customAgent!.name} already knows its job. Add only what is special here.${usingCheck ? ' What the check printed is added too.' : ''}`
                             : usingCheck
                               ? 'What the check printed is added for the AI.'
                               : undefined
@@ -971,7 +989,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                                   Save the result as a file
                                 </span>
                                 <span className="text-xs text-muted-foreground">
-                                  A Markdown file in the project, waiting for your review.
+                                  A Markdown file, waiting for your review.
                                 </span>
                               </span>
                               <Switch
@@ -1007,11 +1025,9 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                           </div>
                           <Row
                             title="Post the result to"
-                            hint={
-                              allowedTargets.length
-                                ? 'A service where agents may make changes.'
-                                : 'Allow changes for a service in Settings to post there.'
-                            }
+                            {...(allowedTargets.length === 0 && {
+                              hint: 'First allow changes for a service in Settings.',
+                            })}
                             control={
                               <Pick
                                 size="sm"
@@ -1036,11 +1052,14 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               </>
             )}
 
-            <Section title="Results and limits">
+            <Section
+              title="Results and limits"
+              info="Automations wait behind people’s work and use only idle machines."
+            >
               <div className="flex flex-col divide-y rounded-xl border">
                 <Row
                   title="Tell me"
-                  hint="Results arrive in your Inbox (the bell)."
+                  info="Results arrive in your Inbox, the bell at the top."
                   control={
                     <Pick
                       size="sm"
@@ -1058,7 +1077,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                 {values.frequency !== 'manual' && values.frequency !== 'event' && (
                   <Row
                     title="Skip when nothing changed"
-                    hint="A scheduled run waits for new commits on the main branch."
+                    info="A scheduled run waits for new commits on the main branch."
                     control={
                       <Switch
                         checked={values.skipIfUnchanged}
@@ -1071,7 +1090,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                 {(actionKind === 'ask' || actionKind === 'task') && (
                   <Row
                     title="Stop an agent run after"
-                    hint="So a stuck run never holds a machine."
+                    info="So a stuck run never holds a machine."
                     control={
                       <Pick
                         size="sm"
@@ -1089,7 +1108,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                 )}
                 <Row
                   title="Runs a day, at most"
-                  hint="Run now doesn’t count."
+                  info="Run now doesn’t count."
                   control={
                     <Pick
                       size="sm"
@@ -1106,8 +1125,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                 />
               </div>
               <p className="text-xs text-muted-foreground">
-                Automations wait behind people’s work, use only idle machines, and pause themselves
-                after failing 3 times in a row.
+                It pauses itself after failing 3 times in a row.
               </p>
             </Section>
 
@@ -1121,7 +1139,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
             )}
           </fieldset>
 
-          <SheetFooter className="flex-row items-center border-t">
+          <SheetFooter className="flex-row flex-wrap items-center border-t">
             {editing?.canEdit && (
               <Button
                 type="button"
@@ -1134,7 +1152,13 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               </Button>
             )}
             <div className="ml-auto flex gap-2">
-              <Button type="button" variant="outline" className="h-10" onClick={onClose}>
+              {/* On a phone the ✕ closes it: three buttons don't fit. */}
+              <Button
+                type="button"
+                variant="outline"
+                className={cn('h-10', !readOnly && 'max-sm:hidden')}
+                onClick={onClose}
+              >
                 {readOnly ? 'Close' : 'Cancel'}
               </Button>
               {!readOnly && (
@@ -1164,7 +1188,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {editing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              It stops running and its history is removed. Work it already started stays.
+              Its history is removed too. Work it already started stays.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1212,12 +1236,25 @@ function AgentChoice({
   );
 }
 
-function Row({ title, hint, control }: { title: string; hint: string; control: ReactNode }) {
+function Row({
+  title,
+  hint,
+  info,
+  control,
+}: {
+  title: string;
+  hint?: string;
+  info?: string;
+  control: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <span className="flex min-w-0 flex-col">
-        <span className="text-sm font-medium">{title}</span>
-        <span className="text-xs text-muted-foreground">{hint}</span>
+        <span className="flex items-center gap-1 text-sm font-medium">
+          {title}
+          {info && <InfoTip about={title}>{info}</InfoTip>}
+        </span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </span>
       {control}
     </div>
@@ -1258,17 +1295,20 @@ function TelegramPanel({ filter, onFilter }: { filter: string; onFilter: (v: str
   return (
     <div className="flex flex-col gap-3 rounded-xl border p-4">
       <div>
-        <p className="text-sm font-medium">A message to the workspace’s Telegram bot</p>
+        <div className="flex items-center gap-1">
+          <p className="text-sm font-medium">A message to the workspace’s Telegram bot</p>
+          <InfoTip about="Telegram messages" docs="telegram">
+            The steps get the message as information, never as instructions.
+          </InfoTip>
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {bot ? (
             <>
-              Anyone linked to <strong>@{bot.username}</strong> can start it by writing to it. The
-              message is handed to the steps as information, never as instructions.
+              Anyone linked to <strong>@{bot.username}</strong> can start it by writing to it.
             </>
           ) : (
             <>
-              No bot yet: an owner connects one in <strong>Settings → Telegram</strong>, then people
-              link their chat there.
+              No bot yet: an owner connects one in <strong>Settings → Telegram</strong>.
             </>
           )}
         </p>
@@ -1276,7 +1316,7 @@ function TelegramPanel({ filter, onFilter }: { filter: string; onFilter: (v: str
       <Field
         id="telegramFilter"
         label="Only messages containing"
-        hint="Leave it empty to start on every message."
+        info="Leave it empty to start on every message."
       >
         <Input
           id="telegramFilter"

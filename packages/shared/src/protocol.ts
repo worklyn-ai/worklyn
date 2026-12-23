@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { agentRoleSchema } from './agents.js';
-import { engineAccountSchema, engineIdSchema, installedEngineSchema } from './engines.js';
+import {
+  engineAccountSchema,
+  engineIdSchema,
+  installedEngineSchema,
+  planWindowsSchema,
+} from './engines.js';
 import { projectScriptsSchema } from './scripts.js';
 import { fileChangeSchema, runtimeEventSchema } from './tasks.js';
 
@@ -57,6 +62,8 @@ export const workerCapsSchema = z.object({
   engines: z.array(installedEngineSchema).max(10).optional(),
   /** Who the computer is signed in as (D113); absent from older workers. */
   signIns: z.array(signInSchema).max(30).optional(),
+  /** What this worker understands beyond protocol 1, e.g. "plan-limits" (D199). */
+  features: z.array(z.string().max(60)).max(50).default([]),
 });
 
 export const assignmentSchema = z.object({
@@ -312,6 +319,25 @@ export const workerToServerSchema = z.discriminatedUnion('type', [
     /** The clone's top folder, as git sees it. */
     folder: z.string().nullable(),
   }),
+  /**
+   * How much of each AI's plan is used (D199): the answer to read_limits, or sent after a run
+   * (requestId null), only to servers that list "plan-limits". An AI that could not be read is
+   * left out; one without plan limits has no windows.
+   */
+  z.object({
+    type: z.literal('plan_limits'),
+    requestId: z.string().nullable(),
+    limits: z
+      .array(
+        z.object({
+          id: engineIdSchema,
+          windows: planWindowsSchema,
+          /** How long ago it was read: a very recent answer is used again. */
+          ageMs: z.number().min(0),
+        }),
+      )
+      .max(10),
+  }),
   /** The folders in a folder on this computer (D128), or why not. */
   z.object({
     type: z.literal('list_folders_result'),
@@ -348,6 +374,8 @@ export const serverToWorkerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fetch_branch'), request: fetchBranchRequestSchema }),
   /** Set a project up on this computer (D132): check a clone, or make one. */
   z.object({ type: z.literal('setup_project'), request: setupProjectRequestSchema }),
+  /** How much of each AI's plan is used (D199); only to workers that list "plan-limits". */
+  z.object({ type: z.literal('read_limits'), requestId: z.string() }),
   /** Browse for your project folder (D128): list the folders in a folder on this computer. */
   z.object({
     type: z.literal('list_folders'),

@@ -193,8 +193,7 @@ export function LivePage() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Live</h1>
           <p className="mt-1 text-muted-foreground">
-            Watch up to four agents side by side. Running agents appear automatically; pin any task
-            to keep it here.
+            Up to four agents side by side. Pin a task to keep it here.
           </p>
         </div>
         <LiveViewSwitch value={view} onChange={setView} />
@@ -206,7 +205,7 @@ export function LivePage() {
           <div>
             <div className="text-lg font-semibold">No agents running</div>
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-              Start a task or approve a plan, or pin a recent task below to replay its activity.
+              Start a task, or pin a recent one below to replay it.
             </p>
           </div>
         </SpotlightCard>

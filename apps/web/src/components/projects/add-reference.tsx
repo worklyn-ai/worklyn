@@ -161,9 +161,8 @@ export function AddReference({
               )}
               <p className="text-xs text-muted-foreground">
                 {source === 'folder'
-                  ? 'Any folder on the PC that runs Worklyn, git or not. A plain folder is read through Worklyn’s own copy, refreshed when work starts: nothing is written into your folder.'
-                  : 'Worklyn’s server reads it with its own git sign-in.'}{' '}
-                Agents only read it; it never pushes.
+                  ? 'Agents only read it. Nothing is written into your folder.'
+                  : 'Agents only read it, with the Worklyn server’s git sign-in. Nothing is pushed.'}
               </p>
               <div className="flex justify-end gap-2">
                 {!startOpen && (

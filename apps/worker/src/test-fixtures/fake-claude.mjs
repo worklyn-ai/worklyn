@@ -14,6 +14,51 @@ if (args.includes('--help')) {
   process.exit(0);
 }
 
+// How much of the plan is used (D199): answered while its input is still open, like the real one.
+if (args.includes('--input-format')) {
+  let sent = '';
+  for await (const chunk of process.stdin) {
+    sent += chunk;
+    if (!sent.includes('get_usage')) continue;
+    const { request_id } = JSON.parse(sent.trim().split('\n').at(-1));
+    const resets_at = '2099-01-01T06:20:00+00:00';
+    const limits = [
+      { kind: 'session', group: 'session', percent: 36, resets_at, scope: null },
+      { kind: 'weekly_all', group: 'weekly', percent: 40, resets_at, scope: null },
+      {
+        kind: 'weekly_scoped',
+        group: 'weekly',
+        percent: 12,
+        resets_at,
+        scope: { model: { display_name: 'Opus' } },
+      },
+      // Which model, it doesn't say.
+      { kind: 'weekly_scoped', group: 'weekly', percent: 99, resets_at, scope: {} },
+    ];
+    const usage = process.env.FAKE_NO_PLAN
+      ? { rate_limits_available: false, rate_limits: null }
+      : { rate_limits_available: true, rate_limits: { limits } };
+    const response = { subtype: 'success', request_id, response: usage };
+    console.log(JSON.stringify({ type: 'control_response', response: { request_id: 'hello' } }));
+    console.log(JSON.stringify({ type: 'control_response', response }));
+    sent = '';
+  }
+  if (!sent) process.exit(0);
+  answerInitialize(sent);
+}
+// The SDK's "initialize": its models, before any prompt (D197).
+function answerInitialize(sent) {
+  const { request_id, request } = JSON.parse(sent);
+  if (request.subtype !== 'initialize') process.exit(1);
+  const models = [
+    { value: 'default', displayName: 'Default (recommended)' },
+    { value: 'opus', displayName: 'Opus 9.1' },
+    { value: 'haiku', displayName: 'Haiku 9' },
+  ];
+  const response = { subtype: 'success', request_id, response: { models } };
+  process.stdout.write(`${JSON.stringify({ type: 'control_response', response })}\n`);
+  process.exit(0);
+}
 const prompt = readFileSync(0, 'utf8');
 const settings = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'));
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);

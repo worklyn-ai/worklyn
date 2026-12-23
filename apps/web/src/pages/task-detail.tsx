@@ -563,7 +563,7 @@ export function TaskDetailPage() {
 
       {/* items-start: the side column never stretches the activity card. On wide screens the
           activity card fills the window height, with one scroll area inside. */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <SpotlightCard className="flex min-w-0 flex-col p-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[28rem]">
           <div className="mb-3 flex items-center justify-between">
             <div role="tablist" aria-label="Task view" className="flex gap-1">

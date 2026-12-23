@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { checkGitBash, checkNodeVersion, formatChecks, parseVersion } from './doctor.js';
+import {
+  checkGitBash,
+  checkNodeVersion,
+  checkOpencode,
+  formatChecks,
+  parseVersion,
+} from './doctor.js';
 
 describe('parseVersion', () => {
   it('extracts versions from typical CLI output', () => {
@@ -58,5 +64,13 @@ describe('checkGitBash', () => {
   it('skips the check off Windows', () => {
     expect(checkGitBash('linux', null)).toBeNull();
     expect(checkGitBash('darwin', null)).toBeNull();
+  });
+});
+
+describe('checkOpencode (D195)', () => {
+  it('accepts version 2 and says how to replace version 1', () => {
+    expect(checkOpencode('2.6.7')).toMatchObject({ ok: true, detail: '2.6.7' });
+    expect(checkOpencode('1.19.6')).toMatchObject({ ok: false, required: false });
+    expect(checkOpencode('1.19.6').detail).toContain('@opencode/cli');
   });
 });

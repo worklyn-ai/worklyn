@@ -273,8 +273,7 @@ function ReferenceProjects({
             className="overflow-hidden"
           >
             <p className="mb-3 max-w-2xl text-xs text-muted-foreground">
-              Other projects’ agents read these, and never change them. They stay out of tasks,
-              chats, goals and automations.
+              Other projects’ agents read these, and never change them.
             </p>
             <ul className="divide-y rounded-xl border">
               {refs.map((p) => {
@@ -346,7 +345,7 @@ function EmptyState({ onCreate, canCreate }: { onCreate: () => void; canCreate: 
       <div>
         <div className="text-lg font-semibold">No projects yet</div>
         <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-          Connect a git repository so your agents have something to work on.
+          Your agents work in a project’s code.
         </p>
       </div>
       {canCreate ? (
@@ -438,7 +437,7 @@ export function ProjectsPage() {
       ) : work.length === 0 ? (
         <EmptyState onCreate={openCreate} canCreate={isOwner} />
       ) : (
-        <motion.div layout className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <motion.div layout className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence initial={false}>
             {work.map((p, i) => (
               <motion.div

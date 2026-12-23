@@ -26,7 +26,7 @@ export function AuthLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="relative isolate grid min-h-screen overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+    <div className="relative isolate grid grid-cols-1 min-h-screen overflow-hidden lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       {/* Backdrop: the brand panel's tone, then the flow line across the whole page (D184). */}
       <div
         aria-hidden
@@ -60,7 +60,7 @@ export function AuthLayout({
               <LineDuet className="h-auto w-[340px] max-w-full xl:w-[420px]" />
             </motion.div>
           </div>
-          <ul className="grid gap-x-6 gap-y-3 border-t pt-6 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-x-6 gap-y-3 border-t pt-6 xl:grid-cols-3">
             {FEATURES.map((f) => (
               <li key={f.text} className="flex items-start gap-2.5 text-sm text-muted-foreground">
                 <f.icon className="mt-0.5 h-4 w-4 shrink-0 text-ember" strokeWidth={1.5} />

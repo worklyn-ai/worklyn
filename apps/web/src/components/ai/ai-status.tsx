@@ -2,14 +2,30 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Popover } from 'radix-ui';
 import { Link } from 'react-router';
 import { ArrowRight, Copy, Cpu, UserRound } from 'lucide-react';
-import { ENGINE_ORDER, ENGINES, modelLabel, type AiOverview, type EngineId } from '@worklyn/shared';
+import {
+  ENGINE_ORDER,
+  ENGINES,
+  LIMITS_ENGINES,
+  installCommand,
+  modelLabel,
+  type AiOverview,
+  type EngineId,
+} from '@worklyn/shared';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAiOverview, useMe } from '@/lib/queries';
-import { cn } from '@/lib/utils';
+import { cn, isWindows } from '@/lib/utils';
 import { toast } from 'sonner';
 import { AiLogo } from './ai-logo';
 import { engineStatus } from './ai-picker';
+import { PlanLimitsLines } from './plan-limits';
 import { copyText } from '@/lib/clipboard';
+
+/** What an AI signs in with, for those whose account a machine can't name (D195, D196). */
+const ACCOUNT_HINT: Partial<Record<EngineId, string>> = {
+  opencode: 'The providers set up on it',
+  antigravity: 'Its own Google sign-in',
+  copilot: 'Its own GitHub sign-in',
+};
 
 /**
  * The coding AI the workspace runs on (D96), next to the theme button: its logo at a glance;
@@ -28,14 +44,16 @@ export function AiStatus() {
   const ownDefault = activeInfo?.mine.find((m) => m.account?.defaultModel)?.account?.defaultModel;
   const model = active
     ? chosen && overview.choice.model
-      ? modelLabel(active, overview.choice.model)
+      ? (activeInfo?.modelNames[overview.choice.model] ?? modelLabel(active, overview.choice.model))
       : ownDefault
         ? modelLabel(active, ownDefault)
         : null
     : null;
   const label = active
     ? `${chosen ? '' : 'Automatic · '}${ENGINES[active].name}${model ? ` · ${model}` : ''}`
-    : 'No AI on any machine';
+    : overview.engines.some((e) => e.machines > 0)
+      ? 'Choose an AI'
+      : 'No AI on any machine';
 
   return (
     <Popover.Root>
@@ -77,7 +95,7 @@ export function AiStatus() {
         <Popover.Content
           align="end"
           sideOffset={8}
-          className="z-50 w-80 origin-(--radix-popover-content-transform-origin) rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-xl outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-80 overflow-y-auto origin-(--radix-popover-content-transform-origin) rounded-2xl border bg-popover p-1.5 text-popover-foreground shadow-xl outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <div className="px-2.5 pt-2 pb-2.5">
             <p className="text-xs text-muted-foreground">New work runs on</p>
@@ -129,9 +147,9 @@ export function AiStatus() {
                     ) : (
                       <button
                         type="button"
-                        title={`Copy: ${ENGINES[id].install}`}
+                        title={`Copy: ${installCommand(id, isWindows())}`}
                         onClick={() => {
-                          void copyText(ENGINES[id].install).then((ok) =>
+                          void copyText(installCommand(id, isWindows())).then((ok) =>
                             ok
                               ? toast.success('Install command copied')
                               : toast.error(
@@ -151,12 +169,14 @@ export function AiStatus() {
                       mine={e.mine}
                       model={
                         overview.choice.engine === id && overview.choice.model
-                          ? modelLabel(id, overview.choice.model)
+                          ? (e.modelNames[overview.choice.model] ??
+                            modelLabel(id, overview.choice.model))
                           : null
                       }
                       engine={id}
                     />
                   )}
+                  {installed && LIMITS_ENGINES.includes(id) && <PlanLimitsLines engine={id} />}
                 </div>
               );
             })}
@@ -164,7 +184,7 @@ export function AiStatus() {
           {me?.user.role === 'owner' ? (
             <Popover.Close asChild>
               <Link
-                to="/settings#ai"
+                to="/settings/ai"
                 className="mt-1.5 flex items-center justify-between rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent"
               >
                 Change the AI and model
@@ -232,7 +252,9 @@ function AccountLines({
                     (extra ? (
                       extra
                     ) : (
-                      <span className="text-muted-foreground">Account unknown</span>
+                      <span className="text-muted-foreground">
+                        {ACCOUNT_HINT[engine] ?? 'Account unknown'}
+                      </span>
                     ))}
                 </span>
                 {seen.size > 1 && (

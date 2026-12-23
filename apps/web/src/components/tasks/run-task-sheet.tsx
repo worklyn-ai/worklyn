@@ -131,9 +131,7 @@ function RunTaskForm({
     <>
       <SheetHeader className="border-b">
         <SheetTitle>Run a task</SheetTitle>
-        <SheetDescription>
-          One agent works on it in its own branch. You review the result before anything merges.
-        </SheetDescription>
+        <SheetDescription>You review the result before anything merges.</SheetDescription>
         {draft && (
           <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
             Filled in from a link. Read it before you start: nothing runs until you click Start.
@@ -207,7 +205,7 @@ function RunTaskForm({
             id="description"
             label="What should the agent do?"
             error={errors.description}
-            hint="Be specific: expected behavior, files or areas involved, how to verify."
+            info="Be specific: what you expect, the files involved, and how to check it."
           >
             <Textarea
               id="description"
@@ -227,8 +225,7 @@ function RunTaskForm({
             <span>
               Plan first
               <span className="block text-xs text-muted-foreground">
-                The agent only reads and proposes a plan. It changes nothing until you approve the
-                plan.
+                It changes nothing until you approve its plan.
               </span>
             </span>
           </label>

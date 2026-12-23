@@ -14,6 +14,14 @@ const SIGN_IN: Record<EngineId, RegExp> = {
   codex: /^(OPENAI_[A-Z0-9_]*|CODEX_[A-Z0-9_]*|AZURE_OPENAI_[A-Z0-9_]*)$/i,
   gemini:
     /^(GEMINI_[A-Z0-9_]*|GOOGLE_API_KEY|GOOGLE_GENAI_[A-Z0-9_]*|GOOGLE_CLOUD_[A-Z0-9_]*|GOOGLE_APPLICATION_CREDENTIALS)$/i,
+  // The usual model providers' keys. Not every variable OpenCode could sign in with: some are
+  // also a git host's or a cloud's (GITLAB_TOKEN, AWS_*); `opencode auth login` covers those.
+  opencode:
+    /^(OPENCODE_[A-Z0-9_]*|HF_TOKEN|AZURE_API_KEY|(ANTHROPIC|OPENAI|GEMINI|GOOGLE|GOOGLE_GENERATIVE_AI|OPENROUTER|GROQ|MISTRAL|DEEPSEEK|XAI|TOGETHER|FIREWORKS|CEREBRAS|DEEPINFRA|MOONSHOT|KIMI|ZHIPU|MINIMAX|DASHSCOPE|NVIDIA|PERPLEXITY|COHERE|NEBIUS|NOVITA|OLLAMA|LMSTUDIO)_API_KEY)$/i,
+  antigravity:
+    /^(AGY_[A-Z0-9_]*|GEMINI_API_KEY|GOOGLE_CLOUD_[A-Z0-9_]*|GOOGLE_APPLICATION_CREDENTIALS)$/i,
+  // Not GH_TOKEN or GITHUB_TOKEN: those are for git and gh, and can reach every repository.
+  copilot: /^COPILOT_[A-Z0-9_]*$/i,
 };
 
 /** Names that hold secrets by convention. */

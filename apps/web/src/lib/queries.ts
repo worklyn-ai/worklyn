@@ -39,6 +39,7 @@ import type {
   Me,
   PasswordChange,
   ProfileInput,
+  PlanLimits,
   Project,
   ProjectHarnessInfo,
   ProjectInput,
@@ -816,7 +817,7 @@ export function useTaskPage(filter: {
   });
 }
 
-/** Work tasks per status (D84): cheap counts for the sidebar and dashboard. */
+/** Work tasks per status (D84): cheap counts for the sidebar. */
 export function useTaskCounts(filter: { projectId?: string; askedBy?: string } = {}) {
   const params = new URLSearchParams({
     ...(filter.projectId && { projectId: filter.projectId }),
@@ -956,6 +957,31 @@ export function useUsage(since: string, view: 'me' | 'team') {
       ),
     staleTime: 30_000,
   });
+}
+
+/**
+ * Plan limits (D199): what was read last shows at once; while this is on screen the machines are
+ * asked again every minute, and `refresh` asks now.
+ */
+export function usePlanLimits(view: 'me' | 'team') {
+  const qc = useQueryClient();
+  const last = useQuery({
+    queryKey: ['plan-limits', view],
+    queryFn: () => api<PlanLimits>('GET', `/api/usage/limits?view=${view}`),
+    staleTime: 30_000,
+  });
+  const asked = useQuery({
+    queryKey: ['plan-limits-refresh', view],
+    queryFn: async () => {
+      const limits = await api<PlanLimits>('POST', `/api/usage/limits/refresh?view=${view}`);
+      qc.setQueryData(['plan-limits', view], limits);
+      return Date.now();
+    },
+    staleTime: 20_000,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  return { last, refresh: () => void asked.refetch(), refreshing: asked.isFetching };
 }
 
 /** Where a project lives, to clone it yourself (D132). */

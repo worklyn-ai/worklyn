@@ -39,6 +39,7 @@ import { LogoMark } from '@/components/layout/logo';
 import { AddReference } from '@/components/projects/add-reference';
 import { HarnessAgentsSheet } from '@/components/projects/harness-agents-sheet';
 import { Button } from '@/components/ui/button';
+import { LearnMore } from '@/components/ui/info-tip';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -617,9 +618,8 @@ function ReferencesBody({ project }: { project: Project }) {
   return (
     <>
       <Note>
-        Projects the agents may read while they work here, but never change: the legacy system this
-        one replaces, a sister app, shared code. Each machine keeps a read-only copy, updated only
-        when the reference changes.
+        Agents may read these, never change them.{' '}
+        <LearnMore page="setting-up-projects#reference-projects" />
       </Note>
       <ul className="divide-y rounded-md border">
         {reading.length === 0 && (
@@ -742,9 +742,8 @@ function BriefBody({ text }: { text: string }) {
   return (
     <>
       <Note>
-        Worklyn makes this from the repo for every new commit: its folders, stack and how to
-        install, run and test it. Every agent starts from it instead of exploring, so tasks take
-        fewer steps. Tasks in a goal also get what the tasks before them did.
+        Made from the repo for every new commit: its folders, stack and commands. Agents start from
+        it instead of exploring.
       </Note>
       {text ? (
         <pre className="max-h-[420px] overflow-auto rounded-lg border bg-background/60 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-muted-foreground">
@@ -753,7 +752,7 @@ function BriefBody({ text }: { text: string }) {
       ) : (
         <Note>It appears once the repo can be read.</Note>
       )}
-      <Note>To change what it says, change the repo (for example its README or scripts).</Note>
+      <Note>To change it, change the repo (its README or scripts).</Note>
     </>
   );
 }
@@ -763,10 +762,10 @@ function ClaudeMdBody({ found }: { found: boolean }) {
     <>
       <Note>
         {found
-          ? 'The repo has a CLAUDE.md. Every agent reads it before it starts, so the project’s rules apply to all work.'
-          : 'The repo has no CLAUDE.md yet. Add one at the repo root with the project’s rules (how to build, test and style code), and every agent will follow it.'}
+          ? 'Every agent reads the repo’s CLAUDE.md first.'
+          : 'No CLAUDE.md yet. Add one to the repo with the project’s rules, and every agent follows it.'}
       </Note>
-      <Note>It lives in the repo, so you change it there, like any other file.</Note>
+      <Note>It lives in the repo: change it there.</Note>
     </>
   );
 }
@@ -1138,8 +1137,7 @@ function ConnectorsBody({ project }: { project: Project }) {
   return (
     <>
       <Note>
-        Services the agents can use while working on this project, like GitHub or Sentry. They are
-        read-only unless an owner allowed changes in Settings.
+        Services agents can use here. Read-only unless an owner allowed changes in Settings.
       </Note>
       {connectors.isPending ? (
         <Loader2 className="size-4 animate-spin text-muted-foreground" />
@@ -1193,7 +1191,7 @@ function ConnectorsBody({ project }: { project: Project }) {
         </>
       )}
       <Link
-        to="/settings"
+        to="/settings/integrations"
         className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
       >
         Add or manage integrations in Settings
@@ -1221,7 +1219,7 @@ function MemoryBody({
   const recent = (memories.data ?? []).filter((m) => m.status === 'active').slice(0, 5);
   return (
     <>
-      <Note>What the team learned about this project. Every agent reads it before it starts.</Note>
+      <Note>Every agent reads it before it starts.</Note>
       <form
         className="space-y-2 rounded-xl border p-3"
         onSubmit={(e) => {
@@ -1305,7 +1303,7 @@ function ProjectBody({ project }: { project: Project }) {
           disabled={!canEdit || busy}
           className="w-full"
         />
-        <Note>Used for this project’s work unless a task or its agent picks another AI.</Note>
+        <Note>Used unless a task or its agent picks another AI.</Note>
       </div>
       <div className="space-y-1.5">
         <Heading>Push finished goals</Heading>

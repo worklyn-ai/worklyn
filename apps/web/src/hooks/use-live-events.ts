@@ -14,7 +14,7 @@ export function useLiveEvents(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled) return;
-    const source = new EventSource('/api/events');
+    let source: EventSource;
     const pending = new Map<string, readonly unknown[]>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const invalidate = (queryKey: readonly unknown[]) => {
@@ -26,7 +26,7 @@ export function useLiveEvents(enabled: boolean) {
       }, 200);
     };
 
-    source.onmessage = (message) => {
+    const onMessage = (message: MessageEvent) => {
       let event: LiveEvent;
       try {
         event = JSON.parse(message.data as string) as LiveEvent;
@@ -79,6 +79,9 @@ export function useLiveEvents(enabled: boolean) {
           // Which AIs are online, and the workspace's choice (D96).
           invalidate(['ai']);
           break;
+        case 'limits.updated':
+          invalidate(['plan-limits']);
+          break;
         case 'chat.updated':
           invalidate(['conversations']);
           break;
@@ -99,7 +102,7 @@ export function useLiveEvents(enabled: boolean) {
     // Live state that may have moved before this connection opened; after a reconnect,
     // everything, since anything could have changed while offline (D94).
     let connected = false;
-    source.onopen = () => {
+    const onOpen = () => {
       if (connected) {
         void qc.invalidateQueries();
         return;
@@ -111,8 +114,25 @@ export function useLiveEvents(enabled: boolean) {
       void qc.invalidateQueries({ queryKey: goalKeys.all });
     };
 
+    const listen = () => {
+      source = new EventSource('/api/events');
+      source.onmessage = onMessage;
+      source.onopen = onOpen;
+    };
+    listen();
+    // A browser may keep a page someone left, to come back to it quickly, and with it this
+    // connection. It allows six per site: after six such pages, Worklyn no longer loaded.
+    const leave = () => source.close();
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) listen();
+    };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', back);
+
     return () => {
       clearTimeout(timer);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', back);
       source.close();
     };
   }, [enabled, qc]);

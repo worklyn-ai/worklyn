@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { engineIdSchema, planWindowsSchema } from './engines.js';
 
 /* ---------- Usage (D131): what the AI did and what it cost, from Worklyn's own records ---------- */
 
@@ -60,3 +61,36 @@ export const usageSchema = z.object({
   byMachine: z.array(slice).nullable(),
 });
 export type Usage = z.infer<typeof usageSchema>;
+
+/* ---------- Plan limits (D199): how much of each AI plan is used ---------- */
+
+export const planLimitsQuerySchema = z.object({
+  /** "team": everyone's (owners only). */
+  view: z.enum(['me', 'team']).default('me'),
+});
+
+/** One AI account of a person. Never whose email it is: only the plan and the percentages. */
+export const planLimitSchema = z.object({
+  key: z.string(),
+  engine: engineIdSchema,
+  plan: z.string().nullable(),
+  /** The machines signed in with it. */
+  machines: z.array(z.string()),
+  /** Whether it can be read now; "old": those machines run a Worklyn that can't yet. */
+  status: z.enum(['online', 'old', 'offline']),
+  /** When it was read; null = never. */
+  at: z.string().nullable(),
+  windows: planWindowsSchema,
+});
+export type PlanLimit = z.infer<typeof planLimitSchema>;
+
+export const planLimitsSchema = z.object({
+  /** You first; person null = shared machines. */
+  people: z.array(
+    z.object({
+      person: z.object({ id: z.string(), name: z.string() }).nullable(),
+      limits: z.array(planLimitSchema),
+    }),
+  ),
+});
+export type PlanLimits = z.infer<typeof planLimitsSchema>;

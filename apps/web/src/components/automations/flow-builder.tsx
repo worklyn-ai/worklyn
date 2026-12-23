@@ -362,7 +362,7 @@ export function StepFields({
     case 'agent':
       return (
         <div className="flex flex-col gap-3">
-          <div className="grid gap-3 @md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             <FieldRow label="What it does">
               <Pick
                 aria-label="What it does"
@@ -433,7 +433,7 @@ export function StepFields({
       const agents = before.filter((s) => s.kind === 'agent');
       return (
         <div className="flex flex-col gap-3">
-          <div className="grid gap-3 @md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             <FieldRow label="Reviews">
               <Pick
                 aria-label="Reviews"
@@ -477,8 +477,8 @@ export function StepFields({
             />
           </FieldRow>
           <p className="text-xs text-muted-foreground">
-            The reviewer only reads. A job is sent back to its agent with the feedback; still not
-            approved after that, this step fails: add an If after it to ask a person.
+            If it still isn’t approved after that, this step fails. Add an If after it to ask a
+            person.
           </p>
         </div>
       );
@@ -489,7 +489,7 @@ export function StepFields({
       );
       return (
         <div className="flex flex-col gap-3">
-          <div className="grid gap-3 @md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
             <FieldRow label="Ships">
               <Pick
                 aria-label="Ships"
@@ -518,8 +518,8 @@ export function StepFields({
           </div>
           <p className="text-xs text-muted-foreground">
             {step.how === 'pull_request'
-              ? 'Pushed and opened as you, with your own git account or your computer, like the Open pull request button. Never merged here: your team merges it on the git host.'
-              : 'Marks the job as accepted, like the Accept button. Nothing is pushed.'}{' '}
+              ? 'Opened as you, never merged here.'
+              : 'Marks the job as accepted. Nothing is pushed.'}{' '}
             Put a review or an approval before it.
           </p>
         </div>
@@ -557,7 +557,7 @@ export function StepFields({
     case 'if': {
       const options = before.filter((s) => s.kind !== 'if');
       return (
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1.2fr]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_1.2fr]">
           <FieldRow label="When">
             <Pick
               aria-label="Step"
@@ -628,7 +628,7 @@ export function StepFields({
       );
     case 'check':
       return (
-        <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_8rem]">
           <FieldRow label="Command">
             <Input
               value={step.command}
@@ -849,7 +849,7 @@ function StepList({
             </motion.div>
 
             {step.kind === 'if' && (
-              <div className="mt-2 ml-4 grid gap-3 border-l-2 border-teal-500/30 pl-4 sm:grid-cols-2">
+              <div className="mt-2 ml-4 grid grid-cols-1 gap-3 border-l-2 border-teal-500/30 pl-4 sm:grid-cols-2">
                 {(['then', 'else'] as const).map((branch) => (
                   <div key={branch} className="flex min-w-0 flex-col gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

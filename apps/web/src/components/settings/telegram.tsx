@@ -2,20 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Check, ExternalLink, Loader2, Send, TriangleAlert, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { telegramBotInputSchema, type TelegramSend } from '@worklyn/shared';
-import { RowStatus, SettingsRow } from '@/components/settings/settings-row';
+import { SettingsPane } from '@/components/settings/settings-row';
 import { Field } from '@/components/forms/field';
 import { PasswordInput } from '@/components/forms/password-input';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Shimmer } from '@/components/ui/loading';
 import { Pick } from '@/components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { errorMessage } from '@/lib/api';
 import { serverFieldErrors, validate } from '@/lib/form';
 import {
@@ -35,14 +29,8 @@ const SEND: { value: TelegramSend; label: string }[] = [
   { value: 'none', label: 'Nothing for now' },
 ];
 
-const FEATURES = [
-  'Your Inbox arrives in a chat with the workspace’s bot',
-  'Approve or decline a flow with one button, wherever you are',
-  'Write to the bot to start an automation that waits for a message',
-];
-
 /** The Telegram mark: a paper plane on Telegram's blue. */
-function TelegramMark({ className }: { className?: string }) {
+export function TelegramMark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
@@ -55,64 +43,27 @@ function TelegramMark({ className }: { className?: string }) {
   );
 }
 
-/** Settings → Workspace: Telegram (D119). */
-export function TelegramCard() {
-  const [open, setOpen] = useState(false);
+/** Settings → Telegram (D119). */
+export function TelegramPane() {
   const [waiting, setWaiting] = useState(false);
-  const status = useTelegram(waiting && open);
-  const s = status.data;
-  const label = !s?.bot ? 'Not set up' : s.me.linked ? 'Linked' : 'Not linked';
+  const status = useTelegram(waiting);
   return (
-    <>
-      <SettingsRow
-        icon={<TelegramMark className="size-6 rounded-md" />}
-        title="Telegram"
-        description="Your Inbox in a chat: approve flows with a button, start automations with a message."
-        onOpen={() => setOpen(true)}
-        status={
-          status.isPending ? (
-            <Shimmer className="h-3 w-16" />
-          ) : (
-            <RowStatus tone={s?.bot?.lastError ? 'danger' : s?.me.linked ? 'success' : 'muted'}>
-              {s?.bot?.lastError ? 'Bot issue' : label}
-            </RowStatus>
-          )
-        }
-      />
-
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="w-full gap-0 sm:max-w-md">
-          <SheetHeader className="border-b">
-            <SheetTitle className="flex items-center gap-2.5">
-              <TelegramMark className="size-8" />
-              Telegram
-            </SheetTitle>
-            <SheetDescription>
-              Keep up with your agents from your phone, without opening Worklyn.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
-            <ul className="flex flex-col gap-2.5">
-              {FEATURES.map((f) => (
-                <li key={f} className="flex gap-2.5 text-sm text-muted-foreground">
-                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-foreground/70" />
-                  {f}
-                </li>
-              ))}
-            </ul>
-            {status.isPending ? (
-              <Shimmer className="h-24 w-full" />
-            ) : (
-              <>
-                {/* Linking needs a bot: until then, only how to connect one. */}
-                {s?.bot && <YourChat onWaiting={setWaiting} />}
-                <WorkspaceBot />
-              </>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
+    <SettingsPane
+      title="Telegram"
+      description="Your Inbox in a chat, with buttons to approve."
+      info="You can also start an automation by writing to the workspace’s bot."
+      docs="telegram"
+    >
+      {status.isPending ? (
+        <Shimmer className="h-24 w-full" />
+      ) : (
+        <>
+          {/* Linking needs a bot: until then, only how to connect one. */}
+          {status.data?.bot && <YourChat onWaiting={setWaiting} />}
+          <WorkspaceBot />
+        </>
+      )}
+    </SettingsPane>
   );
 }
 
@@ -140,7 +91,7 @@ function YourChat({ onWaiting }: { onWaiting: (waiting: boolean) => void }) {
     });
 
   return (
-    <div className="border-t pt-5">
+    <div>
       <h3 className="text-sm font-semibold">Your chat</h3>
       {!s.bot ? (
         <p className="mt-1 text-xs text-muted-foreground">
@@ -187,8 +138,8 @@ function YourChat({ onWaiting }: { onWaiting: (waiting: boolean) => void }) {
       ) : (
         <div className="mt-1 flex flex-col gap-3">
           <p className="text-xs text-muted-foreground">
-            Opens a chat with <strong>@{s.bot.username}</strong>. Press <strong>Start</strong> there
-            and this page updates by itself. The link works once, for 15 minutes.
+            Opens <strong>@{s.bot.username}</strong>. Press <strong>Start</strong> there. The link
+            works once, for 15 minutes.
           </p>
           {pending ? (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5">
@@ -247,8 +198,14 @@ function WorkspaceBot() {
   };
 
   return (
-    <div className="border-t pt-5">
-      <h3 className="text-sm font-semibold">Workspace bot</h3>
+    <div>
+      <h3 className="flex items-center gap-1 text-sm font-semibold">
+        Workspace bot
+        <InfoTip about="the workspace bot" docs="telegram#connect-the-bot-owners">
+          One bot for the workspace. Its token is kept encrypted, and Worklyn asks Telegram for new
+          messages, so it needs no public address.
+        </InfoTip>
+      </h3>
       {bot ? (
         <div className="mt-3 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
@@ -328,9 +285,6 @@ function WorkspaceBot() {
             />
           </Field>
           {formError && !errors.token && <p className="text-xs text-destructive">{formError}</p>}
-          <p className="text-xs text-muted-foreground">
-            Kept encrypted. Worklyn asks Telegram for new messages, so it needs no public address.
-          </p>
           <SubmitButton pending={connect.isPending} className="self-start">
             Connect bot
           </SubmitButton>

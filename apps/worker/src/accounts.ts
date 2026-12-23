@@ -143,6 +143,9 @@ export async function readEngineAccount(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): Promise<EngineAccount | null> {
+  // OpenCode can be signed in to many providers at once; Antigravity and Copilot keep their
+  // account in the system's keychain: nothing to show.
+  if (engine === 'opencode' || engine === 'antigravity' || engine === 'copilot') return null;
   try {
     const account =
       engine === 'codex'

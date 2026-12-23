@@ -20,6 +20,35 @@ if (args[0] === 'exec' && args.includes('--help')) {
   );
   process.exit(0);
 }
+if (args[0] === 'debug' && args[1] === 'models') {
+  const m = (slug, display_name, visibility) => ({ slug, display_name, visibility });
+  const models = [m('gpt-9-astra', 'GPT-9-Astra', 'list'), m('gpt-reserve', 'GPT-Reserve', 'hide')];
+  console.log(JSON.stringify({ models: [...models, m('o9-mini', 'O9 Mini', 'list')] }));
+  process.exit(0);
+}
+// Its app server: the plan's limits (D199), after its own greeting.
+if (args[0] === 'app-server') {
+  let sent = '';
+  for await (const chunk of process.stdin) {
+    sent += chunk;
+    if (!sent.includes('account/rateLimits/read')) continue;
+    out({ id: 1, result: { userAgent: 'fake' } });
+    out({ method: 'log', params: {} });
+    if (process.env.FAKE_CODEX_LIMITS_ERROR) {
+      out({ id: 2, error: { code: -32600, message: process.env.FAKE_CODEX_LIMITS_ERROR } });
+      continue;
+    }
+    const window = (usedPercent, windowDurationMins) => ({
+      usedPercent,
+      windowDurationMins,
+      resetsAt: 4070931600,
+    });
+    const codex = { limitName: null, primary: window(2, 300), secondary: window(0, 10080) };
+    const mini = { limitName: 'Mini', primary: window(130, 1440), secondary: null };
+    out({ id: 2, result: { rateLimits: codex, rateLimitsByLimitId: { codex, mini } } });
+  }
+  process.exit(0);
+}
 if (args[0] !== 'exec' || !args.includes('--json') || args.at(-1) !== '-') {
   console.error(`unexpected arguments: ${args.join(' ')}`);
   process.exit(2);

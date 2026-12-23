@@ -378,10 +378,10 @@ export function MemoryPanel({ projectId }: { projectId: string }) {
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           <Brain className="h-6 w-6" strokeWidth={1.5} />
           {filter === 'review'
-            ? 'Nothing to review. When you accept a task, its agent may suggest one note; unreviewed ones go after 30 days.'
+            ? 'Nothing to review. Suggestions nobody reviews go after 30 days.'
             : filter === 'kept'
               ? 'Nothing kept yet.'
-              : 'Nothing yet. Add conventions, decisions and pitfalls; agents also suggest what they learn.'}
+              : 'Nothing yet. Add conventions, decisions and pitfalls.'}
         </div>
       ) : (
         <ul className="flex flex-col gap-2">

@@ -66,9 +66,7 @@ function Planning({ goal }: { goal: Goal }) {
         />
         <div>
           <h2 className="text-lg font-semibold">The Manager is planning</h2>
-          <p className="text-sm text-muted-foreground">
-            Reading the repository and breaking the goal into tasks. You'll review the plan next.
-          </p>
+          <p className="text-sm text-muted-foreground">You review the plan next.</p>
         </div>
       </div>
       <div className="mt-5 border-t pt-4">

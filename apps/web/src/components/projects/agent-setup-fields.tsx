@@ -30,6 +30,7 @@ import {
 } from '@worklyn/shared';
 import { AddReference } from '@/components/projects/add-reference';
 import { Button } from '@/components/ui/button';
+import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -124,7 +125,7 @@ const GUIDES: Record<'fresh' | 'existing', { value: ProjectGuide; label: string;
       {
         value: 'write',
         label: 'Starter',
-        hint: 'Worklyn writes a starter from the name, description and first task. Agents fill it in as the project grows.',
+        hint: 'Written from the name, description and first task. It grows with the project.',
       },
       { value: 'mine', label: 'My own', hint: 'Use your own CLAUDE.md, as it is.' },
       {
@@ -138,7 +139,7 @@ const GUIDES: Record<'fresh' | 'existing', { value: ProjectGuide; label: string;
       {
         value: 'write',
         label: 'Write from the code',
-        hint: 'An agent reads the code and writes it: structure, commands, conventions. Or improves the one there.',
+        hint: 'An agent reads the code and writes it, or improves the one there.',
       },
       {
         value: 'mine',
@@ -157,12 +158,17 @@ function Section({
   icon: Icon,
   title,
   description,
+  info,
+  docs,
   done,
   children,
 }: {
   icon: LucideIcon;
   title: string;
-  description: ReactNode;
+  /** At most one short line; the rest goes in `info` (D198). */
+  description?: ReactNode;
+  info?: ReactNode;
+  docs?: string;
   done: boolean;
   children: ReactNode;
 }) {
@@ -179,8 +185,15 @@ function Section({
         {done ? <Check className="size-4" /> : <Icon className="size-4" />}
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+        <div className="flex items-center gap-1">
+          <h3 className="text-sm font-medium">{title}</h3>
+          {info && (
+            <InfoTip about={title} {...(docs && { docs })}>
+              {info}
+            </InfoTip>
+          )}
+        </div>
+        {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         <div className="mt-3">{children}</div>
       </div>
     </section>
@@ -260,7 +273,9 @@ function WorkflowSection({
     <Section
       icon={Workflow}
       title="Workflow"
-      description="How to start, like in a terminal: a guided kickoff, or a skill from this project, its harness or a plugin. It runs on its own branch and asks you its questions with options to click."
+      description="How the project starts."
+      info="A guided kickoff, or a skill from this project, its harness or a plugin. It runs on its own branch and asks you its questions, with options to click."
+      docs="setting-up-projects#start-with-a-workflow"
       done={!!value}
     >
       <div
@@ -350,7 +365,7 @@ export function AgentSetupFields({
         title="Project guide"
         description={
           <>
-            <code>CLAUDE.md</code>: what every agent reads before it works on this project.
+            <code>CLAUDE.md</code>, which every agent reads first.
           </>
         }
         done={value.guide !== 'keep'}
@@ -415,7 +430,7 @@ export function AgentSetupFields({
         title="Docs for the agents"
         description={
           <>
-            PRDs, specs, notes: saved under <code>docs/</code> and linked from the guide.
+            Specs and notes, saved in <code>docs/</code>.
           </>
         }
         done={value.docs.length > 0}
@@ -460,7 +475,9 @@ export function AgentSetupFields({
       <Section
         icon={Library}
         title="Reference projects"
-        description="Projects the agents may read while they work here, but never change: the legacy system you're rebuilding, a sister app, shared code. Only Worklyn's server needs them; each machine keeps its own read-only copy and updates it only when it changes."
+        description="Agents may read these, never change them."
+        info="Like an old system you are rebuilding, a sister app or shared code. Only Worklyn's server needs access to them."
+        docs="setting-up-projects#reference-projects"
         done={value.references.length > 0}
       >
         {others.length > 0 && (
@@ -512,7 +529,9 @@ export function AgentSetupFields({
       <Section
         icon={Layers}
         title="Harness"
-        description="Copy agents, skills, commands, hooks and MCP servers from another project. Keep a private harness in its own repository: add it as a project once, then copy it into any project."
+        description="Copied from another project."
+        info="Its agents, skills, commands, hooks and MCP servers. Keep a private harness in its own repository, add that as a project once, and copy it from there."
+        docs="setting-up-projects#a-private-harness"
         done={!!value.harnessFrom}
       >
         <Pick
@@ -562,7 +581,8 @@ export function AgentSetupFields({
       <Section
         icon={Puzzle}
         title="Plugins"
-        description="Claude Code plugins the agents need. Only machines that have them installed take this project's work."
+        description="Only machines that have them take this project's work."
+        info="Claude Code plugins the agents need."
         done={pluginList(value.plugins).length > 0}
       >
         <Input
@@ -580,8 +600,8 @@ export function AgentSetupFields({
         title={value.workflow ? 'What to start with' : 'First task'}
         description={
           value.workflow
-            ? 'Optional. Given to the workflow as its starting point: what you want to build, and anything you already know.'
-            : 'Optional. Agents plan it first: you approve the plan before any code is written.'
+            ? 'Optional. What you want to build, and what you already know.'
+            : 'Optional. You approve a plan before any code is written.'
         }
         done={!!value.firstTask.trim()}
       >
@@ -643,9 +663,7 @@ export function SetupSummary({
           }${value.harnessFrom ? ' and the harness' : ''} in its first commit.`,
         ]
       : files > 0
-        ? [
-            'A setup task: an architect fits these files to the repository, on its own branch. You review it before anything is merged.',
-          ]
+        ? ['A setup task on its own branch. You review it before anything is merged.']
         : [];
   if (plugins.length) lines.push(`Agents need ${plugins.join(', ')}.`);
   if (referencesChanged(value)) {
@@ -661,8 +679,8 @@ export function SetupSummary({
   if (value.workflow) {
     lines.push(
       value.workflow === BUILTIN_KICKOFF
-        ? 'A guided kickoff: an agent interviews you in the task’s chat, one question at a time with options to click, then writes a product brief and CLAUDE.md for you to review.'
-        : `It starts with /${value.workflow}: the skill runs on its own branch and asks you its questions in the task’s chat, with options to click.`,
+        ? 'A guided kickoff: an agent asks you questions in the task’s chat, then writes a product brief and CLAUDE.md for you to review.'
+        : `It starts with /${value.workflow}, on its own branch, and asks you its questions in the task’s chat.`,
     );
   } else if (value.firstTask.trim()) lines.push('A first task, planned first.');
   if (!lines.length) return null;

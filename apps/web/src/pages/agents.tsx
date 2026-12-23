@@ -7,6 +7,7 @@ import { AgentAvatar } from '@/components/agent-avatar';
 import { AgentSheet } from '@/components/agents/agent-sheet';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
+import { LearnMore } from '@/components/ui/info-tip';
 import { errorMessage } from '@/lib/api';
 import { useAgents, useIsOwner } from '@/lib/queries';
 import { CardsLoading } from '@/components/ui/loading';
@@ -66,7 +67,7 @@ function AgentCard({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
 
 function Grid({ agents, onEdit }: { agents: Agent[]; onEdit: (a: Agent) => void }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {agents.map((agent, i) => (
         <motion.div
           key={agent.id}
@@ -100,7 +101,7 @@ export function AgentsPage() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Agents</h1>
           <p className="mt-1 text-muted-foreground">
-            Your AI team: build your own agents and give them a look, a brain and skills.
+            Your AI team. <LearnMore page="concepts#agents" />
           </p>
         </div>
         {isOwner && (
@@ -121,8 +122,7 @@ export function AgentsPage() {
             <div>
               <h2 className="text-lg font-semibold">Your agents</h2>
               <p className="text-sm text-muted-foreground">
-                Specialists you made. Pick them in chat or for a new task; the Manager can put them
-                in plans.
+                Pick them in chat or for a task; the Manager can too.
               </p>
             </div>
             {custom.length > 0 ? (
@@ -148,8 +148,7 @@ export function AgentsPage() {
                 </div>
                 <div className="font-medium">Create your first agent</div>
                 <p className="max-w-sm text-sm text-muted-foreground">
-                  A security reviewer, a test writer, a deep thinker… Start from a template or from
-                  scratch.
+                  A security reviewer, a test writer, a deep thinker…
                 </p>
               </button>
             )}
@@ -158,9 +157,7 @@ export function AgentsPage() {
           <section className="flex flex-col gap-4">
             <div>
               <h2 className="text-lg font-semibold">Built-in team</h2>
-              <p className="text-sm text-muted-foreground">
-                One per role. You can change their instructions, tools, brain and look.
-              </p>
+              <p className="text-sm text-muted-foreground">One per role. You can change them.</p>
             </div>
             <Grid agents={builtIn} onEdit={setEditing} />
           </section>

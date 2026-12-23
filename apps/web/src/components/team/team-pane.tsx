@@ -5,13 +5,8 @@ import { toast } from 'sonner';
 import type { CreatedInvite, TeamMember, UserRole } from '@worklyn/shared';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { InfoTip } from '@/components/ui/info-tip';
+import { SettingsPane } from '@/components/settings/settings-row';
 import { errorMessage } from '@/lib/api';
 import {
   useCreateInvite,
@@ -96,10 +91,14 @@ function InviteBlock() {
 
   return (
     <section className="rounded-xl border p-4">
-      <h3 className="text-sm font-semibold">Invite a teammate</h3>
+      <h3 className="flex items-center gap-1 text-sm font-semibold">
+        Invite a teammate
+        <InfoTip about="invites">
+          They open the link, choose their own password, and sign in with their own account.
+        </InfoTip>
+      </h3>
       <p className="mt-0.5 text-xs text-muted-foreground">
-        They open the link, choose their own password, and sign in with their own account. Links
-        work once and expire after 7 days.
+        A link works once and expires after 7 days.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <RolePicker value={role} onChange={setRole} label="Role for the invite" />
@@ -225,96 +224,77 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
   );
 }
 
-export function TeamSheet({
-  open,
-  onOpenChange,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-}) {
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
-        {open && <TeamBody />}
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-function TeamBody() {
+/** Who is in the workspace, and inviting more people (D63). */
+export function TeamPane() {
   const team = useTeam();
   const me = useMe();
   const revoke = useRevokeInvite();
   const isOwner = me.data?.user.role === 'owner';
 
   return (
-    <>
-      <SheetHeader className="border-b">
-        <SheetTitle>Team</SheetTitle>
-        <SheetDescription>
-          Everyone here sees the same projects, goals and live agents. Members create goals and
-          review work; owners also manage the workspace and ship to git.
-        </SheetDescription>
-      </SheetHeader>
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
-        {isOwner && <InviteBlock />}
+    <SettingsPane
+      title="Team"
+      description="Everyone sees the same projects, goals and agents."
+      info="Members create goals and review work. Owners also manage the workspace and ship to git."
+      docs="self-hosting#let-teammates-reach-it"
+    >
+      {isOwner && <InviteBlock />}
 
-        <section>
-          <h3 className="text-sm font-semibold">
-            Members
-            {team.data && (
-              <span className="ml-1.5 font-normal text-muted-foreground">
-                {team.data.members.length}
-              </span>
-            )}
-          </h3>
-          {team.isPending ? (
-            <Shimmer className="mt-3 h-24 rounded-xl" />
-          ) : team.isError ? (
-            <p className="mt-2 text-sm text-destructive">{errorMessage(team.error)}</p>
-          ) : (
-            <ul className="mt-1 divide-y">
-              {team.data.members.map((m) => (
-                <MemberRow key={m.id} m={m} isMe={m.id === me.data?.user.id} canManage={isOwner} />
-              ))}
-            </ul>
+      <section>
+        <h3 className="text-sm font-semibold">
+          Members
+          {team.data && (
+            <span className="ml-1.5 font-normal text-muted-foreground">
+              {team.data.members.length}
+            </span>
           )}
-        </section>
-
-        {isOwner && team.data && team.data.invites.length > 0 && (
-          <section>
-            <h3 className="text-sm font-semibold">Open invites</h3>
-            <ul className="mt-1 divide-y">
-              {team.data.invites.map((i) => (
-                <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
-                  <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <div>{ROLE_LABEL[i.role]} invite</div>
-                    <div className="text-xs text-muted-foreground">
-                      Created {timeAgo(i.createdAt)}
-                      {i.createdBy && ` by ${i.createdBy}`}
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-destructive"
-                    disabled={revoke.isPending}
-                    onClick={() =>
-                      revoke.mutate(i.id, {
-                        onSuccess: () => toast.success('Invite link turned off'),
-                        onError: (err) => toast.error(errorMessage(err)),
-                      })
-                    }
-                  >
-                    Turn off
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
+        </h3>
+        {team.isPending ? (
+          <Shimmer className="mt-3 h-24 rounded-xl" />
+        ) : team.isError ? (
+          <p className="mt-2 text-sm text-destructive">{errorMessage(team.error)}</p>
+        ) : (
+          <ul className="mt-1 divide-y">
+            {team.data.members.map((m) => (
+              <MemberRow key={m.id} m={m} isMe={m.id === me.data?.user.id} canManage={isOwner} />
+            ))}
+          </ul>
         )}
-      </div>
-    </>
+      </section>
+
+      {isOwner && team.data && team.data.invites.length > 0 && (
+        <section>
+          <h3 className="text-sm font-semibold">Open invites</h3>
+          <ul className="mt-1 divide-y">
+            {team.data.invites.map((i) => (
+              <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
+                <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <div>{ROLE_LABEL[i.role]} invite</div>
+                  <div className="text-xs text-muted-foreground">
+                    Created {timeAgo(i.createdAt)}
+                    {i.createdBy && ` by ${i.createdBy}`}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={revoke.isPending}
+                  onClick={() =>
+                    revoke.mutate(i.id, {
+                      onSuccess: () => toast.success('Invite link turned off'),
+                      onError: (err) => toast.error(errorMessage(err)),
+                    })
+                  }
+                >
+                  Turn off
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </SettingsPane>
   );
 }
