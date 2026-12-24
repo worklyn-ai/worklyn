@@ -674,7 +674,7 @@ export function FlowCanvas({
                   className={cn(
                     'transition-[stroke] duration-150',
                     edge.state === 'done' && 'stroke-success/55',
-                    edge.state === 'active' && 'stroke-primary/50',
+                    edge.state === 'active' && 'stroke-running/60',
                     edge.state === 'on' && 'stroke-primary/35',
                     (edge.state === 'idle' || edge.state === 'off') && 'stroke-muted-foreground/35',
                     edge.removable && 'peer-hover:stroke-primary/70',
@@ -685,7 +685,7 @@ export function FlowCanvas({
                 {!reduce && (edge.state === 'active' || edge.state === 'on') && (
                   <circle
                     r={edge.state === 'active' ? 3.5 : 2.5}
-                    className="fill-primary"
+                    className={edge.state === 'active' ? 'fill-running' : 'fill-primary'}
                     opacity={edge.state === 'active' ? 0.95 : 0.5}
                   >
                     <animateMotion

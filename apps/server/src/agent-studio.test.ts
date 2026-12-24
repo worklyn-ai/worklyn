@@ -93,7 +93,7 @@ describe('agent studio (D73)', () => {
       engine: 'claude',
       model: 'opus',
       thinking: 'deep',
-      look: { body: 'qa', color: '#f87171' },
+      look: { body: 'qa', color: '#f87171', outfit: 'police' },
       photo: PHOTO,
     });
     expect(agent).toMatchObject({
@@ -103,7 +103,7 @@ describe('agent studio (D73)', () => {
       engine: 'claude',
       model: 'opus',
       thinking: 'deep',
-      look: { body: 'qa', color: '#f87171' },
+      look: { body: 'qa', color: '#f87171', outfit: 'police' },
       photo: PHOTO,
       allowedTools: ['Read', 'Edit', 'Write', 'Glob', 'Grep'],
     });

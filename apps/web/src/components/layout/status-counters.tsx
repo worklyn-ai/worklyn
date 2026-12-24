@@ -16,7 +16,7 @@ const GROUPS: {
     key: 'running',
     label: 'Running',
     statuses: ['running', 'ready'],
-    dot: 'bg-primary',
+    dot: 'bg-running',
     live: true,
   },
   { key: 'review', label: 'Needs review', statuses: ['review'], dot: 'bg-warning' },

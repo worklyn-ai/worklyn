@@ -1,9 +1,9 @@
 import { motion, useReducedMotion } from 'motion/react';
 
 /**
- * The sign-in drawing (D184): a person and a robot reaching toward each other over a desk, a
+ * The sign-in drawing (D184): a person and an agent reaching toward each other over a desk, a
  * small code mark lighting up between their hands. Drawn as one continuous line, stroke after
- * stroke, then the robot blinks once and the spark lights. Drawn once; still for reduced motion.
+ * stroke, then the agent blinks once and the spark lights. Drawn once; still for reduced motion.
  */
 
 const EASE = [0.65, 0, 0.35, 1] as const;
@@ -20,14 +20,14 @@ const STROKES: Stroke[] = [
   { d: 'M114 120 q2 9 8 13 q22 8 28 26', at: 1.1 },
   { d: 'M126 158 q26 8 50 -2 q8 -3 12 3', at: 1.35 },
   { d: 'M118 102 q6 5 12 0', at: 1.55, len: 0.4 },
-  // The robot, facing left.
+  // The agent, a circle like in the app (D211), facing left.
   {
-    d: 'M232 66 h40 a14 14 0 0 1 14 14 v30 a14 14 0 0 1 -14 14 h-40 a14 14 0 0 1 -14 -14 v-30 a14 14 0 0 1 14 -14 z',
+    d: 'M252 66 a29 29 0 1 1 -0.1 0',
     at: 0.55,
     len: 1.3,
   },
-  { d: 'M252 66 v-14', at: 1.0, len: 0.4 },
-  { d: 'M252 44 a4 4 0 1 1 -0.1 0', at: 1.15, len: 0.4, accent: true },
+  // The Manager's moon.
+  { d: 'M252 46 a4.5 4.5 0 1 1 -0.1 0', at: 1.15, len: 0.4, accent: true },
   { d: 'M246 124 v10 M258 124 v10', at: 1.2, len: 0.4 },
   {
     d: 'M224 134 h56 a12 12 0 0 1 12 12 v62 a12 12 0 0 1 -12 12 h-56 a12 12 0 0 1 -12 -12 v-62 a12 12 0 0 1 12 -12 z',
@@ -75,13 +75,15 @@ export function LineDuet({ className }: { className?: string }) {
         />
       ))}
 
-      {/* The robot's eyes: they appear, then blink now and then. */}
-      {[240, 264].map((cx) => (
-        <motion.circle
+      {/* The agent's eyes: they appear, then blink. */}
+      {[238, 254].map((cx) => (
+        <motion.rect
           key={cx}
-          cx={cx}
-          cy={96}
-          r={3}
+          x={cx - 2.2}
+          y={89}
+          width={4.4}
+          height={13}
+          rx={2.2}
           className="fill-foreground/80"
           style={{ transformOrigin: `${cx}px 96px`, transformBox: 'view-box' }}
           initial={still ? false : { opacity: 0 }}

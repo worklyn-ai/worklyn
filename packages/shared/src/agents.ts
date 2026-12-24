@@ -77,10 +77,17 @@ export type ProjectAgentInput = z.input<typeof projectAgentInputSchema>;
 
 export const workRoleOfAgentSchema = agentRoleSchema.exclude(['manager']);
 
-/** Which robot an agent looks like (one of the five designs) and its colour. */
+/** What an agent wears over its body (D216); without one, nothing. */
+export const agentOutfitSchema = z.enum(['police']);
+export type AgentOutfit = z.infer<typeof agentOutfitSchema>;
+
+export const AGENT_OUTFIT_LABELS: Record<AgentOutfit, string> = { police: 'Cyber police' };
+
+/** Which body an agent has (one of the five designs), its colour and what it wears. */
 export const agentLookSchema = z.object({
   body: agentRoleSchema,
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour'),
+  outfit: agentOutfitSchema.optional(),
 });
 export type AgentLook = z.infer<typeof agentLookSchema>;
 

@@ -69,14 +69,16 @@ export interface RunOutcome {
 
 const short = (id: string) => id.replace(/-/g, '').slice(0, 12);
 
-/** Commit text for an agent's work; credits the person who asked for it (D66). */
+/** Commit text for an agent's work; credits who asked for it (D66) and who handles it now (D213). */
 export function commitMessage(
-  a: Pick<Assignment, 'title' | 'taskId' | 'attempt' | 'requestedBy'>,
+  a: Pick<Assignment, 'title' | 'taskId' | 'attempt' | 'requestedBy'> &
+    Partial<Pick<Assignment, 'handledBy'>>,
 ): string {
   const clean = (s: string) => s.replace(/[\r\n<>]/g, ' ').trim();
   const lines = [clean(a.title), '', `Worklyn task ${a.taskId}, attempt ${a.attempt}`];
-  if (a.requestedBy?.email) {
-    lines.push('', `Co-authored-by: ${clean(a.requestedBy.name)} <${clean(a.requestedBy.email)}>`);
+  const credit = [a.requestedBy, a.handledBy].filter((p) => !!p?.email);
+  if (credit.length) {
+    lines.push('', ...credit.map((p) => `Co-authored-by: ${clean(p!.name)} <${clean(p!.email)}>`));
   }
   return lines.join('\n');
 }

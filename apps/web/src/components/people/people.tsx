@@ -7,7 +7,7 @@ import { useMe, useTeam } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /*
- * People on the work (D108): round photos for people, robots for agents. Tasks and goals carry
+ * People on the work (D108): round photos for people, circles with eyes for agents (D211). Tasks and goals carry
  * only user ids; names and photos come from the team list, loaded once and cached.
  */
 

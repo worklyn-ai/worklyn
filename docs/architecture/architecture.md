@@ -103,7 +103,7 @@ stateDiagram-v2
     Merged --> [*]
 ```
 
-**Branching (D29):** on plan approval the server creates the goal branch `worklyn/goal-<id>` from the default branch. Task branches `worklyn/<task-id>` start from the goal branch; `Merged` means merged **into the goal branch**. A task's dependents become `Ready` only when it is Merged (so downstream agents see upstream code).
+**Branching (D29):** on plan approval the server creates the goal branch `worklyn/<person>/goal-<id>` (D213) from the default branch. Task branches `worklyn/<task-id>` start from the goal branch; `Merged` means merged **into the goal branch**. A task's dependents become `Ready` only when it is Merged (so downstream agents see upstream code).
 
 **Conflicts (D26):** before merging, the worker rebases the task branch onto the goal branch. If the rebase is clean → merge. If it conflicts → the task returns to `Ready` with a "resolve conflict" rework execution for the same agent → human review → merge approval again.
 

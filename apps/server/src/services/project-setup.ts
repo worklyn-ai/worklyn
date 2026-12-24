@@ -15,6 +15,7 @@ import {
 import { withRepoLock } from '@worklyn/worker';
 import { HttpError } from '../http/errors.js';
 import type { ServerRepos } from '../live/server-repos.js';
+import { newBranch } from './branches.js';
 import { audit, newId, type Scope } from './context.js';
 import {
   assertNameFree,
@@ -461,11 +462,12 @@ async function startWorkflow(
 ): Promise<{ id: string; title: string }> {
   const command = setup.workflow!;
   const id = newId();
+  const branch = await newBranch(scope.db, 'task', id, scope.actor.id);
   if (carry.length) {
     await commitToBranch(
       repos,
       project,
-      `worklyn/task-${id.slice(0, 8)}`,
+      branch,
       carry,
       'Harness files from Worklyn, for the first workflow',
     );
@@ -478,7 +480,7 @@ async function startWorkflow(
       title: command === BUILTIN_KICKOFF ? 'Guided kickoff' : `/${command}`,
       description: `/${command}${setup.firstTask ? ` ${setup.firstTask}` : ''}`,
     },
-    { id },
+    { prepared: { id, branch } },
   );
   return { id: task.id, title: task.title };
 }
@@ -663,14 +665,9 @@ export async function setupProject(
   const tasks: ProjectSetupResult['tasks'] = [];
   if (files.length || setup.guide === 'write') {
     const id = newId();
+    const branch = await newBranch(scope.db, 'task', id, scope.actor.id);
     if (files.length) {
-      await commitToBranch(
-        repos,
-        project,
-        `worklyn/task-${id.slice(0, 8)}`,
-        files,
-        'Project setup files from Worklyn',
-      );
+      await commitToBranch(repos, project, branch, files, 'Project setup files from Worklyn');
     }
     const task = await createTask(
       scope,
@@ -680,7 +677,7 @@ export async function setupProject(
         title: 'Set up the project for agents',
         description: setupInstructions({ files, guide: setup.guide, source, docs }),
       },
-      { id },
+      { prepared: { id, branch } },
     );
     tasks.push({ id: task.id, title: task.title });
   }

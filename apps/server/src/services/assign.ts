@@ -2,6 +2,8 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { LiveBus } from '../live/bus.js';
 import { HttpError, notFound } from '../http/errors.js';
+import type { ServerRepos } from '../live/server-repos.js';
+import { renameUnstarted } from './branches.js';
 import { audit, type Scope } from './context.js';
 import { notify } from './notifications.js';
 
@@ -116,6 +118,7 @@ export async function assignGoal(
   bus: LiveBus,
   goalId: string,
   assigneeId: string | null,
+  repos: Pick<ServerRepos, 'hasBranch'>,
 ): Promise<void> {
   const goal = await scope.db
     .selectFrom('goals')
@@ -136,6 +139,7 @@ export async function assignGoal(
     .where('id', '=', goal.id)
     .execute();
   await audit(scope, 'goal.assigned', { type: 'goal', id: goal.id }, { assigneeId });
+  await renameUnstarted(scope.db, repos, { goalId: goal.id });
   // Its waiting tasks are handed out again, to the new person's machines.
   bus.publish(scope.orgId, { type: 'goal.updated', goalId: goal.id });
   if (assigneeId) {
@@ -156,6 +160,7 @@ export async function assignTask(
   bus: LiveBus,
   taskId: string,
   assigneeId: string | null,
+  repos: Pick<ServerRepos, 'hasBranch'>,
 ): Promise<void> {
   const task = await scope.db
     .selectFrom('tasks')
@@ -187,6 +192,7 @@ export async function assignTask(
     .where('id', '=', task.id)
     .execute();
   await audit(scope, 'task.assigned', { type: 'task', id: task.id }, { assigneeId });
+  await renameUnstarted(scope.db, repos, { taskId: task.id });
   bus.publish(scope.orgId, { type: 'task.updated', taskId: task.id });
   if (assigneeId) {
     await tellAssignee(scope, bus, {

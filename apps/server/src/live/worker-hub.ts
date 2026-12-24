@@ -1603,12 +1603,28 @@ export class WorkerHub {
         .where('status', '=', 'queued')
         .executeTakeFirst();
       if (Number(claimed.numUpdatedRows) !== 1) return;
-      if (this.conns.get(conn.workerId) !== conn) {
-        // The worker dropped while we prepared; put it back for the next worker.
+      // Handed to someone else meanwhile: its branch has their name now (D213). Prepare it again;
+      // from the claim on, the name can't change.
+      const now = await this.db
+        .selectFrom('tasks')
+        .leftJoin('goals', 'goals.id', 'tasks.goal_id')
+        .select(['tasks.branch', 'goals.branch as goal_branch'])
+        .where('tasks.id', '=', assignment.taskId)
+        .executeTakeFirst();
+      const renamed =
+        now?.branch !== assignment.branch ||
+        // Planning runs have no goal branch; a chat's is the task it talks about.
+        (!assignment.readOnly &&
+          assignment.goalBranch !== null &&
+          now.goal_branch !== assignment.goalBranch);
+      if (renamed || this.conns.get(conn.workerId) !== conn) {
+        // Or the worker dropped while we prepared; put it back for the next worker.
         await this.db
           .updateTable('executions')
           .set({ status: 'queued', worker_id: null, lease_expires_at: null })
           .where('id', '=', executionId)
+          // Cancelled in the meantime stays cancelled.
+          .where('status', '=', 'leased')
           .execute();
         return;
       }
@@ -1821,6 +1837,9 @@ export class WorkerHub {
         'tasks.agent_id',
         'goals.branch as goal_branch',
         'goals.created_by as goal_creator',
+        'goals.assignee_id as goal_assignee',
+        'tasks.assignee_id',
+        'executions.pinned_user_id',
         'tasks.created_by',
         'tasks.attachments',
         'tasks.organization_id as org_id',
@@ -2020,6 +2039,9 @@ export class WorkerHub {
       );
       if (handoff) description += `\n\n${handoff}`;
     }
+    const asker = row.goal_creator ?? row.created_by;
+    // Someone else handles it now (D213): moved to their machine, or assigned to them.
+    const handler = row.pinned_user_id ?? row.assignee_id ?? row.goal_assignee;
     return {
       // Set in dispatch when a chat continues its earlier session (D137).
       resume: null,
@@ -2056,7 +2078,8 @@ export class WorkerHub {
       feedback: row.feedback,
       syncBranch: row.sync_branch,
       project: { id: row.projectId, repoUrl: row.repo_url, defaultBranch: row.default_branch },
-      requestedBy: await coAuthorFor(this.db, row.goal_creator ?? row.created_by),
+      requestedBy: await coAuthorFor(this.db, asker),
+      handledBy: handler && handler !== asker ? await coAuthorFor(this.db, handler) : null,
       harness: {
         enabled: row.harness_enabled === 1,
         mcpServers: JSON.parse(row.harness_mcp_servers) as string[],

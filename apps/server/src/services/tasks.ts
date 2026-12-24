@@ -19,6 +19,7 @@ import { HttpError, notFound } from '../http/errors.js';
 import { requireCustomAgent } from './agents.js';
 import { toChoice } from './ai.js';
 import { checkNewAssignee } from './assign.js';
+import { newBranch } from './branches.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
@@ -98,6 +99,24 @@ export function newExecution(
   };
 }
 
+/** An agent's tasks: a custom agent's carry its id, a built-in one's only its role (D73). */
+export interface AgentTasks {
+  role: string;
+  id: string | null;
+}
+
+/** Which tasks belong to an agent, for its profile (D212). */
+export async function tasksOfAgent(scope: Scope, agentId: string): Promise<AgentTasks> {
+  const agent = await scope.db
+    .selectFrom('agent_definitions')
+    .select(['id', 'role', 'custom'])
+    .where('id', '=', agentId)
+    .where('organization_id', '=', scope.orgId)
+    .executeTakeFirst();
+  if (!agent) throw notFound('Agent');
+  return { role: agent.role, id: agent.custom === 1 ? agent.id : null };
+}
+
 export async function loadTasks(
   scope: Scope,
   filter: {
@@ -111,6 +130,8 @@ export async function loadTasks(
     search?: string;
     /** Asked for by this person (D108). */
     askedBy?: string;
+    /** Done by this agent (D212). */
+    agent?: AgentTasks;
     limit?: number;
     offset?: number;
   },
@@ -140,6 +161,11 @@ export async function loadTasks(
   if (filter.askedBy) {
     const who = filter.askedBy;
     q = q.where((eb) => eb(eb.fn.coalesce('goals.created_by', 'tasks.created_by'), '=', who));
+  }
+  if (filter.agent) {
+    q = q
+      .where('tasks.role', '=', filter.agent.role)
+      .where('tasks.agent_id', filter.agent.id ? '=' : 'is', filter.agent.id);
   }
   const rows = await q
     .limit(filter.limit ?? 200)
@@ -207,6 +233,7 @@ export async function pageTasks(
     statuses?: string[];
     search?: string;
     askedBy?: string;
+    agent?: AgentTasks;
     limit: number;
     offset: number;
   },
@@ -225,7 +252,10 @@ export async function pageTasks(
 }
 
 /** A workspace's tasks people manage (not chat replies), in a project or asked for by someone. */
-function workTasks(scope: Scope, filter: { projectId?: string; askedBy?: string }) {
+function workTasks(
+  scope: Scope,
+  filter: { projectId?: string; askedBy?: string; agent?: AgentTasks },
+) {
   let q = scope.db
     .selectFrom('tasks')
     .leftJoin('goals', 'goals.id', 'tasks.goal_id')
@@ -236,6 +266,11 @@ function workTasks(scope: Scope, filter: { projectId?: string; askedBy?: string 
     const who = filter.askedBy;
     q = q.where((eb) => eb(eb.fn.coalesce('goals.created_by', 'tasks.created_by'), '=', who));
   }
+  if (filter.agent) {
+    q = q
+      .where('tasks.role', '=', filter.agent.role)
+      .where('tasks.agent_id', filter.agent.id ? '=' : 'is', filter.agent.id);
+  }
   return q;
 }
 
@@ -245,10 +280,12 @@ function workTasks(scope: Scope, filter: { projectId?: string; askedBy?: string 
  */
 export async function countTasks(
   scope: Scope,
-  filter: { projectId?: string; askedBy?: string } = {},
+  filter: { projectId?: string; askedBy?: string; agent?: AgentTasks } = {},
 ): Promise<Record<string, number>> {
-  const rows = await workTasks(scope, filter)
-    .where('tasks.kind', '=', 'work')
+  let tasks = workTasks(scope, filter);
+  // An agent's own numbers count the Manager's plans too: planning is its work.
+  if (!filter.agent) tasks = tasks.where('tasks.kind', '=', 'work');
+  const rows = await tasks
     .select(['tasks.status', (eb) => eb.fn.countAll<number>().as('n')])
     .groupBy('tasks.status')
     .execute();
@@ -343,8 +380,8 @@ export async function createTask(
     attachments?: string[];
     /** Started by this automation (D110). */
     automationId?: string;
-    /** Its id, made beforehand: its branch was prepared with files already (D162). */
-    id?: string;
+    /** Its id and branch, made beforehand: the branch has files already (D162). */
+    prepared?: { id: string; branch: string };
     /** Runs only on this person's machines (a shadow clone's review, D185). */
     pinnedUserId?: string;
   } = {},
@@ -368,8 +405,13 @@ export async function createTask(
   const role = agent?.role ?? input.role;
   await checkNewAssignee(scope, input.assigneeId);
 
-  const id = options.id ?? newId();
+  const id = options.prepared?.id ?? newId();
   const now = nowIso();
+  const branch =
+    options.prepared?.branch ??
+    (kind === 'work'
+      ? await newBranch(scope.db, 'task', id, input.assigneeId ?? scope.actor.id)
+      : `worklyn/${kind}-${id.slice(0, 8)}`);
   await scope.db.transaction().execute(async (trx) => {
     await trx
       .insertInto('tasks')
@@ -385,7 +427,7 @@ export async function createTask(
         title: input.title,
         description: input.description,
         status: 'ready',
-        branch: `worklyn/${kind === 'work' ? 'task' : kind}-${id.slice(0, 8)}`,
+        branch,
         created_by: scope.actor.id,
         created_at: now,
         updated_at: now,

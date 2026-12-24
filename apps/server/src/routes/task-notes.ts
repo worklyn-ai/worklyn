@@ -19,8 +19,8 @@ export async function taskNoteRoutes(
   );
   app.post<{ Params: { id: string } }>('/api/tasks/:id/notes', async (request, reply) => {
     const scope = requireScope(request, db);
-    const { text } = parse(taskNoteInputSchema, request.body);
-    await addTaskNote(scope, request.params.id, text);
+    const { text, attachmentIds } = parse(taskNoteInputSchema, request.body);
+    await addTaskNote(scope, request.params.id, text, attachmentIds);
     bus.publish(scope.orgId, { type: 'task.updated', taskId: request.params.id });
     reply.code(201);
     return listTaskNotes(scope, request.params.id);

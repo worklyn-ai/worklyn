@@ -93,7 +93,7 @@ describe('goals: plan → approve → dependency-ordered execution → merge', (
     const created = await newGoal();
     expect(created).toMatchObject({
       status: 'planning',
-      branch: expect.stringMatching(/^worklyn\/goal-/),
+      branch: expect.stringMatching(/^worklyn\/owner\/goal-/),
     });
 
     const proposed = await waitFor(

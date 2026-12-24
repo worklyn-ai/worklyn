@@ -20,6 +20,7 @@ import { getGoal, type GoalEffects } from '../services/goals.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { localFolderOf } from '../services/local-repos.js';
 import { saveMyFolder } from '../services/my-folder.js';
+import { attachToTask } from '../services/attachments.js';
 import { createMemory } from '../services/memory.js';
 import type { GithubFetch } from '../services/github.js';
 import type { PullRequestOpener } from '../services/pull-requests.js';
@@ -187,7 +188,7 @@ export async function reviewRoutes(
 
   app.post<IdParams>('/api/tasks/:id/rework', async (request): Promise<Task> => {
     const scope = requireScope(request, db);
-    const { comment, remember } = parse(reworkInputSchema, request.body);
+    const { comment, remember, attachmentIds } = parse(reworkInputSchema, request.body);
     const task = await getTask(scope, request.params.id);
     const reworkable =
       task.kind === 'work' && ['review', 'merge_conflict', 'failed'].includes(task.status);
@@ -204,12 +205,13 @@ export async function reviewRoutes(
             : 'Only a reviewed, conflicted, failed or accepted task can be reworked',
       );
     }
+    const files = await attachToTask(scope, task.id, attachmentIds);
     // Your clone learns from this, and its verdict is compared (D185).
     await recordHumanVerdict(scope, task.id, 'changes', comment);
     // Notes queued while it ran (D148) go along, after the comment.
     const notes = await takeWaitingNotes(db, task.id);
     await queueAttempt(scope, task.id, {
-      feedback: notes ? `${comment}\n\n${notes}` : comment,
+      feedback: `${comment}${files}${notes ? `\n\n${notes}` : ''}`,
       // Changes to a proposed plan give a new plan (D155).
       planOnly: !!task.latestExecution?.planOnly && task.status === 'review',
     });

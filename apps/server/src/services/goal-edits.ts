@@ -1,6 +1,7 @@
 import { planLevels, type Goal, type PlanTask, type Task } from '@worklyn/shared';
 import { HttpError, notFound } from '../http/errors.js';
 import { listSpecialists, type Specialist } from './agents.js';
+import { attachedNote, attachmentsByIds } from './attachments.js';
 import { audit, nowIso, type Scope } from './context.js';
 import { removeTasks, type CancelExecution } from './deletion.js';
 import { advanceGoal, getGoal, insertGoalTask, type GoalEffects } from './goals.js';
@@ -101,7 +102,15 @@ export async function addGoalTask(
   fx: GoalEffects,
   goalId: string,
   input: PlanTask,
+  /** Files that show the problem (D213). */
+  attachmentIds: string[] = [],
 ): Promise<Goal> {
+  const files = await attachmentsByIds(scope.db, scope.orgId, attachmentIds);
+  if (files.length !== new Set(attachmentIds).size) throw notFound('Attachment');
+  input = {
+    ...input,
+    description: input.description + attachedNote(files.map((f) => f.name)),
+  };
   const goal = await editableGoal(scope, goalId);
   if (goal.tasks.length >= MAX_GOAL_TASKS) {
     throw new HttpError(409, 'limit', `A goal can have at most ${MAX_GOAL_TASKS} tasks`);
@@ -117,6 +126,7 @@ export async function addGoalTask(
     await insertGoalTask(trx, scope, goal, input, specialist, {
       ready: input.dependsOn.every((d) => merged.has(d)),
       now,
+      attachments: attachmentIds,
     });
     if (goal.status === 'completed') {
       await trx

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Project, Task, TaskPage } from '@worklyn/shared';
+import type { Agent, Project, Task, TaskPage } from '@worklyn/shared';
 import { createTestApp, setupOwnerSession, type TestApp } from './test-utils.js';
 
 describe('paged task lists and counts (D84)', () => {
@@ -70,5 +70,42 @@ describe('paged task lists and counts (D84)', () => {
       review: 3,
       merged: 2,
     });
+  });
+
+  it("lists one agent's own tasks for its profile (D212)", async () => {
+    const post = async <T>(url: string, payload: object) =>
+      (await t.app.inject({ method: 'POST', url, headers: { cookie }, payload })).json() as T;
+    const project = await post<Project>('/api/projects', {
+      name: 'Shop',
+      repoUrl: 'https://github.com/your-org/shop.git',
+    });
+    const custom = await post<Agent>('/api/agents', {
+      name: 'API Specialist',
+      role: 'backend',
+      description: 'APIs',
+      instructions: 'You build APIs.',
+      allowedTools: ['Read'],
+      maxTurns: 20,
+    });
+    const builtIn = (await get<Agent[]>('/api/agents')).find(
+      (a) => a.role === 'backend' && !a.custom,
+    )!;
+    const task = { projectId: project.id, role: 'backend', description: 'x' };
+    await post('/api/tasks', { ...task, title: 'Plain work' });
+    await post('/api/tasks', { ...task, title: 'Special work', agentId: custom.id });
+
+    const titles = async (id: string) =>
+      (await get<TaskPage>(`/api/tasks/page?agent=${id}`)).items.map((x) => x.title);
+    expect(await titles(custom.id)).toEqual(['Special work']);
+    expect(await titles(builtIn.id)).toEqual(['Plain work']);
+    expect(await get(`/api/tasks/counts?agent=${custom.id}`)).toEqual({ ready: 1 });
+
+    // An agent that is not in this workspace shows nothing, rather than everyone's tasks.
+    const other = await t.app.inject({
+      method: 'GET',
+      url: '/api/tasks/page?agent=nobody',
+      headers: { cookie },
+    });
+    expect(other.statusCode).toBe(404);
   });
 });

@@ -190,7 +190,10 @@ export const assignInputSchema = z.object({ assigneeId: z.string().min(1).max(64
 export type AssignInput = z.infer<typeof assignInputSchema>;
 
 /** Add a task to a goal that is already running (D102). */
-export const goalTaskInputSchema = planTaskSchema;
+export const goalTaskInputSchema = planTaskSchema.extend({
+  /** Files that show the problem (D213). */
+  attachmentIds: z.array(z.string().max(64)).max(8).default([]),
+});
 export type GoalTaskInput = z.input<typeof goalTaskInputSchema>;
 
 /** Change a goal's task that has not started yet (D102). Its key stays. */
@@ -215,6 +218,8 @@ export const reworkInputSchema = z.object({
   comment: z.string().trim().min(1, 'Tell the agent what to change').max(4000),
   /** Also keep it in project memory for future tasks (D70). */
   remember: z.boolean().default(false),
+  /** Files that show what to change (D213). */
+  attachmentIds: z.array(z.string().max(64)).max(8).default([]),
 });
 export type ReworkInput = z.input<typeof reworkInputSchema>;
 

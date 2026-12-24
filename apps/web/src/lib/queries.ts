@@ -58,6 +58,7 @@ import type {
   SetupInput,
   SetupStatus,
   Person,
+  ReworkInput,
   Task,
   TaskInput,
   ExecutionEvent,
@@ -809,6 +810,8 @@ export function useTaskPage(filter: {
   pageSize: number;
   projectId?: string;
   askedBy?: string;
+  /** Only what this agent did (D212). */
+  agent?: string;
 }) {
   const params = new URLSearchParams({
     limit: String(filter.pageSize),
@@ -817,6 +820,7 @@ export function useTaskPage(filter: {
     ...(filter.q && { q: filter.q }),
     ...(filter.projectId && { projectId: filter.projectId }),
     ...(filter.askedBy && { askedBy: filter.askedBy }),
+    ...(filter.agent && { agent: filter.agent }),
   });
   return useQuery({
     queryKey: [...taskKeys.all, 'page', params.toString()],
@@ -826,10 +830,13 @@ export function useTaskPage(filter: {
 }
 
 /** Work tasks per status (D84): cheap counts for the sidebar. */
-export function useTaskCounts(filter: { projectId?: string; askedBy?: string } = {}) {
+export function useTaskCounts(
+  filter: { projectId?: string; askedBy?: string; agent?: string } = {},
+) {
   const params = new URLSearchParams({
     ...(filter.projectId && { projectId: filter.projectId }),
     ...(filter.askedBy && { askedBy: filter.askedBy }),
+    ...(filter.agent && { agent: filter.agent }),
   }).toString();
   return useQuery({
     queryKey: [...taskKeys.all, 'counts', params],
@@ -1183,8 +1190,8 @@ function useReviewInvalidation() {
 export function useReworkTask() {
   const invalidate = useReviewInvalidation();
   return useMutation({
-    mutationFn: ({ id, comment, remember }: { id: string; comment: string; remember?: boolean }) =>
-      api<Task>('POST', `/api/tasks/${id}/rework`, { comment, remember: remember ?? false }),
+    mutationFn: ({ id, ...input }: { id: string } & ReworkInput) =>
+      api<Task>('POST', `/api/tasks/${id}/rework`, input),
     onSuccess: invalidate,
   });
 }

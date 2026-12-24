@@ -86,5 +86,43 @@ export async function attachmentFiles(
   return files;
 }
 
+/** All of a task's files together: they travel to its machine in one message. */
+const TASK_FILES_MAX_BYTES = 64 * 1024 * 1024;
+
+export function assertFilesFit(files: Attachment[]): void {
+  if (files.reduce((n, f) => n + f.size, 0) > TASK_FILES_MAX_BYTES) {
+    throw new HttpError(413, 'too_large', 'One task can have up to 64 MB of files');
+  }
+}
+
+/**
+ * Files sent with a change request (D213): kept on the task, so this attempt and later ones get
+ * them. Returns the line that tells the agent about them ('' without files).
+ */
+export async function attachToTask(scope: Scope, taskId: string, ids: string[]): Promise<string> {
+  if (!ids.length) return '';
+  await assertAttachments(scope, ids);
+  const row = await scope.db
+    .selectFrom('tasks')
+    .select('attachments')
+    .where('id', '=', taskId)
+    .where('organization_id', '=', scope.orgId)
+    .executeTakeFirst();
+  if (!row) throw notFound('Task');
+  const all = [...new Set([...parseIds(row.attachments), ...ids])];
+  const metas = await attachmentsByIds(scope.db, scope.orgId, all);
+  assertFilesFit(metas);
+  await scope.db
+    .updateTable('tasks')
+    .set({ attachments: JSON.stringify(all) })
+    .where('id', '=', taskId)
+    .execute();
+  return attachedNote(metas.filter((m) => ids.includes(m.id)).map((m) => m.name));
+}
+
+/** Names the files in the text, so the agent knows which ones came with it. */
+export const attachedNote = (names: string[]): string =>
+  names.length ? `\n\n(Attached: ${names.join(', ')}; see "Attached files".)` : '';
+
 export const parseIds = (json: string | null): string[] =>
   json ? (JSON.parse(json) as string[]) : [];

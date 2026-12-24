@@ -1,18 +1,11 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router';
-import {
-  ChevronRight,
-  Eye,
-  Globe,
-  PencilLine,
-  Plus,
-  Terminal,
-  type LucideIcon,
-} from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import { AGENT_ROLE_LABELS, aiLabel, type Agent, type Task } from '@worklyn/shared';
 import { AiLogo } from '@/components/ai/ai-logo';
 import { AgentAvatar, ROLE_STYLE } from '@/components/agent-avatar';
+import { ABILITIES } from '@/components/agents/agent-abilities';
 import { AgentSheet } from '@/components/agents/agent-sheet';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
@@ -22,14 +15,6 @@ import { useAgents, useIsOwner, useTaskPage } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useListView, ViewSwitch, type ListView } from '@/components/ui/view-switch';
 import { CardsLoading } from '@/components/ui/loading';
-
-/** What an agent may do, read from its tools. */
-const ABILITIES: { label: string; icon: LucideIcon; has: RegExp }[] = [
-  { label: 'Reads code', icon: Eye, has: /^(Read|Grep|Glob|LS)\b/ },
-  { label: 'Writes code', icon: PencilLine, has: /^(Edit|Write|MultiEdit|NotebookEdit)\b/ },
-  { label: 'Runs commands', icon: Terminal, has: /^Bash\b/ },
-  { label: 'Uses the web', icon: Globe, has: /^Web/ },
-];
 
 function Abilities({ tools }: { tools: string[] }) {
   return (
@@ -68,13 +53,13 @@ function Runs({ agent }: { agent: Agent }) {
 }
 
 /** For the keyboard; with a mouse the whole card or row opens the agent. */
-function NameButton({ agent, onEdit }: { agent: Agent; onEdit: () => void }) {
+function NameButton({ agent, onOpen }: { agent: Agent; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        onEdit();
+        onOpen();
       }}
       className="block max-w-full truncate rounded text-left font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
@@ -90,19 +75,19 @@ function WorkingOn({ task }: { task: Task }) {
       onClick={(e) => e.stopPropagation()}
       className="inline-flex max-w-full items-center gap-2 text-sm text-foreground hover:underline"
     >
-      <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-amber-400" aria-hidden />
+      <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-running" aria-hidden />
       <span className="truncate">Working on {task.title}</span>
     </Link>
   );
 }
 
-/** A station, not a product tile (D206): the robot on its floor, and what it can do. */
-function AgentCard({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit: () => void }) {
+/** A station, not a product tile (D206): the agent on its floor, and what it can do. */
+function AgentCard({ agent, task, onOpen }: { agent: Agent; task?: Task; onOpen: () => void }) {
   const [awake, setAwake] = useState(false);
   const color = agent.look?.color ?? ROLE_STYLE[agent.role].glow;
   return (
     <SpotlightCard
-      onClick={onEdit}
+      onClick={onOpen}
       className="group relative flex h-full min-h-44 cursor-pointer overflow-clip transition-colors hover:border-foreground/25"
       onPointerEnter={() => setAwake(true)}
       onPointerLeave={() => setAwake(false)}
@@ -126,7 +111,7 @@ function AgentCard({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit:
         />
       </div>
       <div className="flex min-w-0 flex-1 flex-col py-5 pr-5">
-        <NameButton agent={agent} onEdit={onEdit} />
+        <NameButton agent={agent} onOpen={onOpen} />
         {agent.custom && (
           <p className="text-xs text-muted-foreground">Works as {AGENT_ROLE_LABELS[agent.role]}</p>
         )}
@@ -148,10 +133,10 @@ function AgentCard({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit:
   );
 }
 
-function AgentRow({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit: () => void }) {
+function AgentRow({ agent, task, onOpen }: { agent: Agent; task?: Task; onOpen: () => void }) {
   return (
     <div
-      onClick={onEdit}
+      onClick={onOpen}
       className="group flex cursor-pointer items-center gap-4 px-5 py-3 transition-colors hover:bg-accent/40"
     >
       <AgentAvatar
@@ -162,7 +147,7 @@ function AgentRow({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit: 
         state={task ? (task.latestExecution?.agentState ?? 'thinking') : 'idle'}
       />
       <div className="min-w-0 flex-1">
-        <NameButton agent={agent} onEdit={onEdit} />
+        <NameButton agent={agent} onOpen={onOpen} />
         {task ? (
           <WorkingOn task={task} />
         ) : (
@@ -188,11 +173,11 @@ function AgentRow({ agent, task, onEdit }: { agent: Agent; task?: Task; onEdit: 
 function Team({
   agents,
   view,
-  onEdit,
+  onOpen,
 }: {
   agents: Agent[];
   view: ListView;
-  onEdit: (a: Agent) => void;
+  onOpen: (a: Agent) => void;
 }) {
   // What each one is really doing now (a built-in agent's tasks carry only its role).
   const running = useTaskPage({ page: 0, pageSize: 50, status: 'running' });
@@ -204,7 +189,7 @@ function Team({
     return (
       <SpotlightCard className="divide-y overflow-clip p-0">
         {agents.map((a) => (
-          <AgentRow key={a.id} agent={a} task={taskOf(a)} onEdit={() => onEdit(a)} />
+          <AgentRow key={a.id} agent={a} task={taskOf(a)} onOpen={() => onOpen(a)} />
         ))}
       </SpotlightCard>
     );
@@ -218,7 +203,7 @@ function Team({
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: i * 0.06, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
         >
-          <AgentCard agent={agent} task={taskOf(agent)} onEdit={() => onEdit(agent)} />
+          <AgentCard agent={agent} task={taskOf(agent)} onOpen={() => onOpen(agent)} />
         </motion.div>
       ))}
     </div>
@@ -235,7 +220,7 @@ export function AgentsPage() {
   const agents = useAgents();
   const isOwner = useIsOwner();
   const [view, setView] = useListView('worklyn.agentsView', 'cards');
-  const [editing, setEditing] = useState<Agent | 'new' | null>(null);
+  const [opened, setOpened] = useState<Agent | 'new' | null>(null);
   const builtIn = agents.data?.filter((a) => !a.custom) ?? [];
   const custom = agents.data?.filter((a) => a.custom) ?? [];
 
@@ -251,7 +236,7 @@ export function AgentsPage() {
         <div className="flex items-center gap-2">
           <ViewSwitch value={view} onChange={setView} label="Show agents as" />
           {isOwner && (
-            <Button onClick={() => setEditing('new')}>
+            <Button onClick={() => setOpened('new')}>
               <Plus className="h-4 w-4" />
               New agent
             </Button>
@@ -273,12 +258,12 @@ export function AgentsPage() {
               </p>
             </div>
             {custom.length > 0 ? (
-              <Team view={view} agents={custom} onEdit={setEditing} />
+              <Team view={view} agents={custom} onOpen={setOpened} />
             ) : (
               <button
                 type="button"
                 disabled={!isOwner}
-                onClick={() => setEditing('new')}
+                onClick={() => setOpened('new')}
                 className="flex flex-col items-center gap-3 rounded-2xl border border-dashed p-10 text-center transition-colors enabled:hover:bg-accent/40"
               >
                 <div className="flex -space-x-3">
@@ -306,12 +291,12 @@ export function AgentsPage() {
               <h2 className="text-lg font-semibold">Built-in team</h2>
               <p className="text-sm text-muted-foreground">One per role. You can change them.</p>
             </div>
-            <Team view={view} agents={builtIn} onEdit={setEditing} />
+            <Team view={view} agents={builtIn} onOpen={setOpened} />
           </section>
         </>
       )}
 
-      <AgentSheet agent={editing} onOpenChange={(open) => !open && setEditing(null)} />
+      <AgentSheet agent={opened} onOpenChange={(open) => !open && setOpened(null)} />
     </div>
   );
 }

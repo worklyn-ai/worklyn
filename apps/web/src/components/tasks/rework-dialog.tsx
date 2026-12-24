@@ -3,6 +3,8 @@ import { Loader2, MessageSquareReply } from 'lucide-react';
 import { toast } from 'sonner';
 import { type AgentRole } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
+import { useComposerFiles } from '@/components/chat/attachments';
+import { FileTextarea } from '@/components/chat/file-textarea';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -13,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { useReworkTask } from '@/lib/queries';
 
@@ -44,16 +45,17 @@ function ReworkForm({ task, onClose }: { task: ReworkTarget; onClose: () => void
   const [comment, setComment] = useState('');
   const [remember, setRemember] = useState(false);
   const rework = useReworkTask();
+  const attach = useComposerFiles();
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!comment.trim()) return;
+    if (!comment.trim() || attach.uploading) return;
     rework.mutate(
-      { id: task.id, comment, remember },
+      { id: task.id, comment, remember, attachmentIds: attach.ready },
       {
         onSuccess: () => {
           toast.success('Sent back for rework', {
-            description: `$<AgentName role={task.role} /> will continue on the same branch.`,
+            description: 'The agent continues on the same branch.',
           });
           onClose();
         },
@@ -71,7 +73,8 @@ function ReworkForm({ task, onClose }: { task: ReworkTarget; onClose: () => void
           <DialogDescription className="line-clamp-1">{task.title}</DialogDescription>
         </div>
       </DialogHeader>
-      <Textarea
+      <FileTextarea
+        attach={attach}
         value={comment}
         onChange={(e) => setComment(e.target.value)}
         rows={5}
@@ -87,7 +90,7 @@ function ReworkForm({ task, onClose }: { task: ReworkTarget; onClose: () => void
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!comment.trim() || rework.isPending}>
+        <Button type="submit" disabled={!comment.trim() || attach.uploading || rework.isPending}>
           {rework.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (

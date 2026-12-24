@@ -151,10 +151,8 @@ function Agents() {
       ))}
       {[120, 240, 360].map((x, i) => (
         <g key={x}>
-          <Ink d={rr(x - 22, 150, 44, 36, 9)} t={1.6 + i * 0.25} dur={0.7} />
-          <Ink d={`M ${x} 150 V 140`} t={2.0 + i * 0.25} dur={0.3} />
+          <Ink d={circle(x, 168, 20)} t={1.6 + i * 0.25} dur={0.7} />
           <Pop t={2.2 + i * 0.25}>
-            <circle cx={x} cy={137} r={3.2} className="fill-ember" />
             <circle
               cx={x - 8}
               cy={167}

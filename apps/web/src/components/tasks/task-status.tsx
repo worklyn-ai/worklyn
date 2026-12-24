@@ -18,7 +18,7 @@ export const TASK_STATUS_META: Record<
     dot: 'bg-destructive',
   },
   ready: { label: 'Queued', className: 'text-muted-foreground', dot: 'bg-muted-foreground/60' },
-  running: { label: 'Running', className: 'border-primary/30 text-primary', dot: 'bg-primary' },
+  running: { label: 'Running', className: 'border-running/40 text-running', dot: 'bg-running' },
   review: { label: 'Needs review', className: 'border-warning/40 text-warning', dot: 'bg-warning' },
   accepted: { label: 'Accepted', className: 'border-success/40 text-success', dot: 'bg-success' },
   failed: {

@@ -26,7 +26,7 @@ import {
 import { AgentAvatar } from '@/components/agent-avatar';
 import { cn } from '@/lib/utils';
 
-/** One stop on the path: an icon, or the robot that does it. */
+/** One stop on the path: an icon, or the agent that does it. */
 interface Stop {
   label: string;
   icon?: LucideIcon;
@@ -116,7 +116,7 @@ export function StepPath({
         style={{ width: size, height: size }}
         className={cn(
           'flex items-center justify-center rounded-full border bg-background',
-          running && 'border-amber-400/50',
+          running && 'border-running/50',
         )}
       >
         {s.agent ? (
@@ -154,7 +154,7 @@ export function StepPath({
       {running && (
         <motion.span
           aria-hidden
-          className="absolute z-0 h-px w-16 bg-linear-to-r from-transparent to-amber-400"
+          className="absolute z-0 h-px w-16 bg-linear-to-r from-transparent to-running"
           style={{ top: size / 2 }}
           initial={{ left: '0%', opacity: 0 }}
           animate={{ left: ['0%', '85%'], opacity: [0, 1, 1, 0] }}

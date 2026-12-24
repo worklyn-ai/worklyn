@@ -59,6 +59,8 @@ export async function alertSettled(
       'goals.status as goal_status',
       'goals.created_by as goal_created_by',
       'goals.error as goal_error',
+      'tasks.assignee_id',
+      'goals.assignee_id as goal_assignee',
     ])
     .where('tasks.id', '=', taskId)
     .executeTakeFirst();
@@ -123,29 +125,41 @@ export async function alertSettled(
   if (task.goal_id && (await goalOfAutomation(db, task.goal_id))) return;
   const e = await db
     .selectFrom('executions')
-    .select(['summary', 'plan_only', 'exit_reason'])
+    .select(['summary', 'plan_only', 'exit_reason', 'pinned_user_id'])
     .where('task_id', '=', taskId)
     .orderBy('attempt', 'desc')
     .executeTakeFirst();
+  // Whoever continues it on their machine hears about it as well (D213). Someone it's assigned
+  // to hears when it fails, on their machine and AI account; approving stays with the asker (D183).
+  const continuing = e?.pinned_user_id ?? null;
+  const running = continuing ?? task.assignee_id ?? task.goal_assignee;
+  const tell = (other: string | null) =>
+    [...new Set([task.created_by, other])].filter((id) => id !== null);
   const where = task.goal_title ? `\n\nGoal: ${task.goal_title}` : '';
   if (task.status === 'review') {
     const plan = Number(e?.plan_only) === 1;
-    await notify(db, bus, {
-      orgId,
-      userId: task.created_by,
-      tone: 'warning',
-      title: plan ? `A plan needs your approval: ${task.title}` : `Ready for review: ${task.title}`,
-      body: `${gist(e?.summary)}${where}`.trim(),
-      link: `/tasks/${taskId}`,
-    });
+    for (const userId of tell(continuing)) {
+      await notify(db, bus, {
+        orgId,
+        userId,
+        tone: 'warning',
+        title: plan
+          ? `A plan needs your approval: ${task.title}`
+          : `Ready for review: ${task.title}`,
+        body: `${gist(e?.summary)}${where}`.trim(),
+        link: `/tasks/${taskId}`,
+      });
+    }
   } else if (task.status === 'failed') {
-    await notify(db, bus, {
-      orgId,
-      userId: task.created_by,
-      tone: 'danger',
-      title: `Failed: ${task.title}`,
-      body: `${gist(e?.exit_reason, 400)}${where}`.trim(),
-      link: `/tasks/${taskId}`,
-    });
+    for (const userId of tell(running)) {
+      await notify(db, bus, {
+        orgId,
+        userId,
+        tone: 'danger',
+        title: `Failed: ${task.title}`,
+        body: `${gist(e?.exit_reason, 400)}${where}`.trim(),
+        link: `/tasks/${taskId}`,
+      });
+    }
   }
 }

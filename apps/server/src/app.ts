@@ -409,7 +409,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(cloneRoutes, { db, bus, dispatch: () => void hub.dispatch() });
   await app.register(shareLinkRoutes, { db, repos });
   await app.register(diagnosticsRoutes, { db, dataDir });
-  await app.register(taskRoutes, { db, hub, bus });
+  await app.register(taskRoutes, { db, hub, bus, repos });
   await app.register(taskFileRoutes, {
     db,
     repos,

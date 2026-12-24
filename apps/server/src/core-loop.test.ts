@@ -104,7 +104,7 @@ describe('core loop: task → local worker → Claude Code → review', () => {
       title: 'Add hello file',
       description: 'Create hello.txt',
     });
-    expect(task.branch).toMatch(/^worklyn\/task-/);
+    expect(task.branch).toMatch(/^worklyn\/owner\/task-/);
 
     const done = await waitFor(
       () => getTask(task.id),

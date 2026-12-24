@@ -158,6 +158,7 @@ function assignment(overrides: Partial<Assignment> = {}): Assignment {
     project: { id: PROJECT_ID, repoUrl: 'unused-by-worker', defaultBranch: 'main' },
     harness: { enabled: false, mcpServers: [], plugins: [] },
     requestedBy: null,
+    handledBy: null,
     readOnly: false,
     resume: null,
     scripts: null,

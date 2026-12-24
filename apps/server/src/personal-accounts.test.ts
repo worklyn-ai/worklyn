@@ -276,5 +276,15 @@ describe('GitHub helpers', () => {
         requestedBy: { name: 'Dara\n', email: '42+dara@users.noreply.github.com' },
       }),
     ).toContain('Co-authored-by: Dara <42+dara@users.noreply.github.com>');
+    // Someone else continues it (D213): both are credited, in one block git can read.
+    expect(
+      commitMessage({
+        ...base,
+        requestedBy: { name: 'Dara', email: 'dara@example.com' },
+        handledBy: { name: 'Vanna', email: 'vanna@example.com' },
+      }),
+    ).toContain(
+      'Co-authored-by: Dara <dara@example.com>\nCo-authored-by: Vanna <vanna@example.com>',
+    );
   });
 });

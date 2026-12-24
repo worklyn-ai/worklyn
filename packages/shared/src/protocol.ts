@@ -170,6 +170,8 @@ export const assignmentSchema = z.object({
   background: z.boolean().default(false),
   /** Who asked for this work, credited as a commit co-author (D66); absent from older servers. */
   requestedBy: z.object({ name: z.string(), email: z.string() }).nullable().default(null),
+  /** Who handles this run, when that is someone else than who asked (D213); credited too. */
+  handledBy: z.object({ name: z.string(), email: z.string() }).nullable().default(null),
   agent: z.object({
     role: agentRoleSchema,
     instructions: z.string(),

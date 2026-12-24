@@ -6,8 +6,8 @@ const META: Record<GoalStatus, { label: string; className: string; dot: string; 
   {
     planning: {
       label: 'Planning',
-      className: 'border-primary/30 text-primary',
-      dot: 'bg-primary',
+      className: 'border-running/40 text-running',
+      dot: 'bg-running',
       live: true,
     },
     awaiting_approval: {
@@ -22,8 +22,8 @@ const META: Record<GoalStatus, { label: string; className: string; dot: string; 
     },
     running: {
       label: 'In progress',
-      className: 'border-primary/30 text-primary',
-      dot: 'bg-primary',
+      className: 'border-running/40 text-running',
+      dot: 'bg-running',
       live: true,
     },
     completed: {

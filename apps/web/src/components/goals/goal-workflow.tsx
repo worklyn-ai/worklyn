@@ -34,6 +34,7 @@ import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { moodOf } from '@/lib/agent-mood';
 import { errorMessage } from '@/lib/api';
 import { AgentName, useAgentDirectory } from '@/lib/agent-directory';
 import {
@@ -64,13 +65,6 @@ const ROLES = ['architect', 'backend', 'frontend', 'qa'] as const;
 type Draft = PlanTask;
 
 /* ---------- Shared helpers ---------- */
-
-function agentStateOf(t: Task): AgentState {
-  if (t.status === 'running') return t.latestExecution?.agentState ?? 'thinking';
-  if (t.status === 'review') return 'waiting_review';
-  if (t.status === 'failed' || t.status === 'merge_conflict') return 'failed';
-  return 'idle';
-}
 
 /** Not run yet: waiting on others, or queued and not picked up by a machine (as the server). */
 export function isUnstarted(t: Task): boolean {
@@ -164,7 +158,7 @@ function TaskCard({
     <div
       className={cn(
         'group relative w-60 rounded-2xl border bg-card/95 p-4 shadow-xs transition-colors',
-        task?.status === 'running' && 'border-primary/40',
+        task?.status === 'running' && 'border-running/50',
         task?.status === 'review' && 'border-warning/40',
         task?.status === 'merged' && 'border-success/30',
         (task?.status === 'failed' || task?.status === 'merge_conflict') && 'border-destructive/40',
@@ -177,7 +171,7 @@ function TaskCard({
           role={draft.role}
           agentId={agentId}
           size={40}
-          state={task ? agentStateOf(task) : 'idle'}
+          state={task ? moodOf(task) : 'idle'}
         />
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-sm leading-snug font-semibold">
