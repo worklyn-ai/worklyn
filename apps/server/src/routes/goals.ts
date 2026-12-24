@@ -79,7 +79,7 @@ export async function goalRoutes(
   app.put<IdParams>('/api/goals/:id/assignee', async (request): Promise<Goal> => {
     const scope = requireScope(request, db);
     const { assigneeId } = parse(assignInputSchema, request.body);
-    await assignGoal(scope, bus, request.params.id, assigneeId);
+    await assignGoal(scope, bus, request.params.id, assigneeId, repos);
     fx.dispatch();
     return getGoal(scope, request.params.id);
   });
@@ -109,11 +109,13 @@ export async function goalRoutes(
   });
 
   app.post<IdParams>('/api/goals/:id/tasks', async (request, reply): Promise<Goal> => {
+    const { attachmentIds, ...task } = parse(goalTaskInputSchema, request.body);
     const goal = await addGoalTask(
       requireScope(request, db),
       fx,
       request.params.id,
-      parse(goalTaskInputSchema, request.body),
+      task,
+      attachmentIds,
     );
     reply.code(201);
     return goal;

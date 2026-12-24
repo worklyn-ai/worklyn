@@ -189,6 +189,81 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
     });
   });
 
+  it('takes files with a change request and with a goal fix (D213)', async () => {
+    const goal = await completedGoal('ask');
+    const upload = async (name: string) =>
+      (
+        await api<{ id: string }>('POST', '/api/attachments', {
+          name,
+          mime: 'text/plain',
+          data: Buffer.from(`inside ${name}`).toString('base64'),
+        })
+      ).id;
+    const messages = async (taskId: string) => {
+      const { events } = await api<{ events: ExecutionEvent[] }>(
+        'GET',
+        `/api/tasks/${taskId}/events`,
+      );
+      return events.map((e) => (e.event.type === 'message' ? e.event.text : '')).join('\n');
+    };
+    const fix = {
+      key: 'fix-1',
+      title: 'Fix: wrong colour',
+      role: 'frontend',
+      description: 'The colour is wrong',
+      acceptanceCriteria: [],
+      dependsOn: [],
+    };
+    const unknown = await request('POST', `/api/goals/${goal.id}/tasks`, {
+      ...fix,
+      attachmentIds: ['nope'],
+    });
+    expect(unknown.statusCode).toBe(404);
+    // Together over what fits in one message to a machine.
+    const big = [await upload('big-1.bin'), await upload('big-2.bin')];
+    await handle.db
+      .updateTable('attachments')
+      .set({ size: 40 * 1024 * 1024 })
+      .where('id', 'in', big)
+      .execute();
+    const tooBig = await request('POST', `/api/goals/${goal.id}/tasks`, {
+      ...fix,
+      attachmentIds: big,
+    });
+    expect(tooBig.statusCode).toBe(413);
+    await api('POST', `/api/goals/${goal.id}/tasks`, {
+      ...fix,
+      attachmentIds: [await upload('colour.txt')],
+    });
+    const fixed = byKey(
+      await waitFor(
+        () => getGoal(goal.id),
+        (g) => byKey(g, 'fix-1').status === 'review',
+      ),
+      'fix-1',
+    );
+    expect(await messages(fixed.id)).toContain('inside colour.txt');
+
+    // Sent back with another file: the agent gets it, and is told which one is new.
+    await api('POST', `/api/tasks/${fixed.id}/rework`, {
+      comment: 'Still wrong',
+      attachmentIds: [await upload('again.txt')],
+    });
+    const reworked = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${fixed.id}`),
+      (t) => t.status === 'review' && t.latestExecution?.attempt === 2,
+    );
+    expect(reworked.latestExecution?.feedback).toBe(
+      'Still wrong\n\n(Attached: again.txt; see "Attached files".)',
+    );
+    const row = await handle.db
+      .selectFrom('tasks')
+      .select('attachments')
+      .where('id', '=', fixed.id)
+      .executeTakeFirstOrThrow();
+    expect(JSON.parse(row.attachments!)).toHaveLength(2);
+  });
+
   /** A one-task goal, merged into its goal branch and ready to ship. */
   async function completedGoal(pushPolicy: 'ask' | 'never') {
     const project = await api<{ id: string }>('POST', '/api/projects', {

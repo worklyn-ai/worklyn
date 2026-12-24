@@ -14,6 +14,7 @@ import {
 import { requireScope } from '../http/auth-plugin.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
+import type { ServerRepos } from '../live/server-repos.js';
 import { announceAssignment, assignTask } from '../services/assign.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { audit } from '../services/context.js';
@@ -27,6 +28,7 @@ import {
   setTaskAi,
   countTasks,
   taskPeople,
+  tasksOfAgent,
   pageTasks,
 } from '../services/tasks.js';
 
@@ -34,29 +36,37 @@ type IdParams = { Params: { id: string } };
 
 export async function taskRoutes(
   app: FastifyInstance,
-  { db, hub, bus }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus },
+  {
+    db,
+    hub,
+    bus,
+    repos,
+  }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus; repos: ServerRepos },
 ) {
   app.get<{ Querystring: { projectId?: string } }>('/api/tasks', async (request): Promise<Task[]> =>
     listTasks(requireScope(request, db), request.query.projectId),
   );
 
-  // One page of tasks with filters (D84, D108): ?status=a,b&q=text&projectId=&askedBy=&limit=&offset=
+  // One page of tasks with filters (D84, D108): ?status=a,b&q=text&projectId=&askedBy=&agent=&limit=&offset=
   app.get<{
     Querystring: {
       status?: string;
       q?: string;
       projectId?: string;
       askedBy?: string;
+      agent?: string;
       limit?: string;
       offset?: string;
     };
   }>('/api/tasks/page', async (request): Promise<TaskPage> => {
-    const { status, q, projectId, askedBy, limit, offset } = request.query;
+    const { status, q, projectId, askedBy, agent, limit, offset } = request.query;
+    const scope = requireScope(request, db);
     const num = (v: string | undefined, d: number, max: number) =>
       Math.min(max, Math.max(0, Number.parseInt(v ?? '', 10) || d));
-    return pageTasks(requireScope(request, db), {
+    return pageTasks(scope, {
       ...(projectId && { projectId }),
       ...(askedBy && { askedBy }),
+      ...(agent && { agent: await tasksOfAgent(scope, agent) }),
       ...(status && { statuses: status.split(',').filter(Boolean).slice(0, 10) }),
       ...(q?.trim() && { search: q.trim().slice(0, 200) }),
       limit: num(limit, 20, 100) || 20,
@@ -64,13 +74,15 @@ export async function taskRoutes(
     });
   });
 
-  app.get<{ Querystring: { projectId?: string; askedBy?: string } }>(
+  app.get<{ Querystring: { projectId?: string; askedBy?: string; agent?: string } }>(
     '/api/tasks/counts',
     async (request): Promise<Record<string, number>> => {
-      const { projectId, askedBy } = request.query;
-      return countTasks(requireScope(request, db), {
+      const { projectId, askedBy, agent } = request.query;
+      const scope = requireScope(request, db);
+      return countTasks(scope, {
         ...(projectId && { projectId }),
         ...(askedBy && { askedBy }),
+        ...(agent && { agent: await tasksOfAgent(scope, agent) }),
       });
     },
   );
@@ -118,7 +130,7 @@ export async function taskRoutes(
   app.put<IdParams>('/api/tasks/:id/assignee', async (request): Promise<Task> => {
     const scope = requireScope(request, db);
     const { assigneeId } = parse(assignInputSchema, request.body);
-    await assignTask(scope, bus, request.params.id, assigneeId);
+    await assignTask(scope, bus, request.params.id, assigneeId, repos);
     void hub.dispatch();
     return getTask(scope, request.params.id);
   });

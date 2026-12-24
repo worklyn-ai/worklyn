@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pager } from '@/components/ui/pager';
 import { Pick } from '@/components/ui/select';
+import { moodOf } from '@/lib/agent-mood';
 import { errorMessage } from '@/lib/api';
 import { useWorkProjects, useTaskCounts, useTaskPage } from '@/lib/queries';
 import { AgentName } from '@/lib/agent-directory';
@@ -255,16 +256,7 @@ export function TasksPage() {
                 <Link key={t.id} to={`/tasks/${t.id}`} className="group block h-full">
                   <SpotlightCard className="flex h-full flex-col gap-3 p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <AgentAvatar
-                        role={t.role}
-                        agentId={t.agentId}
-                        size={36}
-                        state={
-                          t.status === 'running'
-                            ? (t.latestExecution?.agentState ?? 'thinking')
-                            : 'idle'
-                        }
-                      />
+                      <AgentAvatar role={t.role} agentId={t.agentId} size={36} state={moodOf(t)} />
                       <TaskStatusBadge status={t.status} />
                     </div>
                     <div className="line-clamp-2 leading-snug font-medium">{t.title}</div>
@@ -296,16 +288,7 @@ export function TasksPage() {
                   to={`/tasks/${t.id}`}
                   className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-accent/40"
                 >
-                  <AgentAvatar
-                    role={t.role}
-                    agentId={t.agentId}
-                    size={36}
-                    state={
-                      t.status === 'running'
-                        ? (t.latestExecution?.agentState ?? 'thinking')
-                        : 'idle'
-                    }
-                  />
+                  <AgentAvatar role={t.role} agentId={t.agentId} size={36} state={moodOf(t)} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{t.title}</div>
                     <div className="truncate text-xs text-muted-foreground">

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { aiLabel, canReopen, type Task } from '@worklyn/shared';
+import { aiLabel, canReopen } from '@worklyn/shared';
 import { AiPicker } from '@/components/ai/ai-picker';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { DeleteButton } from '@/components/delete-button';
@@ -42,6 +42,7 @@ import { TaskNotes } from '@/components/tasks/task-notes';
 import { AttemptsCard } from '@/components/tasks/attempts-card';
 import { ShareButton } from '@/components/share-button';
 import { Button } from '@/components/ui/button';
+import { moodOf } from '@/lib/agent-mood';
 import { errorMessage } from '@/lib/api';
 import {
   useAcceptTask,
@@ -196,12 +197,6 @@ function OwnerNote({ userId }: { userId: string }) {
   return <span className="opacity-70"> · {p.me ? 'your machine' : `${p.name}'s machine`}</span>;
 }
 
-function liveAgentState(task: Task) {
-  const e = task.latestExecution;
-  if (task.status === 'ready') return 'idle';
-  return e?.agentState ?? 'idle';
-}
-
 export function TaskDetailPage() {
   const { id = '' } = useParams();
   const task = useTask(id);
@@ -259,7 +254,7 @@ export function TaskDetailPage() {
       </Link>
 
       <SpotlightCard className="flex min-w-0 flex-col gap-5 p-6 md:flex-row md:items-center">
-        <AgentAvatar role={t.role} agentId={t.agentId} state={liveAgentState(t)} size={72} />
+        <AgentAvatar role={t.role} agentId={t.agentId} state={moodOf(t)} size={72} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <TaskStatusBadge status={t.status} />
@@ -301,9 +296,11 @@ export function TaskDetailPage() {
                 </Meta>
               </span>
             )}
-            <Meta icon={GitBranch}>
-              <span className="font-mono">{t.branch}</span>
-            </Meta>
+            <span title="Named after who started it. It keeps this name when someone else continues the work.">
+              <Meta icon={GitBranch}>
+                <span className="font-mono">{t.branch}</span>
+              </Meta>
+            </span>
             {e?.workerName && (
               <Meta icon={Cpu}>
                 {e.workerName}

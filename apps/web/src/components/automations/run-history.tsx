@@ -14,8 +14,8 @@ export const RUN_STYLE: Record<AutomationRunStatus, { label: string; dot: string
   {
     running: {
       label: 'Running',
-      dot: 'bg-amber-400 animate-pulse',
-      text: 'text-amber-600 dark:text-amber-300',
+      dot: 'bg-running animate-pulse',
+      text: 'text-running',
     },
     passed: {
       label: 'Passed',
@@ -85,7 +85,7 @@ function took(from: string, to: string): string {
 }
 
 const STEP_DOT: Record<NonNullable<AutomationRun['steps']>[number]['status'], string> = {
-  running: 'bg-amber-400 animate-pulse',
+  running: 'bg-running animate-pulse',
   waiting: 'bg-amber-400',
   success: 'bg-emerald-500',
   failure: 'bg-destructive',

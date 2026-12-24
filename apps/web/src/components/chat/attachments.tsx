@@ -62,14 +62,14 @@ export function useComposerFiles() {
             status: 'uploading',
             attachment: null,
           });
-          upload.mutate(file, {
-            onSuccess: (attachment) =>
+          // Not mutate's callbacks: with several files at once, only the last one's would run.
+          upload.mutateAsync(file).then(
+            (attachment) =>
               setFiles((fs) =>
                 fs.map((f) => (f.key === key ? { ...f, status: 'ready', attachment } : f)),
               ),
-            onError: () =>
-              setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'error' } : f))),
-          });
+            () => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'error' } : f))),
+          );
         }
         return [...current, ...accepted];
       });

@@ -10,6 +10,7 @@ import { ActivityTimeline } from '@/components/tasks/activity-timeline';
 import { ConsoleView } from '@/components/tasks/console-view';
 import { TaskStatusBadge } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
+import { moodOf } from '@/lib/agent-mood';
 import { useMe, useTaskEvents, useTaskPage } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { AgentName } from '@/lib/agent-directory';
@@ -92,18 +93,7 @@ function Pane({
     >
       <SpotlightCard className={cn('flex h-full flex-col p-4', live && 'border-success/40')}>
         <div className="flex items-center gap-3">
-          <AgentAvatar
-            role={task.role}
-            agentId={task.agentId}
-            size={36}
-            state={
-              live
-                ? (task.latestExecution?.agentState ?? 'thinking')
-                : task.status === 'review'
-                  ? 'waiting_review'
-                  : 'idle'
-            }
-          />
+          <AgentAvatar role={task.role} agentId={task.agentId} size={36} state={moodOf(task)} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold">{task.title}</div>
             <div className="truncate text-[11px] text-muted-foreground">

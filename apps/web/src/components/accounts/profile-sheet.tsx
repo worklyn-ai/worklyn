@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Camera, KeyRound, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { passwordChangeSchema, profileInputSchema } from '@worklyn/shared';
-import {
-  AvatarCropper,
-  renderCrop,
-  type CropFrame,
-  type CropSource,
-} from '@/components/accounts/avatar-cropper';
+import { AvatarCropper, renderCrop, type CropFrame } from '@/components/accounts/avatar-cropper';
+import { PHOTO_ACCEPT, usePhotoSource } from '@/components/accounts/use-photo-source';
 import { Field } from '@/components/forms/field';
 import { PasswordInput } from '@/components/forms/password-input';
 import { Button } from '@/components/ui/button';
@@ -32,8 +28,6 @@ import {
   useUpdateProfile,
 } from '@/lib/queries';
 
-const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
-const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 const START: CropFrame = { zoom: 1, x: 0, y: 0 };
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -82,39 +76,10 @@ function ProfileBody() {
 
 function PhotoBlock({ name, url }: { name: string; url: string | null }) {
   const input = useRef<HTMLInputElement>(null);
-  const [source, setSource] = useState<CropSource | null>(null);
   const [frame, setFrame] = useState<CropFrame>(START);
+  const { source, pick, clear } = usePhotoSource(() => setFrame(START));
   const setAvatar = useSetAvatar();
   const remove = useRemoveAvatar();
-
-  // The picked photo stays in memory only while it's being framed.
-  useEffect(() => {
-    if (!source) return;
-    return () => URL.revokeObjectURL(source.src);
-  }, [source]);
-
-  const pick = (file: File | undefined) => {
-    if (!file) return;
-    if (!ACCEPT.split(',').includes(file.type)) {
-      toast.error('Choose a PNG, JPEG, WebP or GIF photo');
-      return;
-    }
-    if (file.size > MAX_SOURCE_BYTES) {
-      toast.error('That photo is over 25 MB');
-      return;
-    }
-    const src = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      setFrame(START);
-      setSource({ src, width: img.naturalWidth, height: img.naturalHeight });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(src);
-      toast.error("Couldn't read that photo");
-    };
-    img.src = src;
-  };
 
   const save = async () => {
     if (!source) return;
@@ -122,7 +87,7 @@ function PhotoBlock({ name, url }: { name: string; url: string | null }) {
       const image = await renderCrop(source, frame);
       setAvatar.mutate(image, {
         onSuccess: () => {
-          setSource(null);
+          clear();
           toast.success('Photo updated');
         },
         onError: (err) => toast.error(errorMessage(err)),
@@ -140,7 +105,7 @@ function PhotoBlock({ name, url }: { name: string; url: string | null }) {
       <input
         ref={input}
         type="file"
-        accept={ACCEPT}
+        accept={PHOTO_ACCEPT}
         className="hidden"
         onChange={(e) => {
           pick(e.target.files?.[0]);
@@ -160,12 +125,7 @@ function PhotoBlock({ name, url }: { name: string; url: string | null }) {
             <AvatarCropper source={source} frame={frame} onFrame={setFrame} />
             <p className="text-xs text-muted-foreground">Drag to move · scroll to zoom</p>
             <div className="flex w-full justify-end gap-2 border-t pt-4">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={setAvatar.isPending}
-                onClick={() => setSource(null)}
-              >
+              <Button variant="ghost" size="sm" disabled={setAvatar.isPending} onClick={clear}>
                 Cancel
               </Button>
               <Button size="sm" disabled={setAvatar.isPending} onClick={() => void save()}>

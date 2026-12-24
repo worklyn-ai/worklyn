@@ -258,7 +258,10 @@ export function GoalDetailPage() {
             <FolderGit2 className="h-3.5 w-3.5" />
             {g.projectName}
           </span>
-          <span className="inline-flex items-center gap-1.5 font-mono">
+          <span
+            className="inline-flex items-center gap-1.5 font-mono"
+            title="Named after who started it. It keeps this name when someone else continues the work."
+          >
             <GitBranch className="h-3.5 w-3.5" />
             {g.branch}
           </span>

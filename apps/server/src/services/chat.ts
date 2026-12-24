@@ -19,7 +19,13 @@ import { announceAssignment } from './assign.js';
 import { learnFromBrief, recordHumanAnswer } from './clone.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { createGoal } from './goals.js';
-import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
+import {
+  assertAttachments,
+  attachedNote,
+  attachmentsByIds,
+  attachToTask,
+  parseIds,
+} from './attachments.js';
 import { splitRemember } from './memory.js';
 import { skillCommand } from './skill-sessions.js';
 import { createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
@@ -436,9 +442,7 @@ export async function sendMessage(
   }
   if (files.length) await assertAttachments(scope, files);
   const fileNames = (await attachmentsByIds(scope.db, scope.orgId, files)).map((f) => f.name);
-  const attachedNote = fileNames.length
-    ? `\n\n(Attached: ${fileNames.join(', ')}; see "Attached files".)`
-    : '';
+  const note = attachedNote(fileNames);
   const history = await transcript(scope.db, conversationId);
   const now = nowIso();
   const me = scope.actor.id
@@ -527,23 +531,10 @@ export async function sendMessage(
         'Wait until the agent finishes this attempt, then send changes',
       );
     }
-    if (files.length) {
-      const row = await scope.db
-        .selectFrom('tasks')
-        .select('attachments')
-        .where('id', '=', task.id)
-        .executeTakeFirstOrThrow();
-      await scope.db
-        .updateTable('tasks')
-        .set({
-          attachments: JSON.stringify([...new Set([...parseIds(row.attachments), ...files])]),
-        })
-        .where('id', '=', task.id)
-        .execute();
-    }
+    await attachToTask(scope, task.id, files);
     if (ai) await setTaskAi(scope, task.id, ai);
     await queueAttempt(scope, task.id, {
-      feedback: (input.feedback ?? input.content) + attachedNote,
+      feedback: (input.feedback ?? input.content) + note,
     });
     await reply(
       'rework',
@@ -562,9 +553,10 @@ export async function sendMessage(
     const goal = await createGoal(scope, {
       projectId: conv.project_id,
       title: firstLine(input.content || fileNames.join(', '), 100),
-      prompt: `${input.content}${attachedNote}
+      prompt: `${input.content}${note}
 
 ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+      attachments: files,
     });
     await reply(
       'goal_created',
@@ -584,7 +576,7 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
         ai,
         title: firstLine(input.content || fileNames.join(', '), 100),
         description:
-          `${input.content}${attachedNote}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+          `${input.content}${note}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
       },
       { attachments: files },
     );
@@ -600,7 +592,7 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
         ...(options.answerAgentId && { agentId: options.answerAgentId }),
         ai,
         title: firstLine(input.content || fileNames.join(', '), 100),
-        description: `${context}## New message from ${author}\n\n${input.content}${attachedNote}`,
+        description: `${context}## New message from ${author}\n\n${input.content}${note}`,
       },
       {
         kind: 'chat',

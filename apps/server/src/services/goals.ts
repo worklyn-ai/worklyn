@@ -13,6 +13,8 @@ import {
 import { HttpError, notFound } from '../http/errors.js';
 import { listSpecialists, type Specialist } from './agents.js';
 import { checkNewAssignee } from './assign.js';
+import { assertFilesFit, attachmentsByIds, parseIds } from './attachments.js';
+import { newBranch } from './branches.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
@@ -207,6 +209,8 @@ export async function createGoal(
     plan?: Plan | null;
     /** Who runs its tasks (D183); null = the person creating it. */
     assigneeId?: string | null;
+    /** Files for the Manager and every task (D213). */
+    attachments?: string[];
   },
 ): Promise<Goal> {
   await checkNewAssignee(scope, input.assigneeId);
@@ -230,6 +234,7 @@ export async function createGoal(
   const goalId = newId();
   const planTaskId = newId();
   const now = nowIso();
+  const branch = await newBranch(scope.db, 'goal', goalId, input.assigneeId ?? scope.actor.id);
   const prompt = await planPrompt(scope.db, scope.orgId, input);
   await scope.db.transaction().execute(async (trx) => {
     await trx
@@ -241,7 +246,7 @@ export async function createGoal(
         title: input.title,
         prompt: input.prompt,
         status: 'planning',
-        branch: `worklyn/goal-${goalId.slice(0, 8)}`,
+        branch,
         error: null,
         plan_task_id: planTaskId,
         created_by: scope.actor.id,
@@ -263,6 +268,7 @@ export async function createGoal(
         description: prompt,
         status: 'ready',
         branch: `worklyn/plan-${goalId.slice(0, 8)}`,
+        attachments: input.attachments?.length ? JSON.stringify(input.attachments) : null,
         created_by: scope.actor.id,
         created_at: now,
         updated_at: now,
@@ -306,6 +312,7 @@ async function startAgreedGoal(
   await assertWorkProject(scope, input.projectId);
   const goalId = newId();
   const now = nowIso();
+  const branch = await newBranch(scope.db, 'goal', goalId, input.assigneeId ?? scope.actor.id);
   const bySlug = new Map((await listSpecialists(scope.db, scope.orgId)).map((a) => [a.slug, a]));
   // Which AI runs a task is a person's choice (D102), never the chat's.
   for (const t of plan.tasks) delete t.ai;
@@ -319,7 +326,7 @@ async function startAgreedGoal(
         title: input.title,
         prompt: input.prompt,
         status: 'running',
-        branch: `worklyn/goal-${goalId.slice(0, 8)}`,
+        branch,
         error: null,
         plan_task_id: null,
         created_by: scope.actor.id,
@@ -650,9 +657,25 @@ export async function insertGoalTask(
   goal: Pick<Goal, 'id' | 'projectId'>,
   t: PlanTask,
   specialist: Specialist | undefined,
-  { ready, now }: { ready: boolean; now: string },
+  { ready, now, attachments = [] }: { ready: boolean; now: string; attachments?: string[] },
 ): Promise<string> {
   const id = newId();
+  // Named after who runs the goal's work now (D213), as its machines are picked (D183). Files
+  // given with the goal (on its planning run) go to every task.
+  const owner = await trx
+    .selectFrom('goals')
+    .leftJoin('tasks as plan_task', 'plan_task.id', 'goals.plan_task_id')
+    .select(['goals.assignee_id', 'goals.created_by', 'plan_task.attachments'])
+    .where('goals.id', '=', goal.id)
+    .executeTakeFirst();
+  const branch = await newBranch(
+    trx,
+    'task',
+    id,
+    owner?.assignee_id ?? owner?.created_by ?? scope.actor.id,
+  );
+  const files = [...new Set([...parseIds(owner?.attachments ?? null), ...attachments])];
+  if (attachments.length) assertFilesFit(await attachmentsByIds(trx, scope.orgId, files));
   await trx
     .insertInto('tasks')
     .values({
@@ -667,7 +690,8 @@ export async function insertGoalTask(
       title: t.title,
       description: t.description,
       status: ready ? 'ready' : 'pending',
-      branch: `worklyn/task-${id.slice(0, 8)}`,
+      branch,
+      attachments: files.length ? JSON.stringify(files) : null,
       created_by: scope.actor.id,
       created_at: now,
       updated_at: now,

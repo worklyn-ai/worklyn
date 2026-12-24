@@ -367,7 +367,10 @@ export const taskNoteSchema = z.object({
   sentAt: z.string().nullable(),
 });
 export type TaskNote = z.infer<typeof taskNoteSchema>;
-export const taskNoteInputSchema = z.object({ text: z.string().trim().min(1).max(5000) });
+export const taskNoteInputSchema = z.object({
+  text: z.string().trim().min(1).max(5000),
+  attachmentIds: z.array(z.string().max(64)).max(8).default([]),
+});
 
 /** One attempt of a task, as a checkpoint to go back to (D156). */
 export const attemptSchema = z.object({

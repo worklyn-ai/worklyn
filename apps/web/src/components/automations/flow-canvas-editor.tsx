@@ -53,7 +53,7 @@ const outputOffset = (from: FlowStep | undefined, label: string | undefined) =>
 /* ---------- Cards ---------- */
 
 const STATUS_DOT: Record<StepStatus, string> = {
-  running: 'bg-amber-400 animate-pulse',
+  running: 'bg-running animate-pulse',
   waiting: 'bg-amber-400',
   success: 'bg-emerald-500',
   failure: 'bg-destructive',
@@ -124,7 +124,8 @@ function Card({
       className={cn(
         'relative w-64 rounded-2xl border bg-card/95 p-3 shadow-sm transition-opacity',
         dim && 'opacity-55',
-        status === 'running' || status === 'waiting' ? 'border-amber-400/60' : '',
+        status === 'running' && 'border-running/50',
+        status === 'waiting' && 'border-amber-400/60',
         status === 'failure' && 'border-destructive/50',
       )}
     >
@@ -435,7 +436,12 @@ export function FlowCanvasEditor({
           lastRun?.steps ? (
             live ? (
               <span className="inline-flex h-7 items-center gap-1.5 rounded-full border bg-background/90 px-3 text-xs font-medium shadow-xs backdrop-blur">
-                <span className="size-1.5 animate-pulse rounded-full bg-amber-400" />
+                <span
+                  className={cn(
+                    'size-1.5 animate-pulse rounded-full',
+                    lastRun.approval ? 'bg-amber-400' : 'bg-running',
+                  )}
+                />
                 {lastRun.approval ? 'Waiting for your approval' : 'Running now'}
               </span>
             ) : (

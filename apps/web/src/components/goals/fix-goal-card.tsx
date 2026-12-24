@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Loader2, MessageSquareReply } from 'lucide-react';
 import { toast } from 'sonner';
 import { AGENT_ROLE_LABELS, type AgentRole, type Goal } from '@worklyn/shared';
+import { useComposerFiles } from '@/components/chat/attachments';
+import { FileTextarea } from '@/components/chat/file-textarea';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
 import { Pick } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { useAddGoalTask } from '@/lib/queries';
 
@@ -37,6 +38,7 @@ function nextFixKey(goal: Goal): string {
  */
 export function FixGoalCard({ goal }: { goal: Goal }) {
   const add = useAddGoalTask();
+  const attach = useComposerFiles();
   const [text, setText] = useState('');
   const [role, setRole] = useState<WorkRole>(() => usualRole(goal));
   const box = useRef<HTMLTextAreaElement>(null);
@@ -52,7 +54,7 @@ export function FixGoalCard({ goal }: { goal: Goal }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const problem = text.trim();
-    if (!problem) return;
+    if (!problem || attach.uploading) return;
     const first = problem.split('\n')[0]!.trim();
     add.mutate(
       {
@@ -67,11 +69,13 @@ export function FixGoalCard({ goal }: { goal: Goal }) {
           ].join('\n\n'),
           acceptanceCriteria: [],
           dependsOn: [],
+          attachmentIds: attach.ready,
         },
       },
       {
         onSuccess: () => {
           setText('');
+          attach.clear();
           toast.success('Fix sent', {
             description: 'It starts from the goal branch and merges back when you accept it.',
           });
@@ -92,7 +96,8 @@ export function FixGoalCard({ goal }: { goal: Goal }) {
           Say what&apos;s wrong. An agent fixes it on the goal branch before you ship.
         </p>
         <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
-          <Textarea
+          <FileTextarea
+            attach={attach}
             ref={box}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -113,7 +118,7 @@ export function FixGoalCard({ goal }: { goal: Goal }) {
               aria-label="Who fixes it"
               className="w-40"
             />
-            <Button type="submit" disabled={!text.trim() || add.isPending}>
+            <Button type="submit" disabled={!text.trim() || attach.uploading || add.isPending}>
               {add.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               Send a fix
             </Button>

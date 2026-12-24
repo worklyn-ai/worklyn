@@ -1,24 +1,28 @@
-import { AnimatePresence, motion } from 'motion/react';
 import { Crown, Palette, Ruler, Server, ShieldCheck, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useId, type CSSProperties, type ReactNode } from 'react';
 import type { AgentLook, AgentRole, AgentState } from '@worklyn/shared';
+import { NEON, PoliceCap, Uniform, Visor } from '@/components/agents/agent-police';
+import { isDark, mix } from '@/lib/color';
 import { useAgentFor } from '@/lib/agent-directory';
 import { cn } from '@/lib/utils';
 
-/** One accent color per role: head tint, signal lights, eyes and live glows. */
+/** One colour per role: the agent's body, and the quiet glows around it. */
 export const ROLE_STYLE: Record<AgentRole, { glow: string; icon: LucideIcon }> = {
   manager: { glow: '#ff7a1a', icon: Crown },
   architect: { glow: '#38bdf8', icon: Ruler },
   backend: { glow: '#34d399', icon: Server },
-  frontend: { glow: '#fb923c', icon: Palette },
+  frontend: { glow: '#f472b6', icon: Palette },
   qa: { glow: '#facc15', icon: ShieldCheck },
 };
 
+/** What an agent's face can show: what it is doing, or that its work was accepted. */
+export type AgentMood = AgentState | 'done';
+
 interface AgentAvatarProps {
   role: AgentRole;
-  state?: AgentState;
+  state?: AgentMood;
   size?: number;
-  /** Show the small role glyph in the corner. */
+  /** The role glyph in the corner, shown when the body does not already say the role. */
   badge?: boolean;
   className?: string;
   /** A custom agent (D73); its look and photo are used. */
@@ -28,256 +32,220 @@ interface AgentAvatarProps {
   photo?: string | null;
 }
 
-// Scale/rotate SVG parts around their own centre.
-const own = { transformBox: 'fill-box', transformOrigin: 'center' } as const;
-const SW = 2.4;
+/** The eyes and marks: black in both themes, white on a dark colour (set on the drawing). */
+const INK = 'currentColor';
 
-interface Point {
-  cx: number;
-  cy: number;
-}
-
-/** Each role is a different robot (D54): its own head, props, eyes and signal lights. */
 interface Design {
-  /** Head outline (gets the role tint). */
-  head: (p: { stroke: string; tint: string }) => ReactNode;
-  /** Static role props drawn in stroke color (hat, crown, glasses, antennas…). */
-  props: (p: { stroke: string; accent: string }) => ReactNode;
-  /** Signal lights that pulse while thinking / emit rings while running. */
-  lights: (Point & { r: number })[];
-  eyes: Point[];
-  eyeShape: 'round' | 'square';
-  /** Resting mouth path. */
-  mouth: string;
-  /** Path that "types" while editing. */
-  typing: string;
+  /** The round part, which a uniform covers: its middle (the same both ways) and radius. */
+  round: { at: number; r: number };
+  /** The body: a circle, cut or joined to tell its job. Filled with the lit colour. */
+  body: (fill: string) => ReactNode;
+  /** Between the eyes. */
+  face: { x: number; y: number };
 }
 
+/** Every agent is a circle (D211); one detail each says what it does, also without colour. */
 const DESIGNS: Record<AgentRole, Design> = {
+  // A small moon rests above it, and circles it while it works (see Orbit).
   manager: {
-    head: ({ stroke, tint }) => (
-      <circle
-        cx="32"
-        cy="31"
-        r="15.5"
-        stroke={stroke}
-        strokeWidth={SW}
-        fill={tint}
-        fillOpacity={0.12}
-      />
-    ),
-    props: ({ stroke }) => (
-      <>
-        {/* Crown */}
-        <path
-          d="M23 16.5 24.5 9 29 13 32 7.5 35 13 39.5 9 41 16.5"
-          stroke={stroke}
-          strokeWidth={SW}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {/* Headset: ear cup + mic */}
-        <circle cx="15.5" cy="31" r="2.6" stroke={stroke} strokeWidth={SW} />
-        <path
-          d="M16 33.8C16.5 39.5 20 41.5 24.5 41.5"
-          stroke={stroke}
-          strokeWidth={SW * 0.8}
-          strokeLinecap="round"
-        />
-        <circle cx="25.5" cy="41.5" r="1.3" fill={stroke} />
-        {/* Visor */}
-        <rect
-          x="21.5"
-          y="24"
-          width="21"
-          height="12"
-          rx="6"
-          stroke={stroke}
-          strokeWidth={SW * 0.8}
-        />
-      </>
-    ),
-    lights: [{ cx: 32, cy: 7.5, r: 1.9 }],
-    eyes: [
-      { cx: 27.5, cy: 30 },
-      { cx: 36.5, cy: 30 },
-    ],
-    eyeShape: 'round',
-    mouth: 'M29.5 40.5H35.5',
-    typing: 'M28 40.5H37',
+    round: { at: 32, r: 22 },
+    body: (c) => <circle cx="32" cy="32" r="22" fill={c} />,
+    face: { x: 32, y: 32 },
   },
+  // A hard hat: cap and brim.
   architect: {
-    head: ({ stroke, tint }) => (
-      <rect
-        x="15"
-        y="20"
-        width="34"
-        height="26"
-        rx="10"
-        stroke={stroke}
-        strokeWidth={SW}
-        fill={tint}
-        fillOpacity={0.12}
-      />
+    round: { at: 32, r: 23 },
+    body: (c) => (
+      <g fill={c}>
+        <path d="M13 19A23 23 0 0 1 51 19Z" />
+        <rect x="7" y="17.5" width="50" height="6.5" rx="3.25" />
+        <path d="M9.55 27A23 23 0 1 0 54.45 27Z" />
+      </g>
     ),
-    props: ({ stroke }) => (
-      <>
-        {/* Hard hat: dome, ridge, brim */}
-        <path
-          d="M18 20.5C18 12 24 8.5 32 8.5S46 12 46 20.5"
-          stroke={stroke}
-          strokeWidth={SW}
-          strokeLinecap="round"
-        />
-        <path d="M32 8.5V14.5" stroke={stroke} strokeWidth={SW * 0.8} strokeLinecap="round" />
-        <path d="M12.5 21H51.5" stroke={stroke} strokeWidth={SW} strokeLinecap="round" />
-        {/* Visor */}
-        <rect
-          x="20.5"
-          y="25"
-          width="23"
-          height="11"
-          rx="5.5"
-          stroke={stroke}
-          strokeWidth={SW * 0.8}
-        />
-      </>
-    ),
-    lights: [{ cx: 32, cy: 16.5, r: 1.7 }],
-    eyes: [
-      { cx: 27, cy: 30.5 },
-      { cx: 37, cy: 30.5 },
-    ],
-    eyeShape: 'round',
-    mouth: 'M28 41H36',
-    typing: 'M27 41H37',
+    face: { x: 32, y: 38 },
   },
+  // Two layers, like a server, with its light.
   backend: {
-    head: ({ stroke, tint }) => (
-      <rect
-        x="13"
-        y="15"
-        width="38"
-        height="31"
-        rx="6"
-        stroke={stroke}
-        strokeWidth={SW}
-        fill={tint}
-        fillOpacity={0.12}
-      />
-    ),
-    props: ({ stroke }) => (
+    round: { at: 32, r: 23 },
+    body: (c) => (
       <>
-        {/* Twin antennas */}
-        <path d="M22.5 15V9.5M41.5 15V9.5" stroke={stroke} strokeWidth={SW} strokeLinecap="round" />
-        {/* Side ports */}
-        <path d="M13 26V35M51 26V35" stroke={stroke} strokeWidth={SW * 1.6} strokeLinecap="round" />
-        {/* Screen visor */}
-        <rect
-          x="18.5"
-          y="21"
-          width="27"
-          height="12.5"
-          rx="3"
-          stroke={stroke}
-          strokeWidth={SW * 0.8}
-        />
+        <path d="M11.3 42A23 23 0 1 1 52.7 42Z" fill={c} />
+        <path d="M13.65 46A23 23 0 0 0 50.35 46Z" fill={c} />
+        <circle cx="41" cy="49.8" r="1.8" fill={INK} />
       </>
     ),
-    lights: [
-      { cx: 22.5, cy: 7.5, r: 2 },
-      { cx: 41.5, cy: 7.5, r: 2 },
-    ],
-    eyes: [
-      { cx: 26.5, cy: 27.2 },
-      { cx: 37.5, cy: 27.2 },
-    ],
-    eyeShape: 'square',
-    // Vent slots as a mouth
-    mouth: 'M22 40H26M29.5 40H34.5M38 40H42',
-    typing: 'M29.5 40H34.5',
+    face: { x: 32, y: 28 },
   },
+  // Two colours mixing.
   frontend: {
-    head: ({ stroke, tint }) => (
-      <rect
-        x="15"
-        y="16"
-        width="34"
-        height="30"
-        rx="15"
-        stroke={stroke}
-        strokeWidth={SW}
-        fill={tint}
-        fillOpacity={0.12}
-      />
-    ),
-    props: ({ stroke }) => (
+    round: { at: 32, r: 23 },
+    body: (c) => (
       <>
-        {/* Curly antenna */}
+        <circle cx="32" cy="32" r="23" fill={c} />
         <path
-          d="M32 16C29 12.5 30 9.5 33.5 9.2"
-          stroke={stroke}
-          strokeWidth={SW}
-          strokeLinecap="round"
-        />
-        {/* Round designer glasses */}
-        <circle cx="26.3" cy="29" r="5.2" stroke={stroke} strokeWidth={SW * 0.85} />
-        <circle cx="37.7" cy="29" r="5.2" stroke={stroke} strokeWidth={SW * 0.85} />
-        <path
-          d="M31.5 28.6H32.5M21.1 28.5H18M42.9 28.5H46"
-          stroke={stroke}
-          strokeWidth={SW * 0.85}
-          strokeLinecap="round"
+          d="M35.11 54.79A23 23 0 0 0 54.79 35.11A14 14 0 0 0 35.11 54.79Z"
+          fill="#fff"
+          fillOpacity="0.45"
         />
       </>
     ),
-    lights: [{ cx: 35.5, cy: 8.8, r: 2.1 }],
-    eyes: [
-      { cx: 26.3, cy: 29 },
-      { cx: 37.7, cy: 29 },
-    ],
-    eyeShape: 'round',
-    mouth: 'M28 39.5Q32 42.8 36 39.5',
-    typing: 'M28 40H36',
+    face: { x: 30.5, y: 28.5 },
   },
+  // The whole of it is a magnifying glass.
   qa: {
-    head: ({ stroke, tint }) => (
-      <rect
-        x="15"
-        y="16"
-        width="34"
-        height="30"
-        rx="12"
-        stroke={stroke}
-        strokeWidth={SW}
-        fill={tint}
-        fillOpacity={0.12}
-      />
-    ),
-    props: ({ stroke, accent }) => (
+    round: { at: 30, r: 21 },
+    body: (c) => (
       <>
-        {/* Short antenna */}
-        <path d="M32 16V10.5" stroke={stroke} strokeWidth={SW} strokeLinecap="round" />
-        {/* Magnifying-glass monocle with handle */}
-        <circle cx="38.5" cy="29" r="6" stroke={accent} strokeWidth={SW * 0.9} />
-        <path d="M42.8 33.3 48.5 39" stroke={stroke} strokeWidth={SW * 1.3} strokeLinecap="round" />
+        <path d="M44 44L53.5 53.5" stroke={c} strokeWidth="8.5" strokeLinecap="round" />
+        <circle cx="30" cy="30" r="21" fill={c} />
       </>
     ),
-    lights: [{ cx: 32, cy: 8.5, r: 2 }],
-    eyes: [
-      { cx: 25.5, cy: 29 },
-      { cx: 38.5, cy: 29 },
-    ],
-    eyeShape: 'round',
-    mouth: 'M27 40.5H33',
-    typing: 'M26 40.5H35',
+    face: { x: 30, y: 30 },
   },
 };
 
+/** The eyes are typed characters: what the agent does can be read from them alone. */
+function Eyes({ mood, x, y, k }: { mood: AgentMood; x: number; y: number; k: number }) {
+  const eyes = [x - 6.8, x + 6.8];
+  const line = {
+    stroke: INK,
+    strokeWidth: 3.7 * k,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    fill: 'none',
+  } as const;
+  switch (mood) {
+    case 'thinking': // • • looking around
+      return (
+        <g className="agent-look" fill={INK}>
+          {eyes.map((e) => (
+            <circle key={e} cx={e} cy={y} r={2.9 * k} />
+          ))}
+        </g>
+      );
+    case 'editing': // | _ a cursor
+      return (
+        <g {...line}>
+          <path d={`M${eyes[0]} ${y - 3.3 * k}v${6.6 * k}`} />
+          <path className="agent-caret" d={`M${eyes[1]! - 2.8 * k} ${y + 3.3 * k}h${5.6 * k}`} />
+        </g>
+      );
+    case 'running': // > >
+      return (
+        <g className="agent-go" {...line}>
+          {eyes.map((e) => (
+            <path
+              key={e}
+              d={`M${e - 1.8 * k} ${y - 3.5 * k}l${3.5 * k} ${3.5 * k}l${-3.5 * k} ${3.5 * k}`}
+            />
+          ))}
+        </g>
+      );
+    case 'waiting_review': // ● ● looking at you
+      return (
+        <g className="agent-blink" fill={INK}>
+          {eyes.map((e) => (
+            <circle key={e} cx={e} cy={y} r={3.9 * k} />
+          ))}
+        </g>
+      );
+    case 'done': // ^ ^
+      return (
+        <g {...line}>
+          {eyes.map((e) => (
+            <path
+              key={e}
+              d={`M${e - 3 * k} ${y + 1.7 * k}l${3 * k} ${-3.4 * k}l${3 * k} ${3.4 * k}`}
+            />
+          ))}
+        </g>
+      );
+    case 'failed': // x x
+      return (
+        <g {...line}>
+          {eyes.map((e) => (
+            <path
+              key={e}
+              d={`M${e - 2.4 * k} ${y - 2.4 * k}l${4.8 * k} ${4.8 * k}m0 ${-4.8 * k}l${-4.8 * k} ${4.8 * k}`}
+            />
+          ))}
+        </g>
+      );
+    default: // ı ı
+      return (
+        <g className="agent-blink" {...line}>
+          {eyes.map((e) => (
+            <path key={e} d={`M${e} ${y - 2.5 * k}v${5 * k}`} />
+          ))}
+        </g>
+      );
+  }
+}
+
+/** The agent's colour as a ball under a light from the upper left. */
+function Light({
+  id,
+  color,
+  x,
+  y,
+  r,
+  dark,
+}: {
+  id: string;
+  color: string;
+  x: number;
+  y: number;
+  r: number;
+  /** A dark colour gets more light, or it would be lost on a dark page. */
+  dark: boolean;
+}) {
+  return (
+    <radialGradient id={id} gradientUnits="userSpaceOnUse" cx={x} cy={y} r={r}>
+      <stop offset="0" style={{ stopColor: mix(color, 'white', dark ? 62 : 42) }} />
+      <stop offset="0.42" style={{ stopColor: dark ? mix(color, 'white', 16) : color }} />
+      <stop offset="1" style={{ stopColor: mix(color, 'black', dark ? 0 : 18) }} />
+    </radialGradient>
+  );
+}
+
+/** Half of the path around a working agent, with its ball while it is on that side. */
+function Orbit({
+  side,
+  color,
+  fill,
+  r,
+}: {
+  side: 'back' | 'front';
+  color: string;
+  fill: string;
+  r: number;
+}) {
+  return (
+    <g transform="translate(32 39) rotate(-14)">
+      <g className="agent-appear">
+        <path
+          d={side === 'back' ? 'M-30 0A30 8.5 0 0 1 30 0' : 'M-30 0A30 8.5 0 0 0 30 0'}
+          stroke={color}
+          strokeWidth="1.6"
+          strokeOpacity={side === 'back' ? 0.28 : 0.5}
+          strokeLinecap="round"
+        />
+        <g className={`agent-side-${side}`}>
+          <g className="agent-orbit-x">
+            <g className="agent-orbit-y">
+              <circle r={r} fill={fill} />
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  );
+}
+
 /**
- * A line-drawn robot per role (D54) whose motion reflects what the agent is doing:
- * thinking (signal lights glow, eyes look around), editing (mouth types), running (signal
- * rings from the lights), waiting for review (amber marker), failed (eyes shut, red).
+ * An agent (D211): a round little body in its colour, lit softly from the upper left, whose
+ * typed eyes say what it is doing. While it works a ball circles it, behind and in front, so a
+ * busy agent stands out in a long list. Moved by CSS only: many can be on a page.
  */
 export function AgentAvatar({
   role,
@@ -289,253 +257,168 @@ export function AgentAvatar({
   look: lookOverride,
   photo: photoOverride,
 }: AgentAvatarProps) {
-  // Each agent can have its own robot, colour or face photo (D73).
+  // Each agent can have its own body, colour or face photo (D73).
   const known = useAgentFor(role, agentId);
-  const appearance = lookOverride !== undefined ? lookOverride : (known?.look ?? null);
+  const look = lookOverride !== undefined ? lookOverride : (known?.look ?? null);
   const photo = photoOverride !== undefined ? photoOverride : (known?.photo ?? null);
-  const { icon: Icon } = ROLE_STYLE[role];
-  const glow = appearance?.color ?? ROLE_STYLE[role].glow;
-  const d = DESIGNS[appearance?.body ?? role];
+  const { icon: Icon, glow } = ROLE_STYLE[role];
+  const id = useId().replace(/[^\w-]/g, '');
+  // Each one blinks in its own time.
+  const beat = [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 47, 7) / 10;
+  const body = look?.body ?? role;
+  const police = look?.outfit === 'police';
+  // The cap takes the place of the hard hat, so that body is drawn plain.
+  const design = DESIGNS[police && body === 'architect' ? 'manager' : body];
+  // Higher under a cap, which leaves room for the uniform.
+  const face = police ? { x: design.face.x, y: 27 } : design.face;
   const failed = state === 'failed';
-  const active = state === 'thinking' || state === 'editing' || state === 'running';
-  const stroke = failed ? 'var(--destructive)' : 'currentColor';
-  const accent = failed ? 'var(--destructive)' : glow;
-
-  const look =
-    state === 'thinking'
-      ? { x: [-1.5, 1.5, -1.5], y: -0.8 }
-      : state === 'editing'
-        ? { x: [-1, 1, -1], y: 1 }
-        : { x: 0, y: 0 };
+  const working = state === 'thinking' || state === 'editing' || state === 'running';
+  const color = failed ? 'var(--destructive)' : (look?.color ?? glow);
+  const dark = !failed && !!look && isDark(look.color);
+  const lit = `url(#${id}-b)`;
+  const ballLit = `url(#${id}-m)`;
+  // Small ones get bigger eyes and a bigger ball.
+  const small = size < 26;
+  const orbit = { color, fill: ballLit, r: small ? 5 : 4 };
 
   return (
     <div
-      className={cn('relative shrink-0 text-foreground/85', className)}
-      style={{ width: size, height: size }}
+      className={cn('relative shrink-0', className)}
+      style={{ width: size, height: size, '--beat': `-${beat}s` } as CSSProperties}
     >
-      {/* Soft halo only while the agent is actually working */}
-      <AnimatePresence>
-        {active && (
-          <motion.div
-            key="halo"
-            className="absolute inset-[14%] rounded-full blur-xl"
-            style={{ background: glow }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: [0.1, 0.28, 0.1] }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 1.8, repeat: Infinity }}
+      <svg
+        viewBox="0 0 64 64"
+        width={size}
+        height={size}
+        fill="none"
+        aria-hidden
+        className="relative overflow-visible"
+        style={{ color: dark ? '#fff' : '#141414' }}
+      >
+        <defs>
+          <Light id={`${id}-b`} color={color} x={23} y={17} r={43} dark={dark} />
+          <Light id={`${id}-m`} color={color} x={-1.4} y={-1.6} r={6} dark={dark} />
+          {police && !photo && (
+            <clipPath id={`${id}-u`}>
+              <circle cx={design.round.at} cy={design.round.at} r={design.round.r} />
+            </clipPath>
+          )}
+          {photo && (
+            <clipPath id={`${id}-c`}>
+              <circle cx="32" cy="32" r="22" />
+            </clipPath>
+          )}
+          {/* Light from the upper left, shade around the lower right: a photo or cloth on a ball. */}
+          {(photo || police) && (
+            <radialGradient id={`${id}-g`} gradientUnits="userSpaceOnUse" cx="23" cy="17" r="42">
+              <stop stopColor="#fff" stopOpacity="0.42" />
+              <stop offset="0.36" stopColor="#fff" stopOpacity="0" />
+              <stop offset="0.62" stopOpacity="0" />
+              <stop offset="1" stopOpacity="0.5" />
+            </radialGradient>
+          )}
+          {police && (
+            <linearGradient id={`${id}-k`} x1="0" y1="0" x2="1" y2="1">
+              <stop stopColor="#3b4d78" />
+              <stop offset="1" stopColor="#131c33" />
+            </linearGradient>
+          )}
+          <radialGradient id={`${id}-s`}>
+            <stop stopOpacity="0.26" />
+            <stop offset="1" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* It stands on something, where there is room to see it. */}
+        {size >= 40 && (
+          <ellipse
+            className={working ? 'agent-shadow' : undefined}
+            cx="32"
+            cy="59.5"
+            rx="17"
+            ry="3.4"
+            fill={`url(#${id}-s)`}
           />
         )}
-      </AnimatePresence>
-
-      {photo ? (
-        <motion.div
-          className="relative h-full w-full overflow-hidden rounded-full"
-          style={{
-            boxShadow: `0 0 0 ${Math.max(1.5, size * 0.035)}px ${failed ? 'var(--destructive)' : glow}`,
-          }}
-          animate={failed ? { x: [0, -2.5, 2.5, -2, 2, 0] } : { y: [0, -1.2, 0] }}
-          transition={
-            failed ? { duration: 0.5 } : { duration: 3.2, repeat: Infinity, ease: 'easeInOut' }
-          }
-          whileHover={{ rotate: -4 }}
+        {working && <Orbit side="back" {...orbit} />}
+        <g
+          key={state}
+          className={`agent-${failed ? 'failed' : state === 'done' ? 'done' : working ? 'working' : 'still'}`}
         >
-          <img
-            src={photo}
-            alt=""
-            draggable={false}
-            className={cn('h-full w-full object-cover', failed && 'grayscale')}
+          {/* A little smaller under a cap, so the cap fits. */}
+          <g transform={police ? 'translate(3.2 6.4) scale(0.9)' : undefined}>
+            {photo ? (
+              <>
+                <circle cx="32" cy="32" r="24" fill={lit} />
+                <image
+                  href={photo}
+                  x="10"
+                  y="10"
+                  width="44"
+                  height="44"
+                  preserveAspectRatio="xMidYMid slice"
+                  clipPath={`url(#${id}-c)`}
+                  style={failed ? { filter: 'grayscale(1)' } : undefined}
+                />
+                <circle cx="32" cy="32" r="22" fill={`url(#${id}-g)`} />
+              </>
+            ) : (
+              <>
+                {body === 'manager' && !working && !police && (
+                  <g transform="translate(32 3.8)">
+                    <g className="agent-float">
+                      <circle r="3.8" fill={ballLit} />
+                    </g>
+                  </g>
+                )}
+                {design.body(lit)}
+                {police && <Uniform id={id} color={color} {...face} small={small} body={body} />}
+                {police && <Visor {...face} alert={failed} />}
+                {/* With nothing to do it looks around; the body follows a little, like a head turning. */}
+                <g
+                  className={state === 'idle' ? 'agent-gaze' : undefined}
+                  style={police ? { color: failed ? '#f87171' : NEON } : undefined}
+                >
+                  <g className="agent-appear">
+                    <Eyes mood={state} {...face} k={small ? 1.25 : 1} />
+                  </g>
+                </g>
+              </>
+            )}
+            {police && (
+              <PoliceCap
+                id={id}
+                x={photo ? 32 : face.x}
+                y={photo ? -1 : -4.5}
+                small={small}
+                working={working}
+                chief={!photo && body === 'manager'}
+              />
+            )}
+          </g>
+        </g>
+        {working && <Orbit side="front" {...orbit} />}
+        {state === 'waiting_review' && (
+          <circle
+            className="agent-beat"
+            cx="52"
+            cy="12"
+            r="6"
+            fill="var(--ember)"
+            stroke="var(--card)"
+            strokeWidth="3"
           />
-        </motion.div>
-      ) : (
-        <motion.svg
-          viewBox="0 0 64 64"
-          width={size}
-          height={size}
-          fill="none"
-          aria-hidden
-          className="relative overflow-visible"
-          animate={
-            failed
-              ? { x: [0, -2.5, 2.5, -2, 2, 0] }
-              : state === 'editing'
-                ? { y: [0, -0.8, 0] }
-                : { y: [0, -1.2, 0] }
-          }
-          transition={
-            failed
-              ? { duration: 0.5 }
-              : { duration: state === 'editing' ? 0.6 : 3.2, repeat: Infinity, ease: 'easeInOut' }
-          }
-          whileHover={{ rotate: -4 }}
-        >
-          {/* Neck + shoulders */}
-          <path
-            d="M27 46V49M37 46V49M21.5 53Q32 49 42.5 53"
-            stroke={stroke}
-            strokeWidth={SW}
-            strokeLinecap="round"
-          />
+        )}
+      </svg>
 
-          {d.head({ stroke, tint: accent })}
-          {d.props({ stroke, accent })}
-
-          {/* Signal lights */}
-          {d.lights.map((l, i) => (
-            <motion.circle
-              key={i}
-              cx={l.cx}
-              cy={l.cy}
-              r={l.r}
-              stroke={stroke}
-              strokeWidth={SW * 0.8}
-              fill={state === 'thinking' || state === 'running' ? accent : 'var(--background)'}
-              style={own}
-              animate={
-                state === 'thinking'
-                  ? { scale: [1, 1.3, 1] }
-                  : state === 'running'
-                    ? { opacity: [1, 0.35, 1] }
-                    : { scale: 1, opacity: 1 }
-              }
-              transition={{
-                duration: state === 'running' ? 0.5 : 1.2,
-                repeat: Infinity,
-                delay: i * 0.2,
-              }}
-            />
-          ))}
-          <AnimatePresence>
-            {state === 'running' &&
-              d.lights.map((l, i) => (
-                <motion.circle
-                  key={`ring-${i}`}
-                  cx={l.cx}
-                  cy={l.cy}
-                  r={l.r}
-                  stroke={glow}
-                  strokeWidth="1.4"
-                  style={own}
-                  initial={{ scale: 1, opacity: 0.9 }}
-                  animate={{ scale: 3.2, opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 1.1, repeat: Infinity, ease: 'easeOut', delay: i * 0.25 }}
-                />
-              ))}
-          </AnimatePresence>
-
-          {/* Eyes */}
-          <motion.g
-            animate={look}
-            transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-          >
-            {d.eyes.map((e, i) => {
-              const blink = failed ? { scaleY: 0.2 } : { scaleY: [1, 1, 0.1, 1, 1] };
-              const timing = failed
-                ? { duration: 0.2 }
-                : {
-                    duration: 4,
-                    times: [0, 0.9, 0.93, 0.96, 1],
-                    repeat: Infinity,
-                    delay: i * 0.02,
-                  };
-              return d.eyeShape === 'square' ? (
-                <motion.rect
-                  key={i}
-                  x={e.cx - 2.4}
-                  y={e.cy - 2.4}
-                  width="4.8"
-                  height="4.8"
-                  rx="1"
-                  fill={accent}
-                  style={own}
-                  animate={blink}
-                  transition={timing}
-                />
-              ) : (
-                <motion.ellipse
-                  key={i}
-                  cx={e.cx}
-                  cy={e.cy}
-                  rx="2.3"
-                  ry="2.5"
-                  fill={accent}
-                  style={own}
-                  animate={blink}
-                  transition={timing}
-                />
-              );
-            })}
-          </motion.g>
-
-          {/* Mouth: types while editing */}
-          {state === 'editing' ? (
-            <motion.path
-              d={d.typing}
-              stroke={accent}
-              strokeWidth={SW}
-              strokeLinecap="round"
-              style={own}
-              animate={{ scaleX: [0.3, 1, 0.55, 0.85, 0.3] }}
-              transition={{ duration: 1.3, repeat: Infinity, ease: 'easeInOut' }}
-            />
-          ) : (
-            <path d={d.mouth} stroke={stroke} strokeWidth={SW} strokeLinecap="round" />
-          )}
-        </motion.svg>
-      )}
-
-      {/* Role glyph: bare line icon on a small circle */}
-      {badge && (
+      {/* Role glyph: a line icon on a small circle, where it can be read. */}
+      {badge && size >= 48 && (photo || body !== role) && (
         <span
-          className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full bg-background text-muted-foreground"
+          className="absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full bg-background text-muted-foreground"
           style={{ padding: size * 0.05, boxShadow: 'inset 0 0 0 1px var(--border)' }}
         >
           <Icon style={{ width: size * 0.17, height: size * 0.17 }} strokeWidth={1.75} />
         </span>
       )}
-
-      {/* Thought dots */}
-      <AnimatePresence>
-        {state === 'thinking' && (
-          <motion.div
-            key="dots"
-            className="absolute -top-1 left-[64%] flex gap-[3px]"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-          >
-            {[0, 1, 2].map((i) => (
-              <motion.span
-                key={i}
-                className="block rounded-full"
-                style={{
-                  width: Math.max(3, size * 0.05),
-                  height: Math.max(3, size * 0.05),
-                  background: glow,
-                }}
-                animate={{ y: [0, -3, 0], opacity: [0.4, 1, 0.4] }}
-                transition={{ duration: 0.8, repeat: Infinity, delay: i * 0.15 }}
-              />
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Waiting for review: a small pulsing marker */}
-      <AnimatePresence>
-        {state === 'waiting_review' && (
-          <motion.span
-            key="review"
-            className="absolute right-[6%] top-[4%] h-2.5 w-2.5 rounded-full bg-warning"
-            style={{ boxShadow: '0 0 0 2px var(--background)' }}
-            initial={{ scale: 0 }}
-            animate={{ scale: [1, 1.3, 1] }}
-            exit={{ scale: 0 }}
-            transition={{ duration: 1.4, repeat: Infinity }}
-          />
-        )}
-      </AnimatePresence>
     </div>
   );
 }

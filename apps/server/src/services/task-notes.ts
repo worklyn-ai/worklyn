@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { TaskNote } from '@worklyn/shared';
 import { HttpError, notFound } from '../http/errors.js';
+import { attachToTask } from './attachments.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { getTask, queueAttempt } from './tasks.js';
 
@@ -40,7 +41,12 @@ export async function listTaskNotes(scope: Scope, taskId: string): Promise<TaskN
   }));
 }
 
-export async function addTaskNote(scope: Scope, taskId: string, text: string): Promise<void> {
+export async function addTaskNote(
+  scope: Scope,
+  taskId: string,
+  text: string,
+  attachmentIds: string[] = [],
+): Promise<void> {
   const task = await getTask(scope, taskId);
   if (task.kind !== 'work' || !OPEN.includes(task.status)) {
     throw new HttpError(
@@ -58,6 +64,7 @@ export async function addTaskNote(scope: Scope, taskId: string, text: string): P
   if (Number(pending.n) >= 20) {
     throw new HttpError(409, 'too_many', 'At most 20 waiting notes');
   }
+  const files = await attachToTask(scope, taskId, attachmentIds);
   await scope.db
     .insertInto('task_notes')
     .values({
@@ -65,7 +72,7 @@ export async function addTaskNote(scope: Scope, taskId: string, text: string): P
       organization_id: scope.orgId,
       task_id: taskId,
       author_id: scope.actor.id,
-      text,
+      text: text + files,
       created_at: nowIso(),
       sent_at: null,
     })

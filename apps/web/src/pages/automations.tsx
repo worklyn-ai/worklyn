@@ -171,7 +171,7 @@ function useAutomationParts(a: Automation) {
     <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
       {running ? (
         <>
-          <Loader2 className="size-3 animate-spin" aria-hidden />
+          <Loader2 className="size-3 animate-spin text-running" aria-hidden />
           Running now
         </>
       ) : a.runs[0]?.approval ? (

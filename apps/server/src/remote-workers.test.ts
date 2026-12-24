@@ -833,6 +833,18 @@ describe('remote workers over the server git mirror', () => {
       assigneeId: dara.id,
     });
     expect(task).toMatchObject({ assigneeId: dara.id, assignedHere: true, askedBy: me.user.id });
+    // Its branch has the name of who runs it, also when it's handed over before it starts (D213).
+    expect(task.branch).toMatch(/^worklyn\/dara\/task-/);
+    const later = await api<Task>('POST', '/api/tasks', {
+      projectId,
+      role: 'backend',
+      title: 'Not started',
+      description: 'x',
+      assigneeId: dara.id,
+    });
+    await mine.handle.stop();
+    const back = await put(cookie, `/api/tasks/${later.id}/assignee`, null);
+    expect((back.json() as Task).branch).toMatch(/^worklyn\/owner\/task-/);
     // Only an owner hands work to someone else.
     expect((await put(dara.cookie, `/api/tasks/${task.id}/assignee`, me.user.id)).statusCode).toBe(
       403,
@@ -867,7 +879,10 @@ describe('remote workers over the server git mirror', () => {
     );
     expect(done.latestExecution?.workerName).toBe("Dara's Mac");
     // The owner still reviews it; Dara may hand it back.
-    expect((await put(dara.cookie, `/api/tasks/${task.id}/assignee`, null)).statusCode).toBe(200);
+    const handedBack = await put(dara.cookie, `/api/tasks/${task.id}/assignee`, null);
+    expect(handedBack.statusCode).toBe(200);
+    // The work is on its branch now, so the name stays.
+    expect((handedBack.json() as Task).branch).toBe(task.branch);
   });
 
   it('moves your task back to your machine, keeping the work done elsewhere (D139)', async () => {

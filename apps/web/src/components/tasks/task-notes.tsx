@@ -3,9 +3,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, Loader2, MessageSquarePlus, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Task, TaskNote } from '@worklyn/shared';
+import { useComposerFiles } from '@/components/chat/attachments';
+import { FileTextarea } from '@/components/chat/file-textarea';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import { api, errorMessage } from '@/lib/api';
 import { useMe } from '@/lib/queries';
 
@@ -24,11 +25,17 @@ export function TaskNotes({ task }: { task: Task }) {
     enabled: task.kind === 'work',
   });
   const [text, setText] = useState('');
+  const attach = useComposerFiles();
   const add = useMutation({
-    mutationFn: (t: string) => api<TaskNote[]>('POST', `/api/tasks/${task.id}/notes`, { text: t }),
+    mutationFn: (t: string) =>
+      api<TaskNote[]>('POST', `/api/tasks/${task.id}/notes`, {
+        text: t,
+        attachmentIds: attach.ready,
+      }),
     onSuccess: (list) => {
       qc.setQueryData(key, list);
       setText('');
+      attach.clear();
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
@@ -43,7 +50,7 @@ export function TaskNotes({ task }: { task: Task }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (text.trim()) add.mutate(text.trim());
+    if (text.trim() && !attach.uploading) add.mutate(text.trim());
   };
 
   return (
@@ -85,7 +92,8 @@ export function TaskNotes({ task }: { task: Task }) {
       )}
       {open && (
         <form onSubmit={submit} className="flex flex-col gap-2">
-          <Textarea
+          <FileTextarea
+            attach={attach}
             rows={2}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -100,7 +108,7 @@ export function TaskNotes({ task }: { task: Task }) {
             size="sm"
             type="submit"
             className="w-fit"
-            disabled={!text.trim() || add.isPending}
+            disabled={!text.trim() || attach.uploading || add.isPending}
           >
             {add.isPending ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

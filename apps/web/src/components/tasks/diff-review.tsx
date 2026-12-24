@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { FileDiff, Loader2, MessageSquarePlus, MessageSquareReply } from 'lucide-react';
 import { toast } from 'sonner';
 import type { TaskDiff } from '@worklyn/shared';
+import { useComposerFiles } from '@/components/chat/attachments';
+import { FileTextarea } from '@/components/chat/file-textarea';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -118,6 +120,7 @@ function DiffBody({
   const [draft, setDraft] = useState('');
   const [overall, setOverall] = useState('');
   const rework = useReworkTask();
+  const attach = useComposerFiles();
   const list = Object.values(comments);
 
   const startComment = (key: string) => {
@@ -136,9 +139,9 @@ function DiffBody({
   };
   const send = () => {
     const comment = composeReview(list, overall);
-    if (!comment) return;
+    if (!comment || attach.uploading) return;
     rework.mutate(
-      { id: taskId, comment },
+      { id: taskId, comment, attachmentIds: attach.ready },
       {
         onSuccess: () => {
           toast.success('Sent back with your comments');
@@ -195,7 +198,8 @@ function DiffBody({
       </div>
       {canComment && (
         <div className="space-y-2 border-t pt-3">
-          <Textarea
+          <FileTextarea
+            attach={attach}
             value={overall}
             onChange={(e) => setOverall(e.target.value)}
             rows={2}
@@ -208,7 +212,10 @@ function DiffBody({
                 ? `${list.length} line comment${list.length === 1 ? '' : 's'}`
                 : 'No line comments yet'}
             </span>
-            <Button disabled={(!list.length && !overall.trim()) || rework.isPending} onClick={send}>
+            <Button
+              disabled={(!list.length && !overall.trim()) || attach.uploading || rework.isPending}
+              onClick={send}
+            >
               {rework.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
