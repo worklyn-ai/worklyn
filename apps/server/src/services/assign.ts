@@ -1,3 +1,4 @@
+import { opens, projectsOf } from './access.js';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { LiveBus } from '../live/bus.js';
@@ -15,7 +16,11 @@ import { notify } from './notifications.js';
  */
 
 /** A person of this workspace, or a clear error. */
-export async function checkAssignee(scope: Scope, userId: string): Promise<{ name: string }> {
+export async function checkAssignee(
+  scope: Scope,
+  userId: string,
+  projectId: string,
+): Promise<{ name: string }> {
   const user = await scope.db
     .selectFrom('users')
     .select('name')
@@ -25,6 +30,12 @@ export async function checkAssignee(scope: Scope, userId: string): Promise<{ nam
   if (!user) {
     throw new HttpError(400, 'validation_error', 'That person is not in this workspace', [
       { path: 'assigneeId', message: 'Pick someone in this workspace' },
+    ]);
+  }
+  // It would run on their machine, with the code (D217).
+  if (!opens(await projectsOf(scope.db, userId), projectId)) {
+    throw new HttpError(409, 'no_access', `${user.name} can’t open this project`, [
+      { path: 'assigneeId', message: 'Give them access first (Settings → Team)' },
     ]);
   }
   return user;
@@ -47,9 +58,13 @@ async function mayAssign(scope: Scope, current: string | null, next: string | nu
  * Work created already assigned (D183): someone else runs it only when an owner says so. Set
  * when it's created, so no machine picks it up in between.
  */
-export async function checkNewAssignee(scope: Scope, assigneeId: string | null | undefined) {
+export async function checkNewAssignee(
+  scope: Scope,
+  assigneeId: string | null | undefined,
+  projectId: string,
+) {
   if (!assigneeId || assigneeId === scope.actor.id) return;
-  await checkAssignee(scope, assigneeId);
+  await checkAssignee(scope, assigneeId, projectId);
   await mayAssign(scope, null, assigneeId);
 }
 
@@ -122,7 +137,7 @@ export async function assignGoal(
 ): Promise<void> {
   const goal = await scope.db
     .selectFrom('goals')
-    .select(['id', 'title', 'status', 'assignee_id', 'created_by'])
+    .select(['id', 'title', 'status', 'assignee_id', 'created_by', 'project_id'])
     .where('id', '=', goalId)
     .where('organization_id', '=', scope.orgId)
     .executeTakeFirst();
@@ -131,7 +146,7 @@ export async function assignGoal(
     throw new HttpError(409, 'invalid_state', 'This goal is finished');
   }
   await mayAssign(scope, goal.assignee_id, assigneeId);
-  if (assigneeId) await checkAssignee(scope, assigneeId);
+  if (assigneeId) await checkAssignee(scope, assigneeId, goal.project_id);
   if (goal.assignee_id === assigneeId) return;
   await scope.db
     .updateTable('goals')
@@ -171,6 +186,7 @@ export async function assignTask(
       'tasks.kind',
       'tasks.status',
       'tasks.assignee_id',
+      'tasks.project_id',
       'tasks.created_by',
       'goals.created_by as goal_creator',
       'goals.assignee_id as goal_assignee',
@@ -184,7 +200,7 @@ export async function assignTask(
   }
   const current = task.assignee_id ?? task.goal_assignee ?? null;
   await mayAssign(scope, current, assigneeId);
-  if (assigneeId) await checkAssignee(scope, assigneeId);
+  if (assigneeId) await checkAssignee(scope, assigneeId, task.project_id);
   if (task.assignee_id === assigneeId) return;
   await scope.db
     .updateTable('tasks')

@@ -1,6 +1,8 @@
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { sql } from 'kysely';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
 import { buildApp } from './app.js';
+import type { WorkerHub } from './live/worker-hub.js';
 
 export const OWNER = {
   organizationName: 'Acme',
@@ -12,17 +14,46 @@ export const OWNER = {
 export interface TestApp {
   app: FastifyInstance;
   handle: DbHandle;
+  /** Every route the server has, e.g. `/api/tasks/:id`. */
+  routes?: string[];
+  /** The same with their method, e.g. `GET /api/tasks/:id`. */
+  endpoints?: string[];
+  hub?: WorkerHub;
   close: () => Promise<void>;
 }
 
-/** Fresh in-memory database + app per test. */
+/**
+ * Fresh database + app per test: SQLite in memory, or PostgreSQL when WORKLYN_TEST_PG_URL is set
+ * (CI runs some files on it, one at a time, because they share that database).
+ */
 export async function createTestApp(webDistDir?: string): Promise<TestApp> {
-  const handle = connect({ type: 'sqlite', file: ':memory:' });
+  const pgUrl = process.env.WORKLYN_TEST_PG_URL;
+  const handle = connect(
+    pgUrl ? { type: 'postgres', url: pgUrl } : { type: 'sqlite', file: ':memory:' },
+  );
+  if (pgUrl) {
+    await sql`drop schema public cascade`.execute(handle.db);
+    await sql`create schema public`.execute(handle.db);
+  }
   await migrateToLatest(handle.db);
-  const app = await buildApp({ db: handle.db, ...(webDistDir && { webDistDir }) });
+  const routes: string[] = [];
+  const endpoints: string[] = [];
+  let hub: WorkerHub | undefined;
+  const app = await buildApp({
+    db: handle.db,
+    onRoute: (url, methods) => {
+      routes.push(url);
+      endpoints.push(...methods.map((m) => `${m} ${url}`));
+    },
+    onHub: (h) => (hub = h),
+    ...(webDistDir && { webDistDir }),
+  });
   return {
     app,
     handle,
+    routes,
+    endpoints,
+    ...(hub && { hub }),
     close: async () => {
       await app.close();
       await handle.destroy();

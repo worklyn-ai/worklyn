@@ -79,6 +79,13 @@ describe.each(configs)('database (%s)', (name, config) => {
       '0048_shadow_clone',
       '0049_clone_answers',
       '0050_more_turns',
+      '0051_project_access',
+      '0052_requests',
+      '0053_request_drafts',
+      '0054_request_people',
+      '0055_request_needs',
+      '0056_business_messages',
+      '0057_clients',
     ]);
     expect(await migrateToLatest(handle.db)).toEqual([]);
 

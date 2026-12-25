@@ -52,7 +52,7 @@ describe.each(configs)('the Inbox with many items (D204, %s)', (name, config) =>
         updated_at: now,
       })
       .execute();
-    scope = { db: handle.db, orgId: 'org', actor: { type: 'user', id: 'me' } };
+    scope = { db: handle.db, orgId: 'org', actor: { type: 'user', id: 'me' }, projects: null };
   });
   afterEach(async () => {
     // Each test starts from an empty database.

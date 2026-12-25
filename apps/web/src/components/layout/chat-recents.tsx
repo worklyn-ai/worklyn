@@ -123,8 +123,9 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
 }
 
 /** Recent chats in the main menu, like a chat assistant's sidebar (D69). */
-export function ChatRecents() {
-  const conversations = useConversations();
+export function ChatRecents({ requests = false }: { requests?: boolean }) {
+  // The Business view (D218) lists the chats that ask for something.
+  const conversations = useConversations({ requests });
   const remove = useDeleteConversation();
   const navigate = useNavigate();
   const openId = useMatch('/chat/:id')?.params.id;

@@ -1,3 +1,4 @@
+import { scopeOf } from './access.js';
 import { randomBytes } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
@@ -51,7 +52,7 @@ export const telegramApi: TelegramApi = async (token, method, body, signal) => {
 /** What the bot needs from automations: approvals, and messages that start them. */
 export interface TelegramEngine {
   decide(scope: Scope, runId: string, approve: boolean): Promise<unknown>;
-  telegramMessage(orgId: string, from: { name: string; text: string }): Promise<number>;
+  telegramMessage(orgId: string, from: { id: string; name: string; text: string }): Promise<number>;
 }
 
 /** What the bot needs from tasks and goals (D159): the buttons under their Inbox messages. */
@@ -405,6 +406,7 @@ export class TelegramBridge {
     }
     if (/^\/start\b/.test(m.text)) return say(`Linked as <b>${escape(person.name)}</b>.`);
     const started = await this.deps.engine.telegramMessage(orgId, {
+      id: person.id,
       name: person.name,
       text: m.text,
     });
@@ -432,7 +434,7 @@ export class TelegramBridge {
       await reply('This chat is not linked to Worklyn');
       return;
     }
-    const scope: Scope = { db: this.deps.db, orgId, actor: { type: 'user', id: person.id } };
+    const scope = await scopeOf(this.deps.db, orgId, person.id);
     const work = this.deps.work;
     const approve = press.kind !== 'run' || press.approve;
     let note: string;

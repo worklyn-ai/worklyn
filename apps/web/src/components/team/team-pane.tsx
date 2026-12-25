@@ -1,43 +1,70 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Link2, Loader2, UserMinus, X } from 'lucide-react';
+import { Check, Copy, FolderGit2, Link2, Loader2, UserMinus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { CreatedInvite, TeamMember, UserRole } from '@worklyn/shared';
+import {
+  BUSINESS_MESSAGES,
+  type CreatedInvite,
+  type Team,
+  type TeamMember,
+  type UserRole,
+} from '@worklyn/shared';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Pick } from '@/components/ui/select';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Input } from '@/components/ui/input';
 import { SettingsPane } from '@/components/settings/settings-row';
 import { errorMessage } from '@/lib/api';
 import {
   useCreateInvite,
   useMe,
+  useProjects,
   useRemoveMember,
   useRevokeInvite,
+  useSetBusinessMessages,
+  useSetMemberDecides,
   useSetMemberRole,
   useTeam,
   useShareableOrigin,
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { accessLabel, MemberProjects, ProjectChoice } from './project-access';
 import { Shimmer } from '@/components/ui/loading';
 import { UserAvatar } from '@/components/user-avatar';
 import { copyText } from '@/lib/clipboard';
 
-export const ROLE_LABEL: Record<UserRole, string> = { owner: 'Owner', member: 'Member' };
+export const ROLE_LABEL: Record<UserRole, string> = {
+  owner: 'Owner',
+  member: 'Member',
+  business: 'Business',
+  client: 'Client',
+};
 
 function RolePicker({
   value,
   onChange,
   disabled,
   label,
+  client = false,
 }: {
   value: UserRole;
   onChange: (r: UserRole) => void;
   disabled?: boolean;
   label: string;
+  /** Only for an invite: nobody becomes a client, or stops being one, later (D224). */
+  client?: boolean;
 }) {
+  const roles: UserRole[] = [
+    ...(client ? (['client'] as const) : []),
+    'business',
+    'member',
+    'owner',
+  ];
   return (
     <div role="radiogroup" aria-label={label} className="flex rounded-lg border p-0.5">
-      {(['member', 'owner'] as const).map((r) => (
+      {roles.map((r) => (
         <button
           key={r}
           type="button"
@@ -81,10 +108,22 @@ function CopyLink({ link }: { link: string }) {
   );
 }
 
-function InviteBlock() {
+function InviteBlock({ companies }: { companies: string[] }) {
   const create = useCreateInvite();
   const [role, setRole] = useState<UserRole>('member');
+  const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [created, setCreated] = useState<CreatedInvite | null>(null);
+  const total = useProjects().data?.length ?? 0;
+  const [company, setCompany] = useState('');
+  const ids = useId();
+  const client = role === 'client';
+  const chosen = client ? (projectIds ?? []) : projectIds;
+  const missing =
+    client && !company.trim()
+      ? 'Write the company first'
+      : role !== 'owner' && chosen?.length === 0
+        ? 'Tick at least one project'
+        : undefined;
   const { origin, local, reachable } = useShareableOrigin();
   const link = created ? `${origin}/invite/${created.token}` : null;
   const localOnly = local || !reachable;
@@ -92,7 +131,7 @@ function InviteBlock() {
   return (
     <section className="rounded-xl border p-4">
       <h3 className="flex items-center gap-1 text-sm font-semibold">
-        Invite a teammate
+        Invite someone
         <InfoTip about="invites">
           They open the link, choose their own password, and sign in with their own account.
         </InfoTip>
@@ -101,16 +140,20 @@ function InviteBlock() {
         A link works once and expires after 7 days.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <RolePicker value={role} onChange={setRole} label="Role for the invite" />
+        <RolePicker value={role} onChange={setRole} label="Role for the invite" client />
         <Button
           size="sm"
           className="ml-auto"
-          disabled={create.isPending}
+          disabled={create.isPending || !!missing}
+          title={missing}
           onClick={() =>
-            create.mutate(role, {
-              onSuccess: (c) => setCreated(c),
-              onError: (err) => toast.error(errorMessage(err)),
-            })
+            create.mutate(
+              { role, projectIds: role === 'owner' ? null : chosen, client: client ? company : '' },
+              {
+                onSuccess: (c) => setCreated(c),
+                onError: (err) => toast.error(errorMessage(err)),
+              },
+            )
           }
         >
           {create.isPending ? (
@@ -121,6 +164,52 @@ function InviteBlock() {
           Create invite link
         </Button>
       </div>
+      {role === 'business' && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          They ask for what they need in plain words and try the result. They never see code.
+        </p>
+      )}
+      {client && (
+        <div className="mt-3 flex flex-col gap-3">
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            They ask with a form and see only their own company’s requests.
+            <InfoTip about="clients">
+              They never see code, your team, notes marked “Only our team”, or what others asked
+              for. They don’t use your AI account.
+            </InfoTip>
+          </p>
+          <div>
+            <label htmlFor={`${ids}-company`} className="mb-1.5 block text-xs font-medium">
+              Company
+            </label>
+            <Input
+              id={`${ids}-company`}
+              list={`${ids}-companies`}
+              value={company}
+              maxLength={80}
+              placeholder="Example Shop Ltd"
+              className="sm:w-72"
+              onChange={(e) => setCompany(e.target.value)}
+            />
+            <datalist id={`${ids}-companies`}>
+              {companies.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+      )}
+      {role !== 'owner' && total > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 flex items-center gap-1 text-xs font-medium">
+            Projects they can open
+            <InfoTip about="project access">
+              The others stay hidden from them completely. You can change this any time.
+            </InfoTip>
+          </div>
+          <ProjectChoice value={chosen} onChange={setProjectIds} named={client} />
+        </div>
+      )}
       <AnimatePresence>
         {link && (
           <motion.div
@@ -133,7 +222,10 @@ function InviteBlock() {
               <CopyLink link={link} />
               <p className="text-xs text-muted-foreground">
                 Send it privately (chat or email): anyone with the link can join as{' '}
-                {created?.invite.role === 'owner' ? 'an owner' : 'a member'}.
+                {created?.invite.role === 'owner'
+                  ? 'an owner'
+                  : `${created?.invite.role === 'client' ? `a client from ${created.invite.client}` : created?.invite.role === 'business' ? 'a business teammate' : 'a member'} (${accessLabel(created?.invite.projectIds, total).toLowerCase()})`}
+                .
                 {localOnly &&
                   (reachable
                     ? ' This link uses localhost, which only works on this PC: open Worklyn by its network address and create the link there.'
@@ -147,82 +239,184 @@ function InviteBlock() {
   );
 }
 
+const RoleBadge = ({ m }: { m: TeamMember }) => (
+  <span className="max-w-48 truncate rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+    {ROLE_LABEL[m.role]}
+    {m.client && ` · ${m.client}`}
+  </span>
+);
+
 function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canManage: boolean }) {
   const setRole = useSetMemberRole();
   const remove = useRemoveMember();
   const [confirming, setConfirming] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [toBusiness, setToBusiness] = useState(false);
+  const decide = useSetMemberDecides();
+  const change = (role: UserRole) =>
+    setRole.mutate(
+      { id: m.id, role },
+      {
+        onSuccess: () => {
+          setToBusiness(false);
+          toast.success(`${m.name} is now ${ROLE_LABEL[role].toLowerCase()}`);
+        },
+        onError: (err) => toast.error(errorMessage(err)),
+      },
+    );
+  const total = useProjects().data?.length ?? 0;
+  const panel = useId();
   return (
-    <li className="flex items-center gap-3 py-3">
-      <UserAvatar name={m.name} url={m.avatarUrl} className="size-9 text-xs" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">
-          {m.name}
-          {isMe && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+    <li className="py-3">
+      <div className="flex items-center gap-3">
+        <UserAvatar name={m.name} url={m.avatarUrl} className="size-9 text-xs" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">
+            {m.name}
+            {isMe && (
+              <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>
+            )}
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {confirming && m.role !== 'client' ? 'Also disconnects their computers' : m.email}
+          </div>
+          {canManage && m.role !== 'owner' && total > 0 && !choosing && (
+            <button
+              type="button"
+              aria-expanded={choosing}
+              aria-controls={panel}
+              onClick={() => setChoosing(true)}
+              className="mt-0.5 inline-flex items-center gap-1 rounded text-xs text-primary hover:underline"
+            >
+              <FolderGit2 className="size-3" />
+              {accessLabel(m.projectIds, total)}
+            </button>
+          )}
         </div>
-        <div className="truncate text-xs text-muted-foreground">
-          {confirming ? 'Also disconnects their computers' : m.email}
-        </div>
-      </div>
-      {canManage && !isMe ? (
-        <>
-          <RolePicker
-            value={m.role}
-            label={`Role of ${m.name}`}
-            disabled={setRole.isPending}
-            onChange={(role) =>
-              setRole.mutate(
-                { id: m.id, role },
-                {
-                  onSuccess: () =>
-                    toast.success(`${m.name} is now ${ROLE_LABEL[role].toLowerCase()}`),
-                  onError: (err) => toast.error(errorMessage(err)),
-                },
-              )
-            }
-          />
-          {confirming ? (
-            <div className="flex gap-1">
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() =>
-                  remove.mutate(m.id, {
-                    onSuccess: () => toast.success(`${m.name} was removed`),
-                    onError: (err) => toast.error(errorMessage(err)),
-                  })
-                }
-              >
-                Remove
-              </Button>
+        {canManage && !isMe ? (
+          <>
+            {m.role === 'client' ? (
+              <RoleBadge m={m} />
+            ) : (
+              <RolePicker
+                value={m.role}
+                label={`Role of ${m.name}`}
+                disabled={setRole.isPending}
+                onChange={(role) => (role === 'business' ? setToBusiness(true) : change(role))}
+              />
+            )}
+            {confirming ? (
+              <div className="flex gap-1">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    remove.mutate(m.id, {
+                      onSuccess: () => toast.success(`${m.name} was removed`),
+                      onError: (err) => toast.error(errorMessage(err)),
+                    })
+                  }
+                >
+                  Remove
+                </Button>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8"
+                  aria-label="Keep"
+                  onClick={() => setConfirming(false)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            ) : (
               <Button
                 size="icon"
                 variant="ghost"
-                className="h-8 w-8"
-                aria-label="Keep"
-                onClick={() => setConfirming(false)}
+                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                aria-label={`Remove ${m.name}`}
+                onClick={() => setConfirming(true)}
               >
-                <X className="h-4 w-4" />
+                <UserMinus className="h-4 w-4" />
               </Button>
-            </div>
-          ) : (
-            <Button
-              size="icon"
-              variant="ghost"
-              className="h-8 w-8 text-muted-foreground hover:text-destructive"
-              aria-label={`Remove ${m.name}`}
-              onClick={() => setConfirming(true)}
-            >
-              <UserMinus className="h-4 w-4" />
-            </Button>
-          )}
-        </>
-      ) : (
-        <span className="rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-          {ROLE_LABEL[m.role]}
-        </span>
+            )}
+          </>
+        ) : (
+          <RoleBadge m={m} />
+        )}
+      </div>
+      {toBusiness && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-3 text-xs">
+          <span className="min-w-0 flex-1 basis-60">
+            {m.name} no longer sees code. Their computers, AI tools and Telegram are disconnected.
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => setToBusiness(false)}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={setRole.isPending} onClick={() => change('business')}>
+            Make Business
+          </Button>
+        </div>
+      )}
+      {canManage && m.role !== 'owner' && m.role !== 'client' && (
+        <label className="mt-2 ml-12 flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <Checkbox
+            checked={m.canDecide}
+            disabled={decide.isPending}
+            onCheckedChange={(on) =>
+              decide.mutate(
+                { id: m.id, canDecide: on === true },
+                { onError: (err) => toast.error(errorMessage(err)) },
+              )
+            }
+          />
+          {m.role === 'business' ? 'Approves large or sensitive requests' : 'Reviews requests'}
+        </label>
+      )}
+      {choosing && m.role !== 'owner' && (
+        <div id={panel}>
+          <MemberProjects m={m} onDone={() => setChoosing(false)} />
+        </div>
       )}
     </li>
+  );
+}
+
+/** Shown once someone is, or is invited as, Business. */
+function BusinessMessages({ team }: { team: Team }) {
+  const save = useSetBusinessMessages();
+  const any = [...team.members, ...team.invites].some((p) => p.role === 'business');
+  if (!any && team.businessMessages === null) return null;
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
+      <div className="min-w-0 flex-1 basis-56">
+        <h3 className="flex items-center gap-1 text-sm font-semibold">
+          AI messages for Business
+          <InfoTip about="AI messages for Business">
+            Business people use the team’s AI account. A limit keeps enough of it for your agents.
+            Only messages to the AI count, not requests.
+          </InfoTip>
+        </h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">For each person, in 24 hours.</p>
+      </div>
+      <Pick
+        size="sm"
+        aria-label="AI messages for each Business person"
+        className="w-36"
+        value={team.businessMessages === null ? '' : String(team.businessMessages)}
+        onChange={(v) =>
+          save.mutate(v ? Number(v) : null, {
+            onSuccess: () => toast.success('Saved'),
+            onError: (err) => toast.error(errorMessage(err)),
+          })
+        }
+        options={[
+          { value: '', label: 'No limit' },
+          ...BUSINESS_MESSAGES.map((n) => ({ value: String(n), label: `${n} messages` })),
+        ]}
+      />
+    </section>
   );
 }
 
@@ -232,15 +426,26 @@ export function TeamPane() {
   const me = useMe();
   const revoke = useRevokeInvite();
   const isOwner = me.data?.user.role === 'owner';
+  const total = useProjects().data?.length ?? 0;
 
   return (
     <SettingsPane
       title="Team"
-      description="Everyone sees the same projects, goals and agents."
-      info="Members create goals and review work. Owners also manage the workspace and ship to git."
+      description="Who is here, and which projects they can open."
+      info="Business people ask for work and try it, without seeing code. Clients do the same from outside, for their company only. Members create goals and review work. Owners also manage the workspace and ship to git."
       docs="self-hosting#let-teammates-reach-it"
     >
-      {isOwner && <InviteBlock />}
+      {isOwner && (
+        <InviteBlock
+          companies={[
+            ...new Set(
+              [...(team.data?.members ?? []), ...(team.data?.invites ?? [])].flatMap(
+                (p) => p.client ?? [],
+              ),
+            ),
+          ]}
+        />
+      )}
 
       <section>
         <h3 className="text-sm font-semibold">
@@ -264,6 +469,8 @@ export function TeamPane() {
         )}
       </section>
 
+      {isOwner && team.data && <BusinessMessages team={team.data} />}
+
       {isOwner && team.data && team.data.invites.length > 0 && (
         <section>
           <h3 className="text-sm font-semibold">Open invites</h3>
@@ -272,8 +479,11 @@ export function TeamPane() {
               <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
                 <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
-                  <div>{ROLE_LABEL[i.role]} invite</div>
+                  <div>
+                    {ROLE_LABEL[i.role]} invite{i.client && ` for ${i.client}`}
+                  </div>
                   <div className="text-xs text-muted-foreground">
+                    {i.role !== 'owner' && `${accessLabel(i.projectIds, total)} · `}
                     Created {timeAgo(i.createdAt)}
                     {i.createdBy && ` by ${i.createdBy}`}
                   </div>

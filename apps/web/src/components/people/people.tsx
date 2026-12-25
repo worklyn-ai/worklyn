@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { PERSON_ROLE_LABELS, type Person, type PersonRole } from '@worklyn/shared';
+import { isBuilder, PERSON_ROLE_LABELS, type Person, type PersonRole } from '@worklyn/shared';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { UserAvatar } from '@/components/user-avatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -31,7 +31,9 @@ export function usePeople() {
         ? { id, name: m.name, avatarUrl: m.avatarUrl, former: false, me: id === me }
         : { id, name: 'Former member', avatarUrl: null, former: true, me: id === me };
     };
-    return { lookup, members: team.data?.members ?? [], me, ready: !!team.data };
+    // Who works on tasks and goals: Business people (D218) only ask for them.
+    const members = (team.data?.members ?? []).filter((m) => isBuilder(m.role));
+    return { lookup, members, me, ready: !!team.data };
   }, [team.data, me]);
 }
 

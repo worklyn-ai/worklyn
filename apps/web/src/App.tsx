@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/app-shell';
 import { Toaster } from '@/components/toaster';
 import { PageProgress } from '@/components/ui/loading';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { useBusinessView } from '@/lib/business-view';
 import { ThemeProvider } from '@/lib/theme';
 
 // Pages load on demand so the first screen stays small, then all of them load in the
@@ -82,6 +83,14 @@ const ApprovalsPage = page(
   () => import('@/pages/approvals'),
   (m) => m.ApprovalsPage,
 );
+const RequestsPage = page(
+  () => import('@/pages/requests'),
+  (m) => m.RequestsPage,
+);
+const RequestDetailPage = page(
+  () => import('@/pages/request-detail'),
+  (m) => m.RequestDetailPage,
+);
 const SettingsPage = page(
   () => import('@/pages/settings'),
   (m) => m.SettingsPage,
@@ -94,6 +103,11 @@ const ComingSoonPage = page(
   () => import('@/pages/coming-soon'),
   (m) => m.ComingSoonPage,
 );
+
+/** What people who don't build see (D218); an owner can look at it too. */
+const BusinessApp = lazy(async () => ({
+  default: (await import('@/components/business/business-app')).BusinessApp,
+}));
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -112,6 +126,8 @@ const routes: [string, ComponentType][] = [
   ['workers', WorkersPage],
   ['goals', GoalsPage],
   ['goals/:id', GoalDetailPage],
+  ['requests', RequestsPage],
+  ['requests/:id', RequestDetailPage],
   ['approvals', ApprovalsPage],
   ['automations', AutomationsPage],
   ['chat', ChatPage],
@@ -160,6 +176,16 @@ function Home() {
 }
 
 function SignedIn() {
+  const business = useBusinessView();
+  if (business) {
+    return (
+      <AuthGate>
+        <Lazy>
+          <BusinessApp />
+        </Lazy>
+      </AuthGate>
+    );
+  }
   return (
     <AuthGate>
       <PreloadPages />

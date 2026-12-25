@@ -159,7 +159,12 @@ export async function openShareLink(
     .set((eb) => ({ views: eb('views', '+', 1) }))
     .where('id', '=', row.id)
     .execute();
-  const scope: Scope = { db, orgId: row.organization_id, actor: { type: 'system', id: null } };
+  const scope: Scope = {
+    db,
+    orgId: row.organization_id,
+    actor: { type: 'system', id: null },
+    projects: null,
+  };
   if (row.kind === 'task') {
     const t = await getTask(scope, row.subject_id);
     if (t.kind !== 'work') throw notFound('Link');

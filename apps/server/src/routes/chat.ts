@@ -9,7 +9,7 @@ import {
   type Conversation,
   type ConversationDetail,
 } from '@worklyn/shared';
-import { requireScope } from '../http/auth-plugin.js';
+import { onlyAsks, requireScope } from '../http/auth-plugin.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import {
@@ -20,6 +20,7 @@ import {
   deleteConversation,
   getConversation,
   listConversations,
+  runningAnswer,
   updateConversation,
   sendMessage,
 } from '../services/chat.js';
@@ -33,19 +34,23 @@ export async function chatRoutes(
     db,
     bus,
     dispatch = () => undefined,
+    cancel = async () => undefined,
   }: {
     db: Kysely<Database>;
     bus: LiveBus;
     /** Hand new work to a machine now instead of at the next queue check (D95). */
     dispatch?: () => void;
+    /** Stop a run, by its execution's id. */
+    cancel?: (executionId: string) => Promise<void>;
   },
 ) {
-  app.get<{ Querystring: { projectId?: string; taskId?: string } }>(
+  app.get<{ Querystring: { projectId?: string; taskId?: string; purpose?: string } }>(
     '/api/conversations',
     async (request): Promise<Conversation[]> =>
       listConversations(requireScope(request, db), {
         ...(request.query.projectId && { projectId: request.query.projectId }),
         ...(request.query.taskId && { taskId: request.query.taskId }),
+        requests: onlyAsks(request) || request.query.purpose === 'request',
       }),
   );
 
@@ -57,6 +62,10 @@ export async function chatRoutes(
       throw new HttpError(403, 'forbidden', 'Only workspace owners create agents');
     }
     reply.code(201);
+    // Business people only ask for work (D218).
+    if (onlyAsks(request)) {
+      return createConversation(scope, { ...input, taskId: null, purpose: 'request' });
+    }
     return createConversation(scope, input);
   });
 
@@ -87,6 +96,13 @@ export async function chatRoutes(
       return detail;
     },
   );
+
+  /** Stop the answer being written in your own chat (D218). */
+  app.post<IdParams>('/api/conversations/:id/stop', async (request, reply) => {
+    const id = await runningAnswer(requireScope(request, db), request.params.id);
+    if (id) await cancel(id);
+    return reply.code(204).send();
+  });
 
   /** Answer a question card with one of its options, or in their own words (D174). */
   app.post<{ Params: { id: string; messageId: string }; Body: { choice?: string } }>(

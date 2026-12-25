@@ -235,7 +235,7 @@ export async function flowAgentRoutes(
         // Every write is on record (D81): which tool, for which task, as whom.
         if (isWrite) {
           await audit(
-            { db, orgId: run.orgId, actor: { type: 'user', id: run.userId } },
+            { db, orgId: run.orgId, actor: { type: 'user', id: run.userId }, projects: null },
             'flow.agent_write',
             { type: 'task', id: run.taskId },
             {

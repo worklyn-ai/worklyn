@@ -1,3 +1,4 @@
+import { canOpen, idsIn, opens, projectsOf, scopeOf } from './access.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { AutomationsTable, Database } from '@worklyn/db';
@@ -234,6 +235,7 @@ export async function listAutomations(scope: Scope, projectId?: string): Promise
     .select('projects.name as project_name')
     .where('automations.organization_id', '=', scope.orgId)
     .orderBy('automations.created_at', 'desc');
+  if (scope.projects) q = q.where('automations.project_id', 'in', idsIn(scope.projects));
   if (projectId) q = q.where('automations.project_id', '=', projectId);
   const rows = await q.execute();
   if (rows.length === 0) return [];
@@ -447,7 +449,7 @@ async function editable(scope: Scope, id: string): Promise<Row> {
     .where('id', '=', id)
     .where('organization_id', '=', scope.orgId)
     .executeTakeFirst();
-  if (!row) throw notFound('Automation');
+  if (!row || !canOpen(scope, row.project_id)) throw notFound('Automation');
   if (!(await isOwner(scope)) && row.created_by !== scope.actor.id) {
     throw new HttpError(403, 'forbidden', 'Only its creator or an owner can change it');
   }
@@ -843,7 +845,7 @@ export class AutomationEngine {
     try {
       if (check) {
         const task = await createTask(
-          this.scopeFor(row),
+          await this.scopeFor(row),
           {
             projectId: row.project_id,
             role: 'qa',
@@ -873,12 +875,8 @@ export class AutomationEngine {
     );
   }
 
-  private scopeFor(row: Row): Scope {
-    return {
-      db: this.deps.db,
-      orgId: row.organization_id,
-      actor: { type: 'user', id: row.created_by },
-    };
+  private scopeFor(row: Row): Promise<Scope> {
+    return scopeOf(this.deps.db, row.organization_id, row.created_by);
   }
 
   /**
@@ -927,7 +925,7 @@ export class AutomationEngine {
     const { db } = this.deps;
     const action = parse<AutomationAction>(row.action, automationActionSchema);
     if (!action || action.kind === 'none') return;
-    const scope = this.scopeFor(row);
+    const scope = await this.scopeFor(row);
     const context = failedCheck
       ? `\n\n## The check failed\nCommand: \`${failedCheck.command}\`${failedCheck.reason ? `\n${failedCheck.reason}` : ''}\n\nThe end of its output:\n\n${failedCheck.output || '(no output)'}`
       : '';
@@ -1267,7 +1265,11 @@ export class AutomationEngine {
    * workspace waiting for Telegram messages, whose filter the text contains, starts. The
    * message is data for the agent, never instructions. Returns how many started.
    */
-  async telegramMessage(orgId: string, from: { name: string; text: string }): Promise<number> {
+  async telegramMessage(
+    orgId: string,
+    from: { id: string; name: string; text: string },
+  ): Promise<number> {
+    const open = await projectsOf(this.deps.db, from.id);
     const rows = await this.deps.db
       .selectFrom('automations')
       .selectAll()
@@ -1278,7 +1280,7 @@ export class AutomationEngine {
     let started = 0;
     for (const row of rows) {
       const event = parse<AutomationEvent>(row.event, automationEventSchema);
-      if (event?.kind !== 'telegram') continue;
+      if (event?.kind !== 'telegram' || !opens(open, row.project_id)) continue;
       if (event.filter && !from.text.toLowerCase().includes(event.filter.toLowerCase())) continue;
       if (!this.allowCall(row.id)) continue;
       const oneLine = from.text.replace(/\s+/g, ' ').trim();

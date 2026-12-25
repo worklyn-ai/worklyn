@@ -1,3 +1,4 @@
+import { assertOpen } from './access.js';
 import { HttpError } from '../http/errors.js';
 import type { Scope } from './context.js';
 
@@ -7,6 +8,7 @@ import type { Scope } from './context.js';
  * of its own; the person can make it a normal project first.
  */
 export async function assertWorkProject(scope: Scope, projectId: string): Promise<void> {
+  assertOpen(scope, projectId);
   const row = await scope.db
     .selectFrom('projects')
     .select(['reference_only', 'name'])

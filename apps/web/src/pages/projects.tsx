@@ -354,7 +354,9 @@ function EmptyState({ onCreate, canCreate }: { onCreate: () => void; canCreate: 
           New project
         </Button>
       ) : (
-        <p className="text-sm text-muted-foreground">Ask a workspace owner to add one.</p>
+        <p className="text-sm text-muted-foreground">
+          Ask a workspace owner to add one, or to let you open one.
+        </p>
       )}
     </SpotlightCard>
   );

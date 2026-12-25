@@ -1,3 +1,4 @@
+import { scopeOf } from './access.js';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
@@ -349,7 +350,7 @@ async function ownerClone(db: Kysely<Database>, taskId: string) {
   if (!owner) return null;
   const row = await cloneRow(db, owner);
   if (!row || row.mode === 'off') return null;
-  const scope: Scope = { db, orgId: t.organization_id, actor: { type: 'user', id: owner } };
+  const scope = await scopeOf(db, t.organization_id, owner);
   const task = await getTask(scope, taskId).catch(() => null);
   const attempt = task?.latestExecution?.attempt;
   if (!task || !attempt) return null;
@@ -550,11 +551,7 @@ export async function onCloneRunSettled(
     .orderBy('attempt', 'desc')
     .executeTakeFirst();
   const text = run?.status === 'succeeded' ? (run.summary ?? '') : '';
-  const scope: Scope = {
-    db,
-    orgId: review.organization_id,
-    actor: { type: 'user', id: review.user_id },
-  };
+  const scope = await scopeOf(db, review.organization_id, review.user_id);
   const task = await getTask(scope, review.task_id).catch(() => null);
   const clone = await cloneRow(db, review.user_id);
   const owner = await db

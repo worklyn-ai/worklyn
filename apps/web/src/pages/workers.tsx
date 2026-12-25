@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Bot, Cpu, Laptop, Minus, Pencil, Plus, Server, ShieldOff, Puzzle } from 'lucide-react';
 import { toast } from 'sonner';
-import { ENGINES, type Worker } from '@worklyn/shared';
+import { ENGINES, isBuilder, type Worker } from '@worklyn/shared';
 import { AiLogo } from '@/components/ai/ai-logo';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
@@ -58,7 +58,9 @@ function OwnerPicker({ w }: { w: Worker }) {
       }
       options={[
         { value: '', label: 'Shared' },
-        ...(team.data?.members ?? []).map((m) => ({ value: m.id, label: m.name })),
+        ...(team.data?.members ?? [])
+          .filter((m) => isBuilder(m.role))
+          .map((m) => ({ value: m.id, label: m.name })),
       ]}
       className="-ml-1 h-6 w-auto gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground shadow-none hover:border-input"
     />

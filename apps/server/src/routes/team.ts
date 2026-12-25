@@ -2,8 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
+  businessMessagesSchema,
   inviteAcceptSchema,
   inviteInputSchema,
+  memberProjectsSchema,
   memberUpdateSchema,
   type CreatedInvite,
   type InvitePreview,
@@ -14,6 +16,7 @@ import type { LiveBus } from '../live/bus.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { requireOwner, requireScope, setSessionCookie } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
+import type { Scope } from '../services/context.js';
 import { createSession, resolveSession } from '../services/identity.js';
 import {
   acceptInvite,
@@ -22,7 +25,11 @@ import {
   previewInvite,
   removeMember,
   revokeInvite,
+  setBusinessMessages,
+  setMemberDecides,
+  setMemberProjects,
   setMemberRole,
+  settleAccess,
 } from '../services/team.js';
 
 type IdParams = { Params: { id: string } };
@@ -33,14 +40,33 @@ export async function teamRoutes(
   app: FastifyInstance,
   { db, hub, bus }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus },
 ) {
+  /** Someone's projects may have changed (D217): what they see, and what may run where. */
+  const accessChanged = async (scope: Scope, userId: string) => {
+    await settleAccess(scope, userId, (id) => hub.cancel(id));
+    for (const type of ['team.updated', 'automations.updated'] as const) {
+      bus.publish(scope.orgId, { type });
+    }
+    void hub.dispatch();
+  };
+
+  /** Their computers stop at once; what ran on them carries on elsewhere (D94, D209). */
+  const computersLeft = (scope: Scope, c: { revoked: string[]; shared: string[] }) => {
+    for (const id of c.revoked) hub.disconnect(id);
+    for (const id of c.shared) {
+      hub.setOwner(id, null);
+      hub.setOnlyOwner(id, false);
+    }
+    bus.publish(scope.orgId, { type: 'workers.updated' });
+  };
+
   // Everyone in the workspace can see who is on the team.
   app.get('/api/team', async (request): Promise<Team> => getTeam(requireScope(request, db)));
 
   app.post('/api/team/invites', async (request, reply): Promise<CreatedInvite> => {
     const scope = requireOwner(request, db);
-    const { role } = parse(inviteInputSchema, request.body ?? {});
+    const { role, projectIds, client } = parse(inviteInputSchema, request.body ?? {});
     reply.code(201);
-    return createInvite(scope, role);
+    return createInvite(scope, role, projectIds, client);
   });
 
   app.delete<IdParams>('/api/team/invites/:id', async (request, reply) => {
@@ -50,21 +76,33 @@ export async function teamRoutes(
 
   app.patch<IdParams>('/api/team/members/:id', async (request): Promise<Team> => {
     const scope = requireOwner(request, db);
-    const { role } = parse(memberUpdateSchema, request.body);
-    await setMemberRole(scope, request.params.id, role);
+    const { role, canDecide } = parse(memberUpdateSchema, request.body);
+    if (role) computersLeft(scope, await setMemberRole(scope, request.params.id, role));
+    if (canDecide !== undefined) await setMemberDecides(scope, request.params.id, canDecide);
+    await accessChanged(scope, request.params.id);
+    return getTeam(scope);
+  });
+
+  app.put('/api/team/business-messages', async (request): Promise<Team> => {
+    const scope = requireOwner(request, db);
+    await setBusinessMessages(scope, parse(businessMessagesSchema, request.body).limit);
+    bus.publish(scope.orgId, { type: 'team.updated' });
+    return getTeam(scope);
+  });
+
+  /** Which projects a member can open (D217). */
+  app.put<IdParams>('/api/team/members/:id/projects', async (request): Promise<Team> => {
+    const scope = requireOwner(request, db);
+    const { projectIds } = parse(memberProjectsSchema, request.body);
+    await setMemberProjects(scope, request.params.id, projectIds);
+    await accessChanged(scope, request.params.id);
     return getTeam(scope);
   });
 
   app.delete<IdParams>('/api/team/members/:id', async (request, reply) => {
     const scope = requireOwner(request, db);
-    const { revoked, shared } = await removeMember(scope, request.params.id);
-    // Their computers stop at once; what ran on them carries on elsewhere (D94, D209).
-    for (const id of revoked) hub.disconnect(id);
-    for (const id of shared) {
-      hub.setOwner(id, null);
-      hub.setOnlyOwner(id, false);
-    }
-    bus.publish(scope.orgId, { type: 'workers.updated' });
+    computersLeft(scope, await removeMember(scope, request.params.id));
+    bus.publish(scope.orgId, { type: 'team.updated' });
     void hub.dispatch();
     return reply.code(204).send();
   });

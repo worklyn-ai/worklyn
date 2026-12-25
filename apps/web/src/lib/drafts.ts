@@ -21,3 +21,14 @@ export function writeDraft(key: string, value: string) {
     /* storage full or blocked: drafts are a convenience */
   }
 }
+
+/** At sign-out: the next person at this computer never sees what someone else was writing. */
+export function clearDrafts() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(PREFIX)) localStorage.removeItem(key);
+    }
+  } catch {
+    /* blocked: then nothing was kept either */
+  }
+}

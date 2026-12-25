@@ -143,7 +143,12 @@ export async function sendWaitingNotes(db: Kysely<Database>, taskId: string): Pr
   if (!task || task.kind !== 'work' || !SENDABLE.includes(task.status)) return false;
   const feedback = await takeWaitingNotes(db, taskId);
   if (!feedback) return false;
-  const scope: Scope = { db, orgId: task.organization_id, actor: { type: 'system', id: null } };
+  const scope: Scope = {
+    db,
+    orgId: task.organization_id,
+    actor: { type: 'system', id: null },
+    projects: null,
+  };
   // Notes on a proposed plan give a new plan (D155).
   const last = await db
     .selectFrom('executions')

@@ -1,3 +1,4 @@
+import { assertOpen, canOpen, idsIn } from './access.js';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
@@ -11,6 +12,7 @@ import {
   type ChatProposal,
   type Conversation,
   type ConversationDetail,
+  type ConversationPurpose,
 } from '@worklyn/shared';
 import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
@@ -28,8 +30,12 @@ import {
 } from './attachments.js';
 import { splitRemember } from './memory.js';
 import { skillCommand } from './skill-sessions.js';
-import { createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
+import { ACTIVE_EXECUTION, createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
 import { listSpecialists } from './agents.js';
+import { discussContext } from './request-people.js';
+import { startInChat } from './requests.js';
+import { draftsOfChat, dropDrafts, extractDraft, saveDraft } from './request-drafts.js';
+import { assertMayAsk, requestContext, withoutDevNotes } from './request-chat.js';
 
 /* ---------- Chat (D69) ---------- */
 
@@ -173,7 +179,13 @@ async function conversationRow(scope: Scope, id: string) {
     .executeTakeFirst();
   // Project chats are private to the person who started them (D76); a task's chat is shared
   // by the team reviewing that task.
-  if (!row || (!row.task_id && row.created_by !== scope.actor.id)) throw notFound('Conversation');
+  if (
+    !row ||
+    !canOpen(scope, row.project_id) ||
+    (!row.task_id && row.created_by !== scope.actor.id)
+  ) {
+    throw notFound('Conversation');
+  }
   return row;
 }
 
@@ -201,12 +213,16 @@ const toConversation = (
   updatedAt: r.updated_at,
   busy,
   ai: toChoice(r.engine, r.model),
-  purpose: r.purpose === 'agent' || r.purpose === 'automation' ? r.purpose : 'chat',
+  ...(r.request_id && { requestId: r.request_id }),
+  purpose:
+    r.purpose === 'agent' || r.purpose === 'automation' || r.purpose === 'request'
+      ? r.purpose
+      : 'chat',
 });
 
 export async function listConversations(
   scope: Scope,
-  filter: { projectId?: string; taskId?: string },
+  filter: { projectId?: string; taskId?: string; requests?: boolean },
 ): Promise<Conversation[]> {
   let q = scope.db
     .selectFrom('conversations')
@@ -218,6 +234,9 @@ export async function listConversations(
     // Agent and automation design chats are listed too, so a draft can be picked up later.
     .orderBy('conversations.updated_at', 'desc')
     .limit(100);
+  if (scope.projects) q = q.where('conversations.project_id', 'in', idsIn(scope.projects));
+  // Asking for work (D218) is its own list, apart from chats about the code.
+  q = q.where('conversations.purpose', filter.requests ? '=' : '!=', 'request');
   if (filter.projectId) q = q.where('conversations.project_id', '=', filter.projectId);
   q = filter.taskId
     ? q.where('conversations.task_id', '=', filter.taskId)
@@ -235,8 +254,11 @@ export async function listConversations(
 
 export async function createConversation(
   scope: Scope,
-  input: { projectId: string; taskId: string | null; purpose?: 'chat' | 'agent' | 'automation' },
+  input: { projectId: string; taskId: string | null; purpose?: ConversationPurpose },
+  /** A developer's chat about a request (D220); they have one per request. */
+  about?: { id: string; title: string; existing: string | null },
 ): Promise<Conversation> {
+  if (about?.existing) return toConversation(await conversationRow(scope, about.existing), false);
   const purpose = input.taskId ? 'chat' : (input.purpose ?? 'chat');
   // A task has one conversation: reuse it.
   if (input.taskId) {
@@ -257,6 +279,7 @@ export async function createConversation(
     .where('id', '=', input.projectId)
     .executeTakeFirst();
   if (!project) throw notFound('Project');
+  assertOpen(scope, project.id);
   const now = nowIso();
   const id = newId();
   await scope.db
@@ -266,12 +289,14 @@ export async function createConversation(
       organization_id: scope.orgId,
       project_id: input.projectId,
       task_id: input.taskId,
+      ...(about && { request_id: about.id }),
       title:
-        purpose === 'agent'
+        about?.title.slice(0, 120) ??
+        (purpose === 'agent'
           ? 'New agent'
           : purpose === 'automation'
             ? 'New automation'
-            : 'New chat',
+            : 'New chat'),
       purpose,
       created_by: scope.actor.id,
       created_at: now,
@@ -307,6 +332,7 @@ export async function updateConversation(
 
 export async function deleteConversation(scope: Scope, id: string) {
   await conversationRow(scope, id);
+  await dropDrafts(scope.db, id);
   await scope.db.deleteFrom('conversations').where('id', '=', id).execute();
 }
 
@@ -358,6 +384,8 @@ export async function getConversation(scope: Scope, id: string): Promise<Convers
     scope.orgId,
     rows.flatMap((r) => parseIds(r.attachments)),
   );
+  const asking = conv.purpose === 'request';
+  const drafts = asking ? await draftsOfChat(scope.db, id) : null;
   const messages: ChatMessage[] = rows.map((r) => ({
     id: r.id,
     role: r.role,
@@ -368,12 +396,14 @@ export async function getConversation(scope: Scope, id: string): Promise<Convers
     status: r.status,
     error: r.error,
     taskId: r.task_id,
-    proposal: r.proposal ? (JSON.parse(r.proposal) as ChatProposal) : null,
+    proposal: r.proposal ? withoutDevNotes(JSON.parse(r.proposal) as ChatProposal) : null,
+    ...(drafts && { draft: drafts.get(r.id) ?? null }),
     proposalResult: r.proposal_result
       ? (JSON.parse(r.proposal_result) as NonNullable<ChatMessage['proposalResult']>)
       : null,
     run:
-      r.role === 'assistant' && r.kind === 'text' && r.task_id
+      // Someone asking for work (D218) isn't told about machines and models.
+      r.role === 'assistant' && r.kind === 'text' && r.task_id && !asking
         ? (runs.get(r.task_id) ?? null)
         : null,
     createdAt: r.created_at,
@@ -385,6 +415,23 @@ export async function getConversation(scope: Scope, id: string): Promise<Convers
     ),
     messages,
   };
+}
+
+/** The run answering in this chat now, if any. */
+export async function runningAnswer(scope: Scope, id: string): Promise<string | null> {
+  await conversationRow(scope, id);
+  const run = await scope.db
+    .selectFrom('messages')
+    .innerJoin('executions', 'executions.task_id', 'messages.task_id')
+    .innerJoin('tasks', 'tasks.id', 'messages.task_id')
+    .select('executions.id')
+    .where('messages.conversation_id', '=', id)
+    .where('messages.status', '=', 'pending')
+    .where('tasks.kind', '=', 'chat')
+    .where('executions.status', 'in', [...ACTIVE_EXECUTION])
+    .orderBy('executions.attempt', 'desc')
+    .executeTakeFirst();
+  return run?.id ?? null;
 }
 
 /** Recent turns as text for the agent's prompt. */
@@ -514,13 +561,24 @@ export async function sendMessage(
 
   // Drafting an agent (D100) or an automation (D110): always an answer with the updated draft.
   const designing = conv.purpose === 'agent' || conv.purpose === 'automation';
+  const asking = conv.purpose === 'request';
   if (designing) input = { ...input, mode: 'ask' };
+  // Asking for work (D218) only talks: the Manager answers, with the workspace's AI.
+  if (asking) {
+    input = { content: input.content, mode: 'ask', role: 'manager' };
+    await assertMayAsk(scope);
+  }
   const draft = designing
     ? await latestDraft(scope.db, conversationId, conv.purpose as 'agent' | 'automation')
     : null;
   const context =
     (history ? `## Conversation so far\n\n${history}\n\n` : '') +
+    (asking ? `${await requestContext(scope, conv)}\n\n` : '') +
+    (conv.request_id ? `${await discussContext(scope, conv.request_id)}\n\n` : '') +
     (draft ? `## Current draft\n\n\`\`\`json\n${JSON.stringify(draft)}\n\`\`\`\n\n` : '');
+  // Work started in a chat about a request is that request's (D220).
+  const start = <T extends { id: string }>(as: 'goal' | 'task', make: () => Promise<T>) =>
+    startInChat(scope, bus, conv.request_id, as, make);
   if (input.mode === 'change' && conv.task_id) {
     // Task chat: the change request becomes the next attempt's feedback.
     const task = await getTask(scope, conv.task_id);
@@ -550,14 +608,16 @@ export async function sendMessage(
     !skillCommand(input.content)
   ) {
     // Project chat, Manager: a goal; the Manager plans it into tasks and you approve the plan.
-    const goal = await createGoal(scope, {
-      projectId: conv.project_id,
-      title: firstLine(input.content || fileNames.join(', '), 100),
-      prompt: `${input.content}${note}
+    const goal = await start('goal', () =>
+      createGoal(scope, {
+        projectId: conv.project_id,
+        title: firstLine(input.content || fileNames.join(', '), 100),
+        prompt: `${input.content}${note}
 
 ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
-      attachments: files,
-    });
+        attachments: files,
+      }),
+    );
     await reply(
       'goal_created',
       `I started a goal: **${goal.title}**. The Manager is planning it; approve the plan to start the agents.`,
@@ -566,19 +626,21 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
     );
   } else if (input.mode === 'change') {
     // Project chat: a new task, with the conversation as context.
-    const task = await createTask(
-      scope,
-      {
-        projectId: conv.project_id,
-        // A skill session asked of the Manager is done by the architect, who may write.
-        role: input.role === 'manager' && !input.agentId ? 'architect' : input.role,
-        agentId: input.agentId,
-        ai,
-        title: firstLine(input.content || fileNames.join(', '), 100),
-        description:
-          `${input.content}${note}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
-      },
-      { attachments: files },
+    const task = await start('task', () =>
+      createTask(
+        scope,
+        {
+          projectId: conv.project_id,
+          // A skill session asked of the Manager is done by the architect, who may write.
+          role: input.role === 'manager' && !input.agentId ? 'architect' : input.role,
+          agentId: input.agentId,
+          ai,
+          title: firstLine(input.content || fileNames.join(', '), 100),
+          description:
+            `${input.content}${note}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+        },
+        { attachments: files },
+      ),
     );
     await reply('task_created', `I created a task for this: **${task.title}**.`, task.id, false);
   } else {
@@ -617,7 +679,12 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
     .selectFrom('messages')
     .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
     .innerJoin('tasks', 'tasks.id', 'messages.task_id')
-    .select(['messages.id', 'messages.conversation_id', 'conversations.organization_id'])
+    .select([
+      'messages.id',
+      'messages.conversation_id',
+      'conversations.organization_id',
+      'conversations.purpose',
+    ])
     .where('messages.task_id', '=', taskId)
     .where('messages.kind', '=', 'text')
     .where('messages.role', '=', 'assistant')
@@ -633,12 +700,23 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
     .executeTakeFirst();
   if (!e) return;
   if (e.status === 'succeeded') {
-    const { content, proposal } = extractProposal(splitRemember(e.summary ?? '').text);
+    const { purpose } = msg;
+    const answer = splitRemember(e.summary ?? '').text;
+    // A request's chat may draw a draft (D219); it is kept beside the message, not in it.
+    const { rest, draft } =
+      purpose === 'request' ? extractDraft(answer) : { rest: answer, draft: null };
+    if (draft) {
+      await saveDraft(db, { id: msg.id, conversationId: msg.conversation_id }, draft);
+    }
+    const { content, proposal } = extractProposal(rest);
     await db
       .updateTable('messages')
       .set({
         status: 'done',
-        content: content || '…',
+        // A draft that can't be read is left out, not shown as JSON (D218).
+        content:
+          (purpose === 'request' ? content.replace(PROPOSAL, '').trim() : content) ||
+          (draft ? 'Here is a draft.' : '…'),
         proposal: proposal ? JSON.stringify(proposal) : null,
       })
       .where('id', '=', msg.id)
@@ -693,20 +771,35 @@ export async function acceptProposal(
   if (proposal.kind === 'automation') {
     throw new HttpError(400, 'validation_error', 'Review the automation in its form to save it');
   }
+  if (proposal.kind === 'request' || proposal.kind === 'split' || proposal.kind === 'existing') {
+    throw new HttpError(400, 'validation_error', 'Send the request to the developers instead');
+  }
   if (proposal.kind === 'choices') {
     throw new HttpError(400, 'validation_error', 'Pick one of the options to answer the question');
   }
+  // Work started in a chat about a request is that request's (D220).
+  if (conv.request_id && proposal.kind === 'tasks' && proposal.tasks.length > 1) {
+    throw new HttpError(
+      400,
+      'validation_error',
+      'A request follows one goal or one task. Ask the AI to make this a goal.',
+    );
+  }
+  const start = <T extends { id: string }>(as: 'goal' | 'task', make: () => Promise<T>) =>
+    startInChat(scope, bus, conv.request_id, as, make);
   let result: { goalId: string | null; taskIds: string[] };
   if (proposal.kind === 'goal') {
     // Decided in chat (D183): its plan runs at once, and its brief goes to every task.
-    const goal = await createGoal(scope, {
-      projectId: conv.project_id,
-      title: proposal.title,
-      prompt: proposal.prompt,
-      brief: proposal.brief,
-      plan: options.managerPlans ? null : (proposal.plan ?? null),
-      assigneeId: assignee,
-    });
+    const goal = await start('goal', () =>
+      createGoal(scope, {
+        projectId: conv.project_id,
+        title: proposal.title,
+        prompt: proposal.prompt,
+        brief: proposal.brief,
+        plan: options.managerPlans ? null : (proposal.plan ?? null),
+        assigneeId: assignee,
+      }),
+    );
     await announceAssignment(scope, bus, { what: 'goal', id: goal.id });
     // Your clone learns what you decided here, for this project (D186).
     await learnFromBrief(scope, conv.project_id, proposal.brief);
@@ -721,12 +814,14 @@ export async function acceptProposal(
       const own = agent ? bySlug.get(agent) : undefined;
       ids.push(
         (
-          await createTask(scope, {
-            projectId: conv.project_id,
-            ...t,
-            ...(own && { agentId: own.id, role: own.role as typeof t.role }),
-            assigneeId: assignee,
-          })
+          await start('task', () =>
+            createTask(scope, {
+              projectId: conv.project_id,
+              ...t,
+              ...(own && { agentId: own.id, role: own.role as typeof t.role }),
+              assigneeId: assignee,
+            }),
+          )
         ).id,
       );
     }

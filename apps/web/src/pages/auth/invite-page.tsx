@@ -20,6 +20,8 @@ export function inviteTokenFromPath(pathname: string): string | null {
 
 const ROLE_TEXT = {
   member: 'You can create goals, approve plans and review the agents’ work.',
+  business: 'You can ask for what you need in plain words, follow it, and try the result.',
+  client: 'You can ask for what you need, follow it, and try the result.',
   owner: 'You can also manage projects, workers, integrations, the team, and ship to git.',
 } as const;
 
@@ -59,7 +61,12 @@ export function InvitePage({ token }: { token: string }) {
   const p = preview.data;
   const title = `Join ${p.organizationName}`;
   const subtitle = `${p.invitedBy ? `${p.invitedBy} invited you` : 'You were invited'} as ${
-    p.role === 'owner' ? 'an owner' : 'a member'
+    {
+      owner: 'an owner',
+      member: 'a member',
+      business: 'a business teammate',
+      client: `a client from ${p.client}`,
+    }[p.role]
   }. ${ROLE_TEXT[p.role]}`;
 
   if (me.data) {

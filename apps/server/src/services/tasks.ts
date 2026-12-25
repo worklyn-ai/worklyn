@@ -1,3 +1,4 @@
+import { idsIn } from './access.js';
 import type { Database, ExecutionRow } from '@worklyn/db';
 import type { Kysely } from 'kysely';
 import {
@@ -146,6 +147,7 @@ export async function loadTasks(
     .select('goals.assignee_id as goal_assignee')
     .where('tasks.organization_id', '=', scope.orgId)
     .orderBy('tasks.updated_at', 'desc');
+  if (scope.projects) q = q.where('tasks.project_id', 'in', idsIn(scope.projects));
   if (filter.id) q = q.where('tasks.id', '=', filter.id);
   if (filter.projectId) q = q.where('tasks.project_id', '=', filter.projectId);
   if (filter.goalId) q = q.where('tasks.goal_id', '=', filter.goalId);
@@ -261,6 +263,7 @@ function workTasks(
     .leftJoin('goals', 'goals.id', 'tasks.goal_id')
     .where('tasks.organization_id', '=', scope.orgId)
     .where('tasks.kind', 'not in', ['chat', 'check']);
+  if (scope.projects) q = q.where('tasks.project_id', 'in', idsIn(scope.projects));
   if (filter.projectId) q = q.where('tasks.project_id', '=', filter.projectId);
   if (filter.askedBy) {
     const who = filter.askedBy;
@@ -403,7 +406,7 @@ export async function createTask(
     ? await requireCustomAgent(scope.db, scope.orgId, input.agentId)
     : null;
   const role = agent?.role ?? input.role;
-  await checkNewAssignee(scope, input.assigneeId);
+  await checkNewAssignee(scope, input.assigneeId, input.projectId);
 
   const id = options.prepared?.id ?? newId();
   const now = nowIso();
@@ -582,7 +585,12 @@ export async function resumeInterrupted(
 
 ${last.feedback}`
       : note;
-  const scope: Scope = { db, orgId: task.organization_id, actor: { type: 'system', id: null } };
+  const scope: Scope = {
+    db,
+    orgId: task.organization_id,
+    actor: { type: 'system', id: null },
+    projects: null,
+  };
   await db.transaction().execute(async (trx) => {
     await trx
       .insertInto('executions')
@@ -648,7 +656,12 @@ export async function continueAfterLimit(
 
 ${earlier}`
     : note;
-  const scope: Scope = { db, orgId: task.organization_id, actor: { type: 'system', id: null } };
+  const scope: Scope = {
+    db,
+    orgId: task.organization_id,
+    actor: { type: 'system', id: null },
+    projects: null,
+  };
   await db.transaction().execute(async (trx) => {
     await trx
       .insertInto('executions')

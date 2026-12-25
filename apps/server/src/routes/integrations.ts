@@ -147,7 +147,7 @@ export async function integrationRoutes(
           credential: done.credential,
         });
         await audit(
-          { db, orgId: done.orgId, actor: { type: 'user', id: done.userId } },
+          { db, orgId: done.orgId, actor: { type: 'user', id: done.userId }, projects: null },
           'account.flow_connected',
           { type: 'user', id: done.userId },
           { url: done.url, account },
@@ -159,6 +159,7 @@ export async function integrationRoutes(
         db,
         orgId: done.orgId,
         actor: { type: 'user', id: done.userId || null },
+        projects: null,
       };
       await saveFlow(scope, secrets, {
         url: done.url,

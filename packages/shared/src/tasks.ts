@@ -283,7 +283,10 @@ export type LiveEvent =
   /** The answer an agent is writing right now, so far (D95). Never stored. */
   | { type: 'execution.partial'; taskId: string; executionId: string; text: string }
   | { type: 'goal.updated'; goalId: string }
+  | { type: 'request.updated'; requestId: string }
   | { type: 'workers.updated' }
+  /** Who can open which project changed (D217), or someone's role. */
+  | { type: 'team.updated' }
   /** New plan limits (D199) were read; who may see which is decided when they are asked for. */
   | { type: 'limits.updated' }
   | { type: 'chat.updated'; conversationId: string }

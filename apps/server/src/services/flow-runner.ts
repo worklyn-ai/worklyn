@@ -1,3 +1,4 @@
+import { scopeOf } from './access.js';
 import type { Selectable } from 'kysely';
 import type { AutomationsTable, Database } from '@worklyn/db';
 import type { Logger } from '@worklyn/shared/log';
@@ -117,12 +118,8 @@ export class FlowRunner {
     return parsed?.success ? (parsed.data as FlowStep[]) : [];
   }
 
-  private scopeFor(row: Row): Scope {
-    return {
-      db: this.deps.db,
-      orgId: row.organization_id,
-      actor: { type: 'user', id: row.created_by },
-    };
+  private scopeFor(row: Row): Promise<Scope> {
+    return scopeOf(this.deps.db, row.organization_id, row.created_by);
   }
 
   private async load(runId: string) {
@@ -291,7 +288,7 @@ export class FlowRunner {
 
   /** Start a step. True when it now waits for something. */
   private async begin(row: Row, run: RunRow, state: FlowState, step: FlowStep): Promise<boolean> {
-    const scope = this.scopeFor(row);
+    const scope = await this.scopeFor(row);
     const { db } = this.deps;
     switch (step.kind) {
       case 'if': {
@@ -663,7 +660,7 @@ export class FlowRunner {
     const flow = this.flowOf(row);
     const step = flatten(flow).find((s) => s.id === wait.stepId);
     if (!step) return;
-    const scope = this.scopeFor(row);
+    const scope = await this.scopeFor(row);
 
     if (wait.phase === 'plan-review' && wait.goalId) {
       await this.planReviewed(row, state, step, wait.goalId, ok ? text : '', scope);
@@ -746,7 +743,7 @@ export class FlowRunner {
     const flow = this.flowOf(row);
     const step = flatten(flow).find((s) => s.id === wait.stepId);
     if (step?.kind !== 'agent') return;
-    const scope = this.scopeFor(row);
+    const scope = await this.scopeFor(row);
     let goal: Awaited<ReturnType<typeof getGoal>>;
     try {
       goal = await getGoal(scope, goalId);

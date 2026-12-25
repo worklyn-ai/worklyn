@@ -3,9 +3,10 @@ import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import type { Me } from '@worklyn/shared';
+import { isBuilder, type Me } from '@worklyn/shared';
 import { resolveAccessToken } from '../services/access-tokens.js';
 import { resolveSession, SESSION_TTL_MS } from '../services/identity.js';
+import { gateAsker, gateRequest, projectsOf, requestProjectsOf } from '../services/access.js';
 import type { Scope } from '../services/context.js';
 import { HttpError } from './errors.js';
 
@@ -14,6 +15,8 @@ export const SESSION_COOKIE = 'worklyn_session';
 declare module 'fastify' {
   interface FastifyRequest {
     me: Me | null;
+    /** The projects they can open (D217); null: all. Nobody signed in opens none. */
+    projects: string[] | null;
     sessionToken: string | null;
   }
 }
@@ -28,6 +31,7 @@ export async function registerAuth(
 ) {
   await app.register(fastifyCookie);
   app.decorateRequest('me', null);
+  app.decorateRequest('projects', null);
   app.decorateRequest('sessionToken', null);
 
   app.addHook('onRequest', async (request) => {
@@ -61,9 +65,45 @@ export async function registerAuth(
       // makes on the person's behalf; never for the rest of the API.
       const auth = request.headers.authorization;
       if (auth?.startsWith('Bearer ')) request.me = await resolveAccessToken(db, auth.slice(7));
+      // Their own AI tools would read code (D218).
+      if (onlyAsks(request)) request.me = null;
     }
+    // Read on every request, so a change counts at once.
+    // For who only asks they are those they ask about; the gate below keeps the rest closed.
+    request.projects = !request.me
+      ? []
+      : onlyAsks(request)
+        ? await requestProjectsOf(db, request.me.user.id)
+        : await projectsOf(db, request.me.user.id);
+  });
+
+  // Someone invited to some projects (D217) can't reach the others, whatever the route does.
+  app.addHook('preHandler', async (request) => {
+    if (!request.me) return;
+    if (onlyAsks(request)) {
+      await gateAsker(db, request.projects, {
+        role: request.me.user.role,
+        method: request.method,
+        route: request.routeOptions.url ?? '',
+        params: request.params,
+        body: request.body,
+        userId: request.me.user.id,
+      });
+    }
+    if (!request.projects) return;
+    await gateRequest(db, request.projects, {
+      route: request.routeOptions.url ?? '',
+      params: request.params,
+      query: request.query,
+      body: request.body,
+      userId: request.me.user.id,
+    });
   });
 }
+
+/** Asks for work, never sees code: Business people (D218) and clients (D224). */
+export const onlyAsks = (request: FastifyRequest) =>
+  !!request.me && !isBuilder(request.me.user.role);
 
 /** Marks the MCP endpoint's own calls into the API (D146); new for every server start. */
 export const INTERNAL_CALL_SECRET = randomBytes(24).toString('hex');
@@ -101,7 +141,12 @@ export function clearSessionCookie(reply: FastifyReply) {
 export function requireScope(request: FastifyRequest, db: Kysely<Database>): Scope {
   const me = request.me;
   if (!me) throw new HttpError(401, 'unauthenticated', 'Sign in to continue');
-  return { db, orgId: me.organization.id, actor: { type: 'user', id: me.user.id } };
+  return {
+    db,
+    orgId: me.organization.id,
+    actor: { type: 'user', id: me.user.id },
+    projects: request.projects,
+  };
 }
 
 /** Like requireScope, but only workspace owners may continue (D63). */

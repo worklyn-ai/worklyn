@@ -1,3 +1,4 @@
+import { canOpen, idsIn } from './access.js';
 import type { Project as ProjectRow } from '@worklyn/db';
 import {
   projectScriptsSchema,
@@ -106,14 +107,20 @@ export async function assertNameFree(scope: Scope, name: string, exceptId?: stri
   }
 }
 
+/** A project as this person sees it: references they can't open (D217) aren't named. */
+const seenBy = (scope: Scope, row: ProjectRow): Project => {
+  const p = toDto(row);
+  return { ...p, references: p.references.filter((id) => canOpen(scope, id)) };
+};
+
 export async function listProjects(scope: Scope): Promise<Project[]> {
-  const rows = await scope.db
+  let q = scope.db
     .selectFrom('projects')
     .selectAll()
     .where('organization_id', '=', scope.orgId)
-    .orderBy('updated_at', 'desc')
-    .execute();
-  return rows.map(toDto);
+    .orderBy('updated_at', 'desc');
+  if (scope.projects) q = q.where('id', 'in', idsIn(scope.projects));
+  return (await q.execute()).map((r) => seenBy(scope, r));
 }
 
 export async function getProject(scope: Scope, id: string): Promise<Project> {
@@ -123,8 +130,8 @@ export async function getProject(scope: Scope, id: string): Promise<Project> {
     .where('organization_id', '=', scope.orgId)
     .where('id', '=', id)
     .executeTakeFirst();
-  if (!row) throw notFound('Project');
-  return toDto(row);
+  if (!row || !canOpen(scope, id)) throw notFound('Project');
+  return seenBy(scope, row);
 }
 
 export async function createProject(scope: Scope, data: ProjectData): Promise<Project> {

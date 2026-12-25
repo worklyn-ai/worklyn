@@ -36,12 +36,21 @@ import {
   storedEngines,
   type LiveEngines,
 } from '../services/ai.js';
+import { opens } from '../services/access.js';
 import { nowIso } from '../services/context.js';
 import { COMMON } from '../services/default-agents.js';
 import { combineInstructions } from '../services/harness-agents.js';
 import { coAuthorFor } from '../services/connections.js';
 import { cloneRunFor } from '../services/clone.js';
 import { agentDesignerInstructions, chatInstructions } from '../services/chat.js';
+import {
+  AGREED_DRAFT_NOTE,
+  draftForChat,
+  draftForDiscussion,
+  draftForWork,
+} from '../services/request-drafts.js';
+import { languageLine } from '../services/request-people.js';
+import { requestInstructions } from '../services/request-chat.js';
 import {
   endingQuestion,
   isBuiltinCommand,
@@ -314,7 +323,10 @@ export class WorkerHub {
   /** A project's secrets for a run (D147). */
   secretsFor?: (projectId: string) => Promise<Record<string, string>>;
   /** The project's reference projects (D163), with the commit each mirror is at. */
-  referencesFor?: (projectId: string) => Promise<Assignment['references']>;
+  referencesFor?: (
+    projectId: string,
+    ownerUserId: string | null,
+  ) => Promise<Assignment['references']>;
   connectorsFor?: (run: {
     executionId: string;
     orgId: string;
@@ -1361,6 +1373,7 @@ export class WorkerHub {
         'tasks.automation_id',
         'projects.harness_enabled',
         'projects.harness_plugins',
+        'projects.id as project_id',
         'projects.worker_ids',
       ])
       .where('executions.status', '=', 'queued')
@@ -1400,6 +1413,27 @@ export class WorkerHub {
       return owners.get(userId)!;
     };
 
+    // People who open only some projects (D217): the others' code never goes to their machines.
+    const limited = new Map<string, string[]>();
+    for (const m of await this.db
+      .selectFrom('users')
+      .leftJoin('project_members', 'project_members.user_id', 'users.id')
+      .select(['users.id', 'users.role', 'project_members.project_id'])
+      .where((eb) =>
+        eb.or([
+          eb.and([eb('users.role', '=', 'member'), eb('users.all_projects', '=', 0)]),
+          // Business people (D218) and clients (D224) get no code at all.
+          eb('users.role', 'in', ['business', 'client']),
+        ]),
+      )
+      .execute()) {
+      const theirs = limited.get(m.id) ?? [];
+      if (m.project_id && m.role === 'member') theirs.push(m.project_id);
+      limited.set(m.id, theirs);
+    }
+    const opensProject = (userId: string | null, projectId: string) =>
+      !userId || opens(limited.get(userId) ?? null, projectId);
+
     for (const q of queued) {
       // Already being prepared for a machine (D133): it is on its way.
       if (this.preparing.has(q.id)) continue;
@@ -1437,7 +1471,9 @@ export class WorkerHub {
       const projectWorkers = q.worker_ids ? (JSON.parse(q.worker_ids) as string[]) : null;
       const orgConns = [...this.conns.values()].filter(
         (c) =>
-          c.orgId === q.organization_id && (!projectWorkers || projectWorkers.includes(c.workerId)),
+          c.orgId === q.organization_id &&
+          (!projectWorkers || projectWorkers.includes(c.workerId)) &&
+          opensProject(c.ownerUserId, q.project_id),
       );
       const anyOnline = [...this.conns.values()].some((c) => c.orgId === q.organization_id);
       // "Continue on my machine" (D83): only that person's machines; "Only my tasks" machines
@@ -1468,7 +1504,9 @@ export class WorkerHub {
         const byHand = ENGINE_ORDER.filter(
           (id) => !AUTOMATIC_ENGINES.includes(id) && allowed.some((c) => c.engines.includes(id)),
         );
-        if (orgConns.length === 0) {
+        if (waitingOn && !opensProject(waitingOn, q.project_id)) {
+          waitReason = `Waiting: ${await nameOf(waitingOn)} can no longer open this project. Run it on your machine, or assign it to someone`;
+        } else if (orgConns.length === 0) {
           waitReason = "Waiting for one of this project's machines to come online";
         } else if (allowed.length === 0) {
           waitReason = waitingOn
@@ -1546,7 +1584,7 @@ export class WorkerHub {
         conn.models.get(engine),
       );
 
-      const assignment = await this.buildAssignment(q.id, engine, model);
+      const assignment = await this.buildAssignment(q.id, engine, model, conn.ownerUserId);
       if (!assignment) {
         await this.failExecution(
           q.id,
@@ -1790,6 +1828,8 @@ export class WorkerHub {
     executionId: string,
     engine: EngineId,
     model: string | null,
+    /** Whose machine runs it; null: a shared one. */
+    owner: string | null,
   ): Promise<Assignment | null> {
     const row = await this.db
       .selectFrom('executions')
@@ -1893,6 +1933,8 @@ export class WorkerHub {
       taskTitle: string | null;
       baseBranch: string | null;
       designing: 'agent' | 'automation' | null;
+      /** Someone asking for work in plain words (D218). */
+      request: boolean;
       /** A shadow clone's first-pass review (D185): its own instructions, on the task's branch. */
       clone: string | null;
     } | null = null;
@@ -1924,6 +1966,7 @@ export class WorkerHub {
         taskTitle: clone?.title ?? about?.subject_title ?? null,
         baseBranch: clone?.branch ?? about?.subject_branch ?? null,
         clone: clone?.instructions ?? null,
+        request: about?.purpose === 'request',
         // Drafting an agent (D100) or an automation (D110) with the AI.
         designing:
           about?.purpose === 'agent' || about?.purpose === 'automation' ? about.purpose : null,
@@ -1964,13 +2007,15 @@ export class WorkerHub {
     const thinking = (t: string | null) => (t === 'deep' ? 'deep' : 'normal') as 'normal' | 'deep';
 
     // Flow for the agent (D75), as the person who asked (or the workspace).
-    const flow = check
+    // Someone asking for work (D218) reaches no connected service and no other project's code.
+    const bare = check !== null || chat?.request === true;
+    const flow = bare
       ? null
       : ((await this.flowFor?.(row.executionId, row.org_id, row.goal_creator ?? row.created_by)) ??
         null);
 
     // Connected services (D92): read-only, plus changes where an owner allowed them.
-    const connectors = check
+    const connectors = bare
       ? []
       : ((await this.connectorsFor?.({
           executionId: row.executionId,
@@ -2039,6 +2084,19 @@ export class WorkerHub {
       );
       if (handoff) description += `\n\n${handoff}`;
     }
+    // The draft of a request (D219): the chat changes it, and every agent builds from it.
+    const agreed =
+      row.kind === 'chat' || row.kind === 'check'
+        ? null
+        : await draftForWork(this.db, { taskId: row.taskId, goalId: row.goal_id });
+    if (agreed) description += `\n\n${AGREED_DRAFT_NOTE}`;
+    const draft =
+      agreed ??
+      (chat?.request
+        ? await draftForChat(this.db, row.taskId)
+        : chat
+          ? await draftForDiscussion(this.db, row.taskId)
+          : null);
     const asker = row.goal_creator ?? row.created_by;
     // Someone else handles it now (D213): moved to their machine, or assigned to them.
     const handler = row.pinned_user_id ?? row.assignee_id ?? row.goal_assignee;
@@ -2071,19 +2129,22 @@ export class WorkerHub {
       flow: flow && { ...flow, write: flowWrite },
       connectors,
       // Reference projects (D163): read-only copies for the agent; checks need none.
-      references: row.kind === 'check' ? [] : ((await this.referencesFor?.(row.projectId)) ?? []),
-      attachments: row.attachments
-        ? await this.loadAttachments(row.org_id, JSON.parse(row.attachments) as string[])
-        : [],
+      references: bare ? [] : ((await this.referencesFor?.(row.projectId, owner)) ?? []),
+      attachments: [
+        ...(row.attachments
+          ? await this.loadAttachments(row.org_id, JSON.parse(row.attachments) as string[])
+          : []),
+        ...(draft ? [draft] : []),
+      ],
       feedback: row.feedback,
       syncBranch: row.sync_branch,
       project: { id: row.projectId, repoUrl: row.repo_url, defaultBranch: row.default_branch },
       requestedBy: await coAuthorFor(this.db, asker),
       handledBy: handler && handler !== asker ? await coAuthorFor(this.db, handler) : null,
       harness: {
-        enabled: row.harness_enabled === 1,
-        mcpServers: JSON.parse(row.harness_mcp_servers) as string[],
-        plugins: JSON.parse(row.harness_plugins) as string[],
+        enabled: row.harness_enabled === 1 && !chat?.request,
+        mcpServers: chat?.request ? [] : (JSON.parse(row.harness_mcp_servers) as string[]),
+        plugins: chat?.request ? [] : (JSON.parse(row.harness_plugins) as string[]),
       },
       agent: chat
         ? {
@@ -2094,23 +2155,31 @@ export class WorkerHub {
                 ? agentDesignerInstructions(row.project_name)
                 : chat.designing === 'automation'
                   ? automationDesignerInstructions(row.project_name, chat.agents)
-                  : withMemory(
-                      [
-                        chatInstructions(
-                          row.project_name,
-                          chat.taskTitle ? { title: chat.taskTitle } : null,
-                          chat.agents,
-                          chatChanges,
-                          // The project's skills and plugins load only with its harness on (D175).
-                          row.harness_enabled === 1,
-                        ),
-                        // A specialist answering (D111): its know-how, still read-only.
-                        specialist &&
-                          `## Answer as ${specialist.name}\n\nUse this expertise for the answer. You only read here: never change files.\n\n${specialist.instructions}`,
+                  : chat.request
+                    ? [
+                        requestInstructions(row.project_name),
+                        await languageLine(this.db, row.created_by),
+                        memory,
                       ]
                         .filter(Boolean)
-                        .join('\n\n'),
-                    ),
+                        .join('\n\n')
+                    : withMemory(
+                        [
+                          chatInstructions(
+                            row.project_name,
+                            chat.taskTitle ? { title: chat.taskTitle } : null,
+                            chat.agents,
+                            chatChanges,
+                            // The project's skills and plugins load only with its harness on (D175).
+                            row.harness_enabled === 1,
+                          ),
+                          // A specialist answering (D111): its know-how, still read-only.
+                          specialist &&
+                            `## Answer as ${specialist.name}\n\nUse this expertise for the answer. You only read here: never change files.\n\n${specialist.instructions}`,
+                        ]
+                          .filter(Boolean)
+                          .join('\n\n'),
+                      ),
             allowedTools: ['Read', 'Grep', 'Glob'],
             // A draft needs only a quick look at the repo.
             maxTurns: chat.clone
