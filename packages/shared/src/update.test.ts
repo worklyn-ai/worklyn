@@ -30,5 +30,11 @@ describe('is a newer Worklyn out? (D188)', () => {
     expect(updateSteps('npx')).toBe('npx worklyn@latest stop, then npx worklyn@latest');
     expect(updateSteps('global')).toContain('npm install -g worklyn@latest');
     expect(updateSteps('source')).toContain('git pull');
+    // The Windows app runs a file of its own: never tell its people to use git or npm.
+    const inApp = 'C:\\Programs\\Worklyn\\resources\\app\\server\\worklyn.js';
+    expect(installKind(inApp, { WORKLYN_DESKTOP: '1' })).toBe('app');
+    expect(installKind(inApp, { WORKLYN_DESKTOP: 'store' })).toBe('store');
+    for (const kind of ['app', 'store'] as const)
+      expect(updateSteps(kind)).not.toMatch(/npm|npx|git pull|pnpm/);
   });
 });

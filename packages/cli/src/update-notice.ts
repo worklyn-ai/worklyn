@@ -4,6 +4,6 @@ import { installKind, updateSteps, WORKLYN_VERSION } from '@worklyn/shared';
 export function updateNotice(latest: string, script = process.argv[1] ?? ''): string[] {
   return [
     `Worklyn v${latest} is out (this is v${WORKLYN_VERSION}). What's new: https://www.worklyn.team/changelog`,
-    `Update: ${updateSteps(installKind(script))}. Your data is kept.`,
+    `Update: ${updateSteps(installKind(script, process.env))}. Your data is kept.`,
   ];
 }

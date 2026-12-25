@@ -45,7 +45,7 @@ export async function serverInfoRoutes(
       networkUrls: port ? lanAddresses().map((ip) => `http://${ip}:${port}`) : [],
       workerPackage: Boolean(workerPackage && existsSync(workerPackage)),
       update: knownUpdate(),
-      updateSteps: updateSteps(installKind(process.argv[1] ?? '')),
+      updateSteps: updateSteps(installKind(process.argv[1] ?? '', process.env)),
     };
   });
 

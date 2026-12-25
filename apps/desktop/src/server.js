@@ -111,7 +111,12 @@ export class OwnServer {
       {
         stdio: ['ignore', log, log, 'ipc'],
         windowsHide: true,
-        env: { ...process.env, ...node.env, WORKLYN_DESKTOP: '1', NO_COLOR: '1' },
+        env: {
+          ...process.env,
+          ...node.env, // Also says how it is updated.
+          WORKLYN_DESKTOP: process.windowsStore ? 'store' : '1',
+          NO_COLOR: '1',
+        },
       },
     );
     closeSync(log);
