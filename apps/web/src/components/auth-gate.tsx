@@ -1,12 +1,29 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { LogoMark } from '@/components/layout/logo';
 import { Button } from '@/components/ui/button';
 import { useMe, useSetupStatus } from '@/lib/queries';
 import { useLocation } from 'react-router';
+import { welcomeSeen } from '@/lib/welcome';
 import { InvitePage, inviteTokenFromPath } from '@/pages/auth/invite-page';
 import { LoginPage } from '@/pages/auth/login-page';
 import { SetupPage } from '@/pages/auth/setup-page';
+
+/** What Worklyn is good for (D235); it loads only on a new one. */
+const FirstGuide = lazy(async () => ({
+  default: (await import('@/components/onboarding/welcome-guide')).FirstGuide,
+}));
+
+/** A new Worklyn: first what it does, then the first account. */
+function FirstStart() {
+  const [guide, setGuide] = useState(() => !welcomeSeen());
+  if (!guide) return <SetupPage />;
+  return (
+    <Suspense fallback={<Splash />}>
+      <FirstGuide onDone={() => setGuide(false)} />
+    </Suspense>
+  );
+}
 
 function Splash() {
   return (
@@ -46,7 +63,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (signedOut) {
     if (setup.isPending) return <Splash />;
     if (setup.isError) return <Unreachable onRetry={() => void setup.refetch()} />;
-    return setup.data.needsSetup ? <SetupPage /> : <LoginPage />;
+    return setup.data.needsSetup ? <FirstStart /> : <LoginPage />;
   }
   return <>{children}</>;
 }

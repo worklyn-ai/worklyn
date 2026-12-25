@@ -57,9 +57,9 @@ const MyAccountsSheet = lazy(async () => ({
   default: (await import('@/components/accounts/my-accounts-sheet')).MyAccountsSheet,
 }));
 
-/** The same film for a first look around as on the web (D191). */
-const WelcomeTour = lazy(async () => ({
-  default: (await import('@/components/onboarding/welcome-tour')).WelcomeTour,
+/** The same guide for someone new as on the web (D235). */
+const JoinedGuide = lazy(async () => ({
+  default: (await import('@/components/onboarding/welcome-guide')).JoinedGuide,
 }));
 
 /** The desktop app (D231): the same places as on the web, on a desk that shows several at once. */
@@ -260,7 +260,7 @@ function Workspace({ userId, business }: { userId: string; business: boolean }) 
           {!business && <QuickAsk open={asking} onOpenChange={setAsking} onSent={openBeside} />}
           {welcome && (
             <Suspense>
-              <WelcomeTour top={<div className="dt-bar h-11 shrink-0" />} />
+              <JoinedGuide />
             </Suspense>
           )}
         </PlaceRouter>

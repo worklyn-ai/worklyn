@@ -48,6 +48,12 @@ body {
 .dt-bar :is(a, button, input, [role='tab']) {
   -webkit-app-region: no-drag;
 }
+/* The guide covers the window: its top moves it, and stays clear of the window's buttons. */
+.guide-top {
+  height: 2.75rem;
+  flex-shrink: 0;
+  -webkit-app-region: drag;
+}
 .dt-pane {
   background: var(--pane);
   border: 1px solid var(--border);

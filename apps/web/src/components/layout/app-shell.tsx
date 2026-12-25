@@ -26,9 +26,9 @@ const MyAccountsSheet = lazy(async () => ({
   default: (await import('@/components/accounts/my-accounts-sheet')).MyAccountsSheet,
 }));
 
-/** The film for a first look around; its drawings load only then. */
-const WelcomeTour = lazy(async () => ({
-  default: (await import('@/components/onboarding/welcome-tour')).WelcomeTour,
+/** The guide for someone new (D235); it loads only then. */
+const JoinedGuide = lazy(async () => ({
+  default: (await import('@/components/onboarding/welcome-guide')).JoinedGuide,
 }));
 
 /** The sidebar, the top bar and the page: the same for developers and Business people (D218). */
@@ -180,7 +180,7 @@ export function AppShell() {
       >
         {welcome && (
           <Suspense>
-            <WelcomeTour />
+            <JoinedGuide />
           </Suspense>
         )}
       </ShellFrame>

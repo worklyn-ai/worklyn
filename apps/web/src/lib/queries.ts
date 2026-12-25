@@ -141,7 +141,6 @@ export function useSetup() {
     },
     onSuccess: (me) => {
       forgetSetupToken();
-      queueWelcome();
       qc.setQueryData(keys.me, me);
       qc.setQueryData(keys.setup, { needsSetup: false });
     },
