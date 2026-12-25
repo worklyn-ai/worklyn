@@ -16,6 +16,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 DefaultDirName={localappdata}\Programs\Worklyn
+DisableWelcomePage=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
@@ -23,6 +24,11 @@ UsePreviousTasks=yes
 ; Worklyn is asked to quit below, so its server can finish its writes.
 CloseApplications=no
 WizardStyle=modern dynamic
+WizardImageFile=welcome-*.png
+WizardSmallImageFile=small-*.png
+; The same in dark mode, or Setup shows its own.
+WizardImageFileDynamicDark=welcome-*.png
+WizardSmallImageFileDynamicDark=small-*.png
 SetupIconFile={#From}\resources\app\assets\worklyn.ico
 UninstallDisplayIcon={app}\Worklyn.exe
 UninstallDisplayName=Worklyn
@@ -51,6 +57,12 @@ Name: "{userdesktop}\Worklyn"; Filename: "{app}\Worklyn.exe"; AppUserModelID: "t
 Filename: "{app}\Worklyn.exe"; Description: "{cm:LaunchProgram,Worklyn}"; Flags: nowait postinstall skipifsilent
 
 [Messages]
+WelcomeLabel1=Welcome to Worklyn
+WelcomeLabel2=A team of AI agents that builds software with you, on your own computer.%n%nThis installs Worklyn {#Version} for you. It needs no administrator, and your projects stay where they are.
+WizardSelectTasks=Shortcut
+SelectTasksDesc=Worklyn is always in the Start menu.
+SelectTasksLabel2=Do you want it on your desktop too?
+FinishedHeadingLabel=Worklyn is ready
 FinishedLabel=Worklyn is installed. Open it from the Start menu.
 
 [Code]
