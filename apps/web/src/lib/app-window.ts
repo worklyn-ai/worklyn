@@ -17,6 +17,13 @@ interface AppWindow {
   terminal?: (project?: { id: string; name: string; folder: string | null }) => void;
   /** How much of the window's lower edge the terminal covers, in pixels. */
   onBelow?: (tell: (px: number) => void) => () => void;
+  /**
+   * Open the list of workspaces at this place in the window (D236). The app draws it: a server's
+   * page never learns which others someone has.
+   */
+  workspaces?: (x: number, y: number) => void;
+  /** Let this Worklyn's work run on this computer. The app asks the person; true when they agree. */
+  lend?: (token: string) => Promise<boolean>;
   /** File, Edit, View and Help, as they are now. */
   menu: () => Promise<AppMenu[]>;
   choose: (id: string) => void;
@@ -29,6 +36,11 @@ interface AppWindow {
 }
 
 export const appWindow = (globalThis as { worklynWindow?: AppWindow }).worklynWindow ?? null;
+
+/** Hands a link to the Windows app (D236), which asks the person before it does anything. */
+export const inAppLink = (link: string) => `worklyn://open?link=${encodeURIComponent(link)}`;
+/** Whether "Open in the Worklyn app" makes sense here: a browser on Windows. */
+export const mayHaveApp = !appWindow && /Windows/.test(globalThis.navigator?.userAgent ?? '');
 
 /** The desktop's screens, opened at this place. */
 export const deskAt = (path: string) =>

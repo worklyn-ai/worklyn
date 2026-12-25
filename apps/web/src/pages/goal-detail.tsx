@@ -229,25 +229,25 @@ export function GoalDetailPage() {
       </Link>
 
       <SpotlightCard className="p-6">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <GoalStatusBadge status={g.status} />
-          <div className="ml-auto">
+          <div className="ml-auto flex shrink-0 gap-1">
             <ShareButton kind="goals" id={g.id} />
+            <DeleteButton
+              title="Delete this goal?"
+              description={`"${g.title}", its plan and all ${g.tasks.length} of its tasks are deleted for everyone. Running agents are stopped first; git branches stay. This can't be undone.`}
+              pending={remove.isPending}
+              onConfirm={() =>
+                remove.mutate(g.id, {
+                  onSuccess: () => {
+                    toast.success('Goal deleted');
+                    void navigate('/goals');
+                  },
+                  onError: (err) => toast.error(errorMessage(err)),
+                })
+              }
+            />
           </div>
-          <DeleteButton
-            title="Delete this goal?"
-            description={`"${g.title}", its plan and all ${g.tasks.length} of its tasks are deleted for everyone. Running agents are stopped first; git branches stay. This can't be undone.`}
-            pending={remove.isPending}
-            onConfirm={() =>
-              remove.mutate(g.id, {
-                onSuccess: () => {
-                  toast.success('Goal deleted');
-                  void navigate('/goals');
-                },
-                onError: (err) => toast.error(errorMessage(err)),
-              })
-            }
-          />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">{g.title}</h1>
         <p className="mt-2 line-clamp-3 max-w-3xl text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">

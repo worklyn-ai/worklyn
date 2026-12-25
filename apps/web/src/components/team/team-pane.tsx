@@ -17,6 +17,7 @@ import { Pick } from '@/components/ui/select';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { SettingsPane } from '@/components/settings/settings-row';
+import { appWindow } from '@/lib/app-window';
 import { errorMessage } from '@/lib/api';
 import { seeAs } from '@/lib/see-as';
 import {
@@ -232,7 +233,9 @@ function InviteBlock({ companies }: { companies: string[] }) {
                 {localOnly &&
                   (reachable
                     ? ' This link uses localhost, which only works on this PC: open Worklyn by its network address and create the link there.'
-                    : ' Others can only open it once Worklyn listens on the network: restart it with WORKLYN_HOST=0.0.0.0 and allow it through the firewall.')}
+                    : appWindow
+                      ? ' Others can only open it once you let them: right-click the Worklyn icon near the clock and choose “Teammates can open it”. Then create the link again.'
+                      : ' Others can only open it once Worklyn listens on the network: restart it with WORKLYN_HOST=0.0.0.0 and allow it through the firewall.')}
               </p>
             </div>
           </motion.div>

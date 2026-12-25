@@ -14,7 +14,7 @@ export function ThemeToggle() {
           type="button"
           onClick={() => setTheme(next)}
           aria-label={`Switch to ${next} theme`}
-          className="glass relative flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-muted-foreground transition-colors hover:text-foreground"
+          className="glass relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-muted-foreground transition-colors hover:text-foreground"
         >
           <AnimatePresence mode="wait" initial={false}>
             <motion.span

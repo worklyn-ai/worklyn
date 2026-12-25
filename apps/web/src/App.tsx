@@ -10,7 +10,7 @@ import { appWindow, deskAt } from '@/lib/app-window';
 import { useBusinessView } from '@/lib/business-view';
 import { useMe } from '@/lib/queries';
 import { ThemeProvider } from '@/lib/theme';
-import { PreloadPages, routes, SharePage } from '@/routes';
+import { PreloadPages, routes, SharePage, WorkerLinkPage } from '@/routes';
 
 /** What people who don't build see (D218); an owner can look at it too. */
 const BusinessApp = lazy(async () => ({
@@ -38,6 +38,15 @@ export function App() {
                 element={
                   <Lazy>
                     <SharePage />
+                  </Lazy>
+                }
+              />
+              {/* A link to lend a computer (D236): for people who may have no account. */}
+              <Route
+                path="worker"
+                element={
+                  <Lazy>
+                    <WorkerLinkPage />
                   </Lazy>
                 }
               />

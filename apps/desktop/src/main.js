@@ -11,15 +11,27 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  Notification,
+  safeStorage,
   screen,
   session,
   shell,
   Tray,
 } from 'electron';
-import { boundsOn, isOwn, isPlace, outsideOf, parseAddress } from './logic.js';
+import {
+  boundsOn,
+  isOwn,
+  isPlace,
+  isWorkerToken,
+  linkIn,
+  outsideOf,
+  parseAddress,
+} from './logic.js';
 import { entryOf, forPage, menuOf } from './menu.js';
+import { cleanName, hostOf, nameIn, placesFrom, placesMenu, withLend, withTeam } from './places.js';
 import { TerminalPanel } from './terminal/panel.js';
 import { hasDesk, healthOf, OwnServer, runningHere } from './server.js';
+import { LentWorker } from './worker.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ICON = join(here, '..', 'assets', 'worklyn.ico');
@@ -34,16 +46,23 @@ const DRAW_MS = 1_900;
 if (process.env.WORKLYN_DESKTOP_DIR) app.setPath('userData', process.env.WORKLYN_DESKTOP_DIR);
 app.setAppUserModelId('team.worklyn.desktop');
 app.enableSandbox();
-if (!app.requestSingleInstanceLock()) app.exit(0);
+/** The installer asks an open Worklyn to quit; with none open there is nothing to do. */
+const LEAVE = '--quit';
+if (!app.requestSingleInstanceLock() || process.argv.includes(LEAVE)) app.exit(0);
 
 const FILE = join(app.getPath('userData'), 'settings.json');
-/** mode: 'here' | 'team' | null; address: the team's; team: teammates may open this one. */
+/**
+ * What it shows is mode ('here', 'team' or null) and address (the team's). own: this computer has
+ * a Worklyn, which goes on while a team's is shown; team: teammates may open it. teams and lends:
+ * see places.js; the credentials in lends are encrypted by Windows for this person.
+ */
 let settings = { mode: null, address: null, team: false, bounds: null, max: false, dark: true };
 try {
   settings = { ...settings, ...JSON.parse(readFileSync(FILE, 'utf8')) };
 } catch {
   // The first start.
 }
+Object.assign(settings, placesFrom(settings));
 const save = (change) => {
   Object.assign(settings, change);
   try {
@@ -57,6 +76,8 @@ let win = null;
 let quick = null;
 let tray = null;
 let quitting = false;
+/** Quit without asking: the person already said so in the installer. */
+let agreed = false;
 let quickRest = null;
 let terminal = null;
 /** When the person last clicked or pressed something in the window. */
@@ -64,6 +85,14 @@ let lastInput = 0;
 let quickKeys = false;
 /** The Worklyn this app shows now. */
 let origin = null;
+/** The one on this computer, once it answers. */
+let ownOrigin = null;
+/** Someone may choose again while the last choice still opens: only the newest counts. */
+let turn = 0;
+/** Shows the logo when opening takes a while. */
+let slow = null;
+/** The workers here, by the team's address. */
+const workers = new Map();
 let desk = false;
 let retry = null;
 let setupHash = '';
@@ -71,15 +100,19 @@ let setupHash = '';
 let drawn = Promise.resolve();
 
 const logFile = join(app.getPath('userData'), 'logs', 'server.log');
+const ENTRY = join(here, '..', 'server', 'worklyn.js');
 const own = new OwnServer({
-  entry: join(here, '..', 'server', 'worklyn.js'),
+  entry: ENTRY,
   logFile,
   onReady: ({ url, setupUrl }) => {
     // The one-time link to make the owner's account, for the person at this computer.
     setupHash = setupUrl ? new URL(setupUrl).hash : '';
-    void connect(new URL(url).origin);
+    ownOrigin = new URL(url).origin;
+    if (settings.mode === 'here') void connect(ownOrigin);
   },
   onGone: ({ asked }) => {
+    ownOrigin = null;
+    if (settings.mode !== 'here') return;
     origin = null;
     showStart(asked ? 'stopped' : 'failed');
   },
@@ -100,10 +133,15 @@ const back = (dark) => (dark ? '#080808' : '#f0f0f0');
 
 function showStart(state) {
   clearTimeout(retry);
+  clearTimeout(slow);
   if (!win) return;
   setBuilds(false);
   void win.loadFile(START, {
-    query: { state, address: settings.address ?? '', look: settings.dark ? 'dark' : 'light' },
+    query: {
+      state,
+      address: settings.address ? nameIn(settings.teams, settings.address) : '',
+      look: settings.dark ? 'dark' : 'light',
+    },
   });
   // The team's computer may just be starting: look again by itself.
   if (state === 'offline') {
@@ -118,18 +156,231 @@ async function begin() {
   clearTimeout(retry);
   buildTray();
   showStart(settings.mode ? 'starting' : 'choose');
-  if (settings.mode === 'team' && settings.address) {
-    if (await healthOf(settings.address)) return connect(settings.address);
-    return showStart('offline');
-  }
-  if (settings.mode !== 'here') return;
-  const running = await runningHere();
-  if (running) return connect(running);
-  await own.start({ team: settings.team });
+  // Also when a team's is shown: its agents and its teammates go on.
+  if (settings.own && settings.mode !== 'here') void startOwn();
+  if (settings.mode) await show();
 }
 
+/** The Worklyn on this computer: where it is, or null while it still starts. */
+async function startOwn() {
+  if (own.running) return ownOrigin;
+  const running = await runningHere();
+  if (running) return (ownOrigin = running);
+  await own.start({ team: settings.team });
+  return null;
+}
+
+/** Open the Worklyn that was chosen. */
+async function show(path = null) {
+  const mine = ++turn;
+  clearTimeout(retry);
+  const { mode, address } = settings;
+  const to = mode === 'here' ? await startOwn() : (await healthOf(address)) && address;
+  if (mine !== turn) return;
+  if (to) return connect(to, path);
+  // Our own calls when it is ready.
+  if (mode === 'here') return;
+  origin = null;
+  showStart('offline');
+}
+
+/** Change to another Worklyn: a team's address, or null for the one on this computer. */
+async function switchTo(address, path = null) {
+  await learnName();
+  save(address ? { mode: 'team', address } : { mode: 'here', own: true });
+  buildTray();
+  reveal();
+  // What is open stays until the next one is there; the logo only when that takes a while.
+  clearTimeout(slow);
+  slow = setTimeout(() => showStart('starting'), 500);
+  await show(path);
+}
+
+/** What the Worklyn on screen is called, asked as the person signed in there. */
+async function learnName() {
+  const from = origin;
+  if (!from) return;
+  try {
+    const res = await session.defaultSession.fetch(`${from}/api/auth/me`, {
+      signal: AbortSignal.timeout(1_500),
+    });
+    const name = res.ok ? cleanName((await res.json())?.organization?.name) : null;
+    if (!name) return;
+    if (from === ownOrigin) {
+      if (name !== settings.ownName) save({ ownName: name });
+    } else if (settings.teams.some((t) => t.address === from && t.name !== name)) {
+      save({ teams: withTeam(settings.teams, from, name) });
+    }
+  } catch {
+    // It keeps the name it had.
+  }
+}
+
+/** A team's Worklyn, new or known. The invite says what the team is called. */
+async function joinTeam(to) {
+  let name = null;
+  if (to.path) {
+    try {
+      const res = await fetch(`${to.origin}/api/invites/${to.path.split('/')[2]}`, {
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (res.ok) name = (await res.json()).organizationName;
+    } catch {
+      // Then its address is its name.
+    }
+  }
+  save({ teams: withTeam(settings.teams, to.origin, name) });
+  await switchTo(to.origin, to.path);
+}
+
+/** Take a team off the list. Nothing changes on their side. */
+async function removeTeam(address) {
+  const name = nameIn(settings.teams, address);
+  const lent = settings.lends.some((l) => l.address === address);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Worklyn',
+    message: `Remove ${name} from this app?`,
+    detail: `Your account there stays. To come back, join with the address again.${
+      lent ? '\n\nThis computer also stops working for them.' : ''
+    }`,
+    buttons: ['Remove', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+  if (lent) void setLend(address, false);
+  save({
+    teams: settings.teams.filter((t) => t.address !== address),
+    lends: settings.lends.filter((l) => l.address !== address),
+  });
+  if (settings.address !== address) return buildTray();
+  save({ address: null, mode: null });
+  if (settings.own) return switchTo(null);
+  turn++;
+  origin = null;
+  buildTray();
+  showStart('choose');
+}
+
+/* ------------------------- this computer works for a team ------------------------- */
+
+function startWorker({ address, token }) {
+  let plain;
+  try {
+    plain = safeStorage.decryptString(Buffer.from(token, 'base64'));
+  } catch {
+    return setLend(address, false);
+  }
+  const log = `worker-${hostOf(address).replace(/[^\w.-]/g, '_')}.log`;
+  workers.set(
+    address,
+    new LentWorker({
+      entry: ENTRY,
+      logFile: join(dirname(logFile), log),
+      address,
+      token: plain,
+      onRefused: (refused) => {
+        setLend(address, false);
+        const name = nameIn(settings.teams, address);
+        new Notification({
+          title: 'Worklyn',
+          body: refused
+            ? `${name} does not use this computer any more.`
+            : `This computer stopped working for ${name}. The log says why.`,
+        }).show();
+      },
+    }),
+  );
+}
+
+function setLend(address, on) {
+  const stopping = on ? null : workers.get(address)?.stop();
+  if (!on) workers.delete(address);
+  save({ lends: settings.lends.map((l) => (l.address === address ? { ...l, on } : l)) });
+  const lend = settings.lends.find((l) => l.address === address);
+  if (on && lend && !workers.has(address)) startWorker(lend);
+  buildTray();
+  return stopping;
+}
+
+/** A yes to a team's tasks on this computer; the person decides, never the page or the link. */
+async function lend({ origin: address, worker: token }) {
+  const name = nameIn(settings.teams, address);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Worklyn',
+    message: `Let ${name} run work on this computer?`,
+    detail: `Their agents run here while Worklyn is open, with your files and the AI accounts signed in on this computer. Say yes only to people you trust.\n\nAddress: ${address}\nYou can stop it any time from the icon near the clock.`,
+    buttons: ['Let them', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0 || !safeStorage.isEncryptionAvailable()) return false;
+  await workers.get(address)?.stop();
+  workers.delete(address);
+  const kept = safeStorage.encryptString(token).toString('base64');
+  save({ lends: withLend(settings.lends, { address, token: kept, on: true }) });
+  setLend(address, true);
+  return true;
+}
+
+async function changeLend(address) {
+  const lent = settings.lends.find((l) => l.address === address);
+  if (!lent) return;
+  if (!lent.on) return void setLend(address, true);
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'Worklyn',
+    message: `Stop working for ${nameIn(settings.teams, address)}?`,
+    detail:
+      'A task that runs here now stops. Forget also deletes the link: to start again you need a new one.',
+    buttons: ['Stop', 'Stop and forget', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  if (response === 2) return buildTray();
+  void setLend(address, false);
+  if (response === 1) save({ lends: settings.lends.filter((l) => l.address !== address) });
+  buildTray();
+}
+
+/** "Open in the Worklyn app", from a browser. Any site can ask that, so the person says yes. */
+async function openLink(to) {
+  reveal();
+  if (to.worker) {
+    if (await lend(to)) showLent();
+    return;
+  }
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Worklyn',
+    message: `Open the Worklyn at ${hostOf(to.origin)}?`,
+    detail: 'Open it only when you know who sent you the link.',
+    buttons: ['Open', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) await joinTeam(to);
+}
+
+/** Someone with no Worklyn of their own sees what happens now; others stay where they are. */
+const showLent = () => !settings.mode && showStart('lent');
+
+const places = () =>
+  placesMenu(settings, {
+    go: (address) => void switchTo(address),
+    join: () => (reveal(), showStart('team')),
+    remove: (address) => (reveal(), void removeTeam(address)),
+    lend: (address) => void changeLend(address),
+  });
+
 async function connect(to, path = null) {
+  clearTimeout(slow);
   origin = to;
+  setBuilds(false);
   desk = await hasDesk(to);
   dropQuick();
   await drawn;
@@ -137,8 +388,10 @@ async function connect(to, path = null) {
   if (isStart(win.webContents.getURL())) {
     await win.webContents.executeJavaScript('window.leave()').catch(() => undefined);
   }
-  const place = path ?? `${desk ? '/desktop' : '/'}${setupHash}`;
-  setupHash = '';
+  // The one-time link is only for our own: a team's page must never see it.
+  const hash = to === ownOrigin ? setupHash : '';
+  if (hash) setupHash = '';
+  const place = path ?? `${desk ? '/desktop' : '/'}${hash}`;
   await win.loadURL(to + place).catch(() => undefined);
 }
 
@@ -219,6 +472,7 @@ function guard(contents) {
 
 /** Signing in to another service: its own window, without our bridge, showing whose page it is. */
 function signIn(url) {
+  const from = origin;
   const w = new BrowserWindow({
     parent: win,
     width: 560,
@@ -239,8 +493,8 @@ function signIn(url) {
   // Its answer comes back to our server, which then shows a page of Worklyn: that is for us.
   w.webContents.on('did-navigate', (_event, u) => {
     title();
-    if (!isOwn(u, origin)) return;
-    void win.loadURL(u).catch(() => undefined);
+    if (!isOwn(u, from)) return;
+    if (origin === from) void win.loadURL(u).catch(() => undefined);
     w.close();
   });
   void w.loadURL(url).catch(() => undefined);
@@ -302,6 +556,7 @@ function openWindow(show) {
     const url = win.webContents.getURL();
     if (!isOwn(url, origin)) return;
     overKey = null;
+    void learnName();
     void leaveRoom();
     if (new URL(url).pathname !== '/desktop') void win.webContents.insertCSS(WEB_CSS);
   });
@@ -326,7 +581,10 @@ function openWindow(show) {
   win.on('closed', () => (win = null));
   terminal = new TerminalPanel({ win, settings: () => settings, save, onCover });
   // Windows shuts down: let the server finish its writes.
-  win.on('session-end', () => void own.stop());
+  win.on('session-end', () => {
+    void own.stop();
+    for (const w of workers.values()) void w.stop();
+  });
 }
 
 /** Under the page is the terminal: everything in the page ends above it. One change at a time. */
@@ -481,11 +739,13 @@ async function changeTeam() {
     if (response !== 0) return buildTray();
   }
   save({ team });
-  if (own.running) {
-    showStart('starting');
-    await own.stop();
-  }
-  void begin();
+  if (!own.running) return buildTray();
+  const shown = settings.mode === 'here';
+  if (shown) showStart('starting');
+  await own.stop();
+  ownOrigin = null;
+  if (shown) void begin();
+  else void startOwn();
 }
 
 function buildTray() {
@@ -511,19 +771,19 @@ function buildTray() {
         click: (item) =>
           app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
       },
-      ...(settings.mode === 'here'
+      ...(settings.own
         ? [
             {
               label: 'Teammates can open it',
               type: 'checkbox',
               checked: settings.team,
               // Another program's server keeps its own settings.
-              enabled: own.running || !origin,
+              enabled: own.running || !ownOrigin,
               click: () => void changeTeam(),
             },
           ]
         : []),
-      { label: 'Use another Worklyn…', click: () => (reveal(), showStart('choose')) },
+      { label: 'Workspaces', submenu: places() },
       { type: 'separator' },
       { label: 'Quit Worklyn', click: () => app.quit() },
     ]),
@@ -540,18 +800,26 @@ const fromPage = (event) =>
 const onStart = (name, act) =>
   ipcMain.handle(`start:${name}`, (event, arg) => (fromStart(event) ? act(arg) : undefined));
 
-onStart('here', () => {
-  save({ mode: 'here' });
-  void begin();
+onStart('here', () => void switchTo(null));
+/** The start page is ours, so it may show the list. */
+onStart('teams', () => ({
+  own: settings.own ? (settings.ownName ?? '') : null,
+  teams: settings.teams.map((t) => ({ ...t, host: hostOf(t.address) })),
+}));
+onStart('go', (address) => {
+  if (settings.teams.some((t) => t.address === address)) void switchTo(address);
 });
 onStart('team', async (typed) => {
   const to = parseAddress(String(typed));
-  if (!to) return 'This is not a web address.';
+  if (!to) return 'This link or address is not complete.';
   if (!(await healthOf(to.origin))) return 'No Worklyn answers there. Check the address.';
-  if (own.running) await own.stop();
-  save({ mode: 'team', address: to.origin });
-  buildTray();
-  void connect(to.origin, to.path);
+  if (to.worker) {
+    if (!(await lend(to))) return 'Nothing has changed.';
+    if (settings.mode) void begin();
+    else showLent();
+    return null;
+  }
+  void joinTeam(to);
   return null;
 });
 onStart('again', () => void begin());
@@ -576,6 +844,17 @@ ipcMain.on('page:choose', (event, id) => {
   if (entry?.role) win.webContents[entry.role]();
   else entry?.click();
 });
+ipcMain.on('page:workspaces', async (event, x, y) => {
+  if (!byHand(event)) return;
+  await learnName();
+  const z = win.webContents.getZoomFactor();
+  const at = [x, y].every(Number.isFinite) && { x: Math.round(x * z), y: Math.round(y * z) };
+  Menu.buildFromTemplate(places()).popup({ window: win, ...at });
+});
+/** Only ever for the Worklyn on screen: a page can't name another one. */
+ipcMain.handle('page:lend', (event, token) =>
+  byHand(event) && isWorkerToken(token) ? lend({ origin, worker: token }) : false,
+);
 ipcMain.on('page:open', (event, path) => {
   if (!fromPage(event) || !isPlace(path)) return;
   quick?.hide();
@@ -604,19 +883,26 @@ ipcMain.on('page:hide-quick', (event) => fromPage(event) && quick?.hide());
 
 /* -------------------------------------- life -------------------------------------- */
 
-app.on('second-instance', reveal);
+app.on('second-instance', (_event, argv) => {
+  const link = linkIn(argv);
+  if (link) return void openLink(link);
+  if (!argv.includes(LEAVE)) return reveal();
+  agreed = true;
+  app.quit();
+});
 app.on('window-all-closed', () => undefined);
 app.on('before-quit', (event) => {
   if (quitting) return;
   event.preventDefault();
   void (async () => {
-    if (own.running || terminal?.count) {
+    if (!agreed && (own.running || workers.size || terminal?.count)) {
       const { response } = await dialog.showMessageBox({
         type: 'question',
         title: 'Worklyn',
         message: 'Quit Worklyn?',
         detail: [
-          own.running && 'Agents on this computer stop. They carry on when you open it again.',
+          (own.running || workers.size) &&
+            'Agents on this computer stop. They carry on when you open it again.',
           terminal?.count && 'Your terminals close, with what runs in them.',
         ]
           .filter(Boolean)
@@ -632,7 +918,7 @@ app.on('before-quit', (event) => {
     dropQuick();
     terminal?.end();
     tray?.destroy();
-    await own.stop();
+    await Promise.all([own.stop(), ...[...workers.values()].map((w) => w.stop())]);
     app.quit();
   })();
 });
@@ -656,4 +942,7 @@ void app.whenReady().then(() => {
     drawn = new Promise((r) => win.once('show', () => setTimeout(r, DRAW_MS)));
   }
   void begin();
+  for (const l of settings.lends) if (l.on) startWorker(l);
+  const link = linkIn(process.argv);
+  if (link) void drawn.then(() => openLink(link));
 });

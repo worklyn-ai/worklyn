@@ -72,18 +72,18 @@
       <div id="choose" class="cards" hidden>
         <button type="button" id="here">
           <strong>Start Worklyn here</strong>
-          <span>Your agents work on this computer.</span>
+          <span id="own">Your agents work on this computer.</span>
         </button>
         <button type="button" id="join">
           <strong>Join my team</strong>
-          <span>Open the Worklyn your team already has.</span>
+          <span>Paste an invite link, a worker link or an address.</span>
         </button>
       </div>
       <form id="team" hidden>
         <input
           id="address"
-          aria-label="Your team's address or invite link"
-          placeholder="Address or invite link"
+          aria-label="Your team's address, invite link or worker link"
+          placeholder="Address or link"
           autocomplete="off"
           spellcheck="false"
         />
@@ -94,6 +94,7 @@
         </div>
       </form>
       <div id="actions" class="row" hidden>
+        <button type="button" id="own-too" class="main">Start my own Worklyn too</button>
         <button type="button" id="other" class="quiet">Use another Worklyn</button>
         <button type="button" id="log" class="quiet">Show the log</button>
         <button type="button" id="again" class="main">Try again</button>

@@ -64,6 +64,8 @@ npx worklyn stop           # stop it, even if its terminal was closed
 
 Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first time. Worklyn also tells you, in the terminal and in the app, when a newer version is out (`WORKLYN_UPDATE_CHECK=off` turns that check off).
 
+**On Windows, without a terminal:** download `Worklyn-Setup-<version>.exe` from the [latest release](https://github.com/worklyn-ai/worklyn/releases/latest). It is not signed yet, so Windows warns first ([more](apps/desktop/README.md)).
+
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [OpenCode](https://opencode.ai) (see [Coding AIs](#coding-ais)).
 
 **Docker** (server only; agents run on workers):
@@ -279,7 +281,7 @@ Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it unde
 ```
 apps/server     Fastify API; serves the built web UI
 apps/web        React + Vite + shadcn/ui + Tailwind + Motion
-apps/desktop    the Windows app, built from source for now (see its README)
+apps/desktop    the Windows app and its installer (see its README)
 packages/shared zod schemas and constants shared by all apps
 apps/worker     worker runtime: repo cache, git worktrees, one adapter per coding AI
 packages/db     Kysely schema + migrations (SQLite via node:sqlite, or PostgreSQL)

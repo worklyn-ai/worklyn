@@ -1,12 +1,15 @@
-/** The first look around (D190): shown once per browser, after creating or joining a workspace. */
+/**
+ * The welcome guide (D235), once per browser: on a new Worklyn before its first account, and for
+ * people who join a workspace right after.
+ */
 const KEY = 'worklyn-welcome';
 
-/** Ask for the walk-through on the next screen. */
+/** Someone joined: show it on the next screen. */
 export function queueWelcome() {
   try {
     localStorage.setItem(KEY, 'pending');
   } catch {
-    // Storage blocked: no walk-through.
+    // Storage blocked: no guide.
   }
 }
 
@@ -15,6 +18,15 @@ export function welcomePending(): boolean {
     return localStorage.getItem(KEY) === 'pending';
   } catch {
     return false;
+  }
+}
+
+/** Whether this browser has had it, or can't remember it had. */
+export function welcomeSeen(): boolean {
+  try {
+    return localStorage.getItem(KEY) === 'done';
+  } catch {
+    return true;
   }
 }
 

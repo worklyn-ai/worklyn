@@ -7,6 +7,8 @@ if (location.protocol === 'file:') {
     team: (address) => ipcRenderer.invoke('start:team', String(address)),
     again: () => ipcRenderer.invoke('start:again'),
     choose: () => ipcRenderer.invoke('start:choose'),
+    teams: () => ipcRenderer.invoke('start:teams'),
+    go: (address) => ipcRenderer.invoke('start:go', String(address)),
     log: () => ipcRenderer.invoke('start:log'),
   });
 } else {
@@ -40,6 +42,9 @@ if (location.protocol === 'file:') {
       ipcRenderer.on('below', on);
       return () => ipcRenderer.removeListener('below', on);
     },
+    // The list itself stays in the app: a page only asks to open it, at a place in the window.
+    workspaces: (x, y) => ipcRenderer.send('page:workspaces', Number(x), Number(y)),
+    lend: (token) => ipcRenderer.invoke('page:lend', String(token)),
     hideQuick: () => ipcRenderer.send('page:hide-quick'),
     onOpen: (go) => {
       const on = (_event, path) => go(path);

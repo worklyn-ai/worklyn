@@ -13,7 +13,25 @@ export function parseAddress(text) {
     const url = new URL(full);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
     const invite = /^\/invite\/[\w-]+$/.test(url.pathname);
-    return { origin: url.origin, path: invite ? url.pathname : null };
+    const to = { origin: url.origin, path: invite ? url.pathname : null };
+    // A worker link (D236): its credential is after the #, so it is never sent on the way.
+    if (url.pathname !== '/worker') return to;
+    const worker = url.hash.slice(1);
+    return isWorkerToken(worker) ? { ...to, worker } : null;
+  } catch {
+    return null;
+  }
+}
+
+export const isWorkerToken = (token) =>
+  typeof token === 'string' && /^wkr_[\w-]{20,200}$/.test(token);
+
+/** The link in "Open in the Worklyn app" (worklyn://open?link=…), from what Windows starts us with. */
+export function linkIn(argv) {
+  const asked = argv.find((a) => /^worklyn:/i.test(a));
+  if (!asked || asked.length > 3000) return null;
+  try {
+    return parseAddress(new URL(asked).searchParams.get('link') ?? '');
   } catch {
     return null;
   }

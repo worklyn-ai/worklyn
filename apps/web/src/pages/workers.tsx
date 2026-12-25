@@ -415,6 +415,11 @@ export function WorkersPage() {
           </Button>
         )}
       </header>
+      {me && !isOwner && (
+        <p className="-mt-4 text-sm text-muted-foreground">
+          Should your computer run work too? Ask an owner to add it here and send you its link.
+        </p>
+      )}
 
       {workers.isPending ? (
         <CardsLoading count={2} className="sm:grid-cols-2" cardClassName="h-40" />

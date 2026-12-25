@@ -18,6 +18,7 @@ import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 import { doingOf, useCrew } from './crew';
 import { IconButton } from './icon-button';
+import { WorkspaceButton } from './workspace-button';
 
 const FREE_SHOWN = 6;
 
@@ -194,6 +195,9 @@ export function Sidebar({
       )}
     >
       {edge}
+      <div className={cn('flex w-full px-2 empty:hidden', !open && 'justify-center')}>
+        <WorkspaceButton open={open} />
+      </div>
       <nav
         aria-label="Main"
         className="flex min-h-0 w-full flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto [scrollbar-width:thin] px-2 pt-1 pb-3"

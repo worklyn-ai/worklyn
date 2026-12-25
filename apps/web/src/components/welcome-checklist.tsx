@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { CheckCircle2, Circle, X } from 'lucide-react';
-import type { MyProjectFolders, TaskPage } from '@worklyn/shared';
+import type { MyProjectFolders } from '@worklyn/shared';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { api } from '@/lib/api';
 import { useMe, useWorkProjects, useTeam, useWorkers } from '@/lib/queries';
@@ -116,15 +116,16 @@ export function WelcomeChecklist() {
   });
   const count = (q: string) => ({
     queryKey: ['tasks', 'welcome', q],
-    queryFn: () => api<TaskPage>('GET', `/api/tasks/page?limit=1&${q}`),
+    // Only work: the Manager's own planning is not a result someone accepted.
+    queryFn: () => api<Record<string, number>>('GET', `/api/tasks/counts?${q}`),
     staleTime: 60_000,
     enabled: !!myId,
   });
   const mineAsked = useQuery(count(`askedBy=${encodeURIComponent(myId)}`));
-  const finished = useQuery(count('status=merged,accepted'));
+  const all = useQuery(count(''));
 
   if (!me || dismissed) return null;
-  if (!projects.data || !workers.data || !mineAsked.data || !finished.data) return null;
+  if (!projects.data || !workers.data || !mineAsked.data || !all.data) return null;
   const steps = welcomeSteps({
     owner: me.user.role === 'owner',
     myId,
@@ -132,8 +133,8 @@ export function WelcomeChecklist() {
     workers: workers.data,
     people: team.data?.members.length ?? 1,
     myFolders: Object.keys(folders.data ?? {}).length,
-    askedByMe: mineAsked.data.total,
-    finished: finished.data.total,
+    askedByMe: Object.values(mineAsked.data).reduce((sum, n) => sum + n, 0),
+    finished: (all.data.merged ?? 0) + (all.data.accepted ?? 0),
   });
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;

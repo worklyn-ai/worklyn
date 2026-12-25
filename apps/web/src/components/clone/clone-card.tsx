@@ -10,6 +10,7 @@ import {
 } from '@/components/settings/settings-row';
 import { Button } from '@/components/ui/button';
 import { InfoTip } from '@/components/ui/info-tip';
+import { Shimmer } from '@/components/ui/loading';
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { useClone, useUpdateClone } from '@/lib/queries';
@@ -48,13 +49,23 @@ export function ClonePane() {
       onError: (err) => toast.error(errorMessage(err)),
     });
 
+  const about = {
+    title: 'Shadow clone',
+    description: 'Reviews your tasks first, the way you would.',
+    info: 'It runs on your own machine with your AI account and its fastest model. Only you have it, and everything it does is labelled as your clone’s.',
+    docs: 'shadow-clone',
+  };
+  // All at once, so nothing moves while someone reads or presses it.
+  if (clone.isPending) {
+    return (
+      <SettingsPane {...about}>
+        <Shimmer className="h-96 rounded-xl" />
+      </SettingsPane>
+    );
+  }
+
   return (
-    <SettingsPane
-      title="Shadow clone"
-      description="Reviews your tasks first, the way you would."
-      info="It runs on your own machine with your AI account and its fastest model. Only you have it, and everything it does is labelled as your clone’s."
-      docs="shadow-clone"
-    >
+    <SettingsPane {...about}>
       <section className="flex flex-col gap-2">
         <h3 className="flex items-center gap-1 text-sm font-medium">
           What it may do

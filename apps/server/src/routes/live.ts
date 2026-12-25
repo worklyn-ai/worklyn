@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
@@ -122,6 +123,12 @@ export async function liveRoutes(
       )?.role,
     );
 
+  // An open page keeps its stream for good: without this, stopping waits for every tab to close.
+  const streams = new Set<ServerResponse>();
+  app.addHook('preClose', async () => {
+    for (const res of streams) res.end(() => res.destroy());
+  });
+
   /** Server-sent events for the UI (one-way, cookie-authenticated, auto-reconnecting). */
   app.get('/api/events', async (request, reply) => {
     const scope = requireScope(request, db);
@@ -134,6 +141,7 @@ export async function liveRoutes(
       'x-accel-buffering': 'no',
     });
     res.write('retry: 3000\n\n');
+    streams.add(res);
     // A private chat's answer and activity only go to the person who asked (D76, D95).
     // Events are written in order, each after its visibility check.
     const me = scope.actor.id;
@@ -170,6 +178,7 @@ export async function liveRoutes(
     request.raw.on('close', () => {
       clearInterval(ping);
       unsubscribe();
+      streams.delete(res);
     });
   });
 

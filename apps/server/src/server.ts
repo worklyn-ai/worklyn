@@ -80,8 +80,11 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     const allInterfaces = options.host === '0.0.0.0' || options.host === '::';
     const loopback = ['127.0.0.1', '::1', 'localhost'].includes(options.host);
     const displayHost = allInterfaces || loopback ? 'localhost' : options.host;
-    // The local worker always talks to us over loopback.
-    await localWorker.ensureStarted(`http://127.0.0.1:${port}`);
+    // The local worker talks to us over loopback, unless we listen on one other address only.
+    const workerHost = allInterfaces || loopback ? '127.0.0.1' : options.host;
+    await localWorker.ensureStarted(
+      `http://${workerHost.includes(':') ? `[${workerHost}]` : workerHost}:${port}`,
+    );
 
     // Riding out sleep and crashes (D94): keep the computer awake while agents work, and a
     // daily copy of the database.

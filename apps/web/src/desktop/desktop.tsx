@@ -24,6 +24,7 @@ import { appWindow } from '@/lib/app-window';
 import { useAlerts } from '@/lib/notify';
 import { useAgents, useApprovals, useInbox, useMe } from '@/lib/queries';
 import { useSidebarOpen } from '@/lib/sidebar';
+import { welcomePending } from '@/lib/welcome';
 import { PreloadPages } from '@/routes';
 import {
   beside,
@@ -54,6 +55,11 @@ import { TitleBar } from './title-bar';
 
 const MyAccountsSheet = lazy(async () => ({
   default: (await import('@/components/accounts/my-accounts-sheet')).MyAccountsSheet,
+}));
+
+/** The same guide for someone new as on the web (D235). */
+const JoinedGuide = lazy(async () => ({
+  default: (await import('@/components/onboarding/welcome-guide')).JoinedGuide,
 }));
 
 /** The desktop app (D231): the same places as on the web, on a desk that shows several at once. */
@@ -144,6 +150,7 @@ function Workspace({ userId, business }: { userId: string; business: boolean }) 
   const pages = desk.shown.length * MIN_PANE + 8;
   const [searching, setSearching] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [welcome] = useState(() => !business && welcomePending());
   const [dragged, setDragged] = useState<string | null>(null);
   const [accounts, setAccounts] = useMyAccountsOpen();
   const [accountsUsed, setAccountsUsed] = useState(false);
@@ -251,6 +258,11 @@ function Workspace({ userId, business }: { userId: string; business: boolean }) 
             onBeside={openBeside}
           />
           {!business && <QuickAsk open={asking} onOpenChange={setAsking} onSent={openBeside} />}
+          {welcome && (
+            <Suspense>
+              <JoinedGuide />
+            </Suspense>
+          )}
         </PlaceRouter>
         <div className="flex min-h-0 flex-1">
           <PlaceRouter

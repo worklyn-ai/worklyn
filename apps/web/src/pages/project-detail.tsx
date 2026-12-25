@@ -32,7 +32,7 @@ import {
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { repoLabel } from './projects';
-import { Shimmer } from '@/components/ui/loading';
+import { DetailLoading, Shimmer } from '@/components/ui/loading';
 
 /** One project: how it works (map) and what the team knows about it (memory), D70. */
 export function ProjectDetailPage() {
@@ -50,6 +50,8 @@ export function ProjectDetailPage() {
   const update = useUpdateProject();
   const toReview = (memories.data ?? []).filter((m) => m.status === 'suggested').length;
 
+  // All at once: cards that come in later would push what is being read down.
+  if (projects.isPending) return <DetailLoading />;
   if (projects.isSuccess && !project) {
     return (
       <p className="text-sm text-muted-foreground">

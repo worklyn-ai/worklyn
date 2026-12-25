@@ -13,6 +13,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const root = join(import.meta.dirname, '..');
@@ -32,6 +34,40 @@ rmSync(join(out, 'resources', 'default_app.asar'), { force: true });
 
 const from = join(root, 'apps', 'desktop');
 const pkg = JSON.parse(readFileSync(join(from, 'package.json'), 'utf8'));
+
+// Windows shows these in the taskbar, Task Manager and the file's details, and signing needs them.
+const { NtExecutable, NtExecutableResource, Data, Resource } = await import(
+  pathToFileURL(createRequire(join(from, 'package.json')).resolve('resedit')).href
+);
+const exe = NtExecutable.from(readFileSync(join(out, 'Worklyn.exe')), { ignoreCert: true });
+const res = NtExecutableResource.from(exe);
+const icon = Data.IconFile.from(readFileSync(join(from, 'assets', 'worklyn.ico')));
+for (const group of Resource.IconGroupEntry.fromEntries(res.entries))
+  Resource.IconGroupEntry.replaceIconsForResource(
+    res.entries,
+    group.id,
+    group.lang,
+    icon.icons.map((i) => i.data),
+  );
+const [info] = Resource.VersionInfo.fromEntries(res.entries);
+const [major, minor, patch] = pkg.version.split(/[.-]/).map(Number);
+info.setFileVersion(major, minor, patch, 0);
+info.setProductVersion(major, minor, patch, 0);
+for (const lang of info.getAllLanguagesForStringValues())
+  info.setStringValues(lang, {
+    CompanyName: 'Worklyn',
+    FileDescription: 'Worklyn',
+    FileVersion: pkg.version,
+    InternalName: 'Worklyn',
+    LegalCopyright: 'Worklyn contributors. Apache License 2.0',
+    OriginalFilename: 'Worklyn.exe',
+    ProductName: 'Worklyn',
+    ProductVersion: pkg.version,
+  });
+info.outputToResourceEntries(res.entries);
+res.outputResource(exe);
+writeFileSync(join(out, 'Worklyn.exe'), Buffer.from(exe.generate()));
+
 mkdirSync(app, { recursive: true });
 cpSync(join(from, 'assets'), join(app, 'assets'), { recursive: true });
 cpSync(join(from, 'src'), join(app, 'src'), {
