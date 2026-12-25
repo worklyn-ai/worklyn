@@ -62,10 +62,17 @@ const NAV: NavItem[] = [
   { to: '/settings', label: 'Settings', icon: Settings, description: '', section: 'system' },
 ];
 
-/** Clients (D224) write a request by hand: no chat with the AI, so no drafts either. */
-const CLIENT_NAV = NAV.filter((i) => i.to !== '/drafts' && i.to !== '/to-approve').map((i) =>
-  i.to === '/chat' ? { ...i, to: '/new', label: 'New request' } : i,
-);
+/**
+ * Clients (D224) ask, follow and try, so theirs is short (D229): what is ready to try is on Home,
+ * and there is no chat with the AI.
+ */
+const CLIENT_NAV = NAV.filter((i) =>
+  ['/home', '/chat', '/requests', '/settings'].includes(i.to),
+).map((i): NavItem => ({
+  ...i,
+  section: 'workspace',
+  ...(i.to === '/chat' && { to: '/new', label: 'New request' }),
+}));
 
 function BusinessNav({ collapsed = false, roomy = false }) {
   const me = useMe().data?.user;
@@ -74,16 +81,22 @@ function BusinessNav({ collapsed = false, roomy = false }) {
   const client = useIsClient();
   const waiting = (useRequests().data ?? []).filter((r) => r.needsYou);
   const count = (status: string) => waiting.filter((r) => r.status === status).length;
+  const checks = waiting.filter((r) => r.checking).length;
   return (
     <NavList
       collapsed={collapsed}
       roomy={roomy}
       items={client ? CLIENT_NAV : NAV.filter((i) => i.to !== '/to-approve' || decides)}
-      badges={{
-        '/requests': count('question'),
-        '/try': count('try'),
-        '/to-approve': count('approval'),
-      }}
+      title={client ? me?.client : null}
+      badges={
+        client
+          ? { '/home': count('try'), '/requests': count('question') }
+          : {
+              '/requests': count('question') + checks,
+              '/try': count('try'),
+              '/to-approve': count('approval'),
+            }
+      }
     >
       {!client && <ChatRecents requests />}
     </NavList>
@@ -103,12 +116,18 @@ const TITLES: [string, string][] = [
 
 function Frame() {
   const { pathname } = useLocation();
+  const company = useMe().data?.user.client;
   useLiveEvents(true);
   const title =
     TITLES.find(([to]) => pathname.startsWith(to))?.[1] ??
     (pathname === '/chat' ? 'New chat' : 'Chat');
   return (
-    <ShellFrame title={title} fullBleed={pathname.startsWith('/chat')} nav={BusinessNav}>
+    <ShellFrame
+      title={title}
+      {...(company && { place: company })}
+      fullBleed={pathname.startsWith('/chat')}
+      nav={BusinessNav}
+    >
       {seen && (
         <div
           role="status"
@@ -166,14 +185,14 @@ export function BusinessApp() {
             <Route path="chat/:id" element={chat} />
             <Route path="drafts" element={page(<BusinessDraftsPage />)} />
             <Route path="to-approve" element={<RequestsPage only="approve" />} />
+            <Route path="plan" element={page(<BusinessPlanPage />)} />
+            <Route path="try" element={<RequestsPage only="try" />} />
           </>
         )}
         <Route path="home" element={page(<BusinessHomePage />)} />
-        <Route path="plan" element={page(<BusinessPlanPage />)} />
         <Route path="settings" element={page(<BusinessSettingsPage />)} />
         <Route path="requests" element={<RequestsPage />} />
         <Route path="requests/:id" element={<RequestDetailPage />} />
-        <Route path="try" element={<RequestsPage only="try" />} />
         <Route path="*" element={<Elsewhere />} />
       </Route>
     </Routes>

@@ -80,11 +80,17 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
             {resolved === 'dark' ? <Sun /> : <Moon />}
             {resolved === 'dark' ? 'Light theme' : 'Dark theme'}
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => window.open(REPO_URL, '_blank', 'noopener,noreferrer')}>
-            <Star className="text-amber-400" />
-            Star Worklyn on GitHub
-          </DropdownMenuItem>
+          {me.user.role !== 'client' && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() => window.open(REPO_URL, '_blank', 'noopener,noreferrer')}
+              >
+                <Star className="text-amber-400" />
+                Star Worklyn on GitHub
+              </DropdownMenuItem>
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() =>

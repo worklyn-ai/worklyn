@@ -4,6 +4,7 @@ import type { Database } from '@worklyn/db';
 import { attachmentUploadSchema, type Attachment } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
+import { assertNotHeld } from '../services/access.js';
 import { assertClientMay } from '../services/client-limits.js';
 import { openAttachment, saveAttachment } from '../services/attachments.js';
 
@@ -28,11 +29,9 @@ export async function attachmentRoutes(
   );
 
   app.get<IdParams>('/api/attachments/:id', async (request, reply) => {
-    const { meta, stream } = await openAttachment(
-      requireScope(request, db),
-      dataDir,
-      request.params.id,
-    );
+    const scope = requireScope(request, db);
+    await assertNotHeld(db, request.params.id, scope.actor.id);
+    const { meta, stream } = await openAttachment(scope, dataDir, request.params.id);
     // Images show inline; everything else downloads. Never sniff into HTML.
     const inline = /^image\/(png|jpe?g|gif|webp)$/i.test(meta.mime);
     return reply

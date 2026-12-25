@@ -80,6 +80,7 @@ const SAID: Record<RequestEvent['kind'], string> = {
   joined: 'needs this too',
   handed: 'doesn’t need it any more. It goes on for',
   team: 'asked for help from',
+  passed: 'passed it to the developers',
 };
 
 /** What happened by itself: nobody's name belongs before it. */
@@ -321,6 +322,47 @@ function Discuss({ r }: { r: Request }) {
   );
 }
 
+/** Business looks at a client's request before the developers get it (D230). */
+function CheckIt({ act, busy, say }: PartProps) {
+  const [text, setText] = useState('');
+  return (
+    <Panel title="Check it for the developers">
+      <p className="text-sm text-muted-foreground">
+        Is it clear what is needed, and why? Ask when something is missing.
+      </p>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="pass-note" className="text-sm font-medium">
+          A note for the developers{' '}
+          <span className="font-normal text-muted-foreground">
+            (optional, only your team sees it)
+          </span>
+        </label>
+        <Textarea
+          id="pass-note"
+          rows={2}
+          maxLength={4_000}
+          value={text}
+          placeholder="How important is it, and what should they know?"
+          onChange={(e) => setText(e.target.value)}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() => act({ do: 'pass', text }, 'The developers have it now')}
+        >
+          {busy && <Loader2 className="size-3.5 animate-spin" />}
+          Pass to developers
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => say('ask')}>
+          Ask a question
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
 function Review({ r, act, busy, say }: PartProps) {
   const [size, setSize] = useState<RequestSize>(r.size);
   const [sensitive, setSensitive] = useState(r.sensitive);
@@ -328,7 +370,20 @@ function Review({ r, act, busy, say }: PartProps) {
   const build = how ?? (size === 'S' ? 'task' : 'goal');
   const big = size === 'L' || sensitive;
   return (
-    <Panel title={r.status === 'review' ? 'Review it' : 'Take it after all?'}>
+    <Panel title={r.status === 'review' || r.can.check ? 'Review it' : 'Take it after all?'}>
+      {r.can.check && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+          Business checks this first. You can pass it on, or decide now.
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => act({ do: 'pass' }, 'The developers have it now')}
+          >
+            Pass to developers
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
         <div className="flex items-center gap-2">
           <span className="text-muted-foreground">Size</span>
@@ -612,6 +667,7 @@ function YourTurn({ r, business }: { r: Request; business: boolean }) {
     );
   }
   if (review) return <Review {...part} />;
+  if (r.can.check) return <CheckIt {...part} />;
   if (start) return <Start {...part} />;
   // A developer in the Business view: the developers' part is one press away.
   if (business && (r.can.review || r.can.start || r.can.ready)) {
@@ -1009,7 +1065,7 @@ export function RequestDetailPage() {
           <span className="font-mono text-xs text-muted-foreground">R-{r.number}</span>
           <KindMark kind={r.kind} />
           <ClientMark r={r} />
-          <RequestStatusBadge status={r.status} />
+          <RequestStatusBadge status={r.status} checking={r.checking} />
         </div>
         <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{r.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">

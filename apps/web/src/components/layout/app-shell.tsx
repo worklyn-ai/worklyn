@@ -34,6 +34,7 @@ const WelcomeTour = lazy(async () => ({
 /** The sidebar, the top bar and the page: the same for developers and Business people (D218). */
 export function ShellFrame({
   title,
+  place = 'Worklyn',
   fullBleed,
   nav = SidebarNav,
   waiting = 0,
@@ -42,6 +43,8 @@ export function ShellFrame({
   children,
 }: {
   title: string;
+  /** Where they are: a client's company. */
+  place?: string;
   fullBleed: boolean;
   /** Another menu than the developers'. */
   nav?: SidebarMenu;
@@ -77,7 +80,7 @@ export function ShellFrame({
             </span>
           </div>
           <div className="hidden min-w-0 items-center gap-2 text-sm md:flex">
-            <span className="text-muted-foreground">Worklyn</span>
+            <span className="max-w-60 truncate text-muted-foreground">{place}</span>
             <span className="text-muted-foreground/40">/</span>
             <AnimatePresence mode="wait" initial={false}>
               <motion.span

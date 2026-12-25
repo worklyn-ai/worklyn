@@ -4,6 +4,7 @@ import { Check, Copy, Eye, FolderGit2, Link2, Loader2, UserMinus, X } from 'luci
 import { toast } from 'sonner';
 import {
   BUSINESS_MESSAGES,
+  type ClientRequests,
   type CreatedInvite,
   type Team,
   type TeamMember,
@@ -25,6 +26,7 @@ import {
   useRemoveMember,
   useRevokeInvite,
   useSetBusinessMessages,
+  useSetClientRequests,
   useSetMemberDecides,
   useSetMemberRole,
   useTeam,
@@ -431,6 +433,53 @@ function BusinessMessages({ team }: { team: Team }) {
   );
 }
 
+/** Shown once there are clients (D230). */
+function ClientsFirst({ team }: { team: Team }) {
+  const save = useSetClientRequests();
+  const any = [...team.members, ...team.invites].some((p) => p.role === 'client');
+  const first = team.clientRequests;
+  if (!any && first === 'developers') return null;
+  const nobody = !team.members.some((m) => m.role === 'business');
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
+      <div className="min-w-0 flex-1 basis-56">
+        <h3 className="flex items-center gap-1 text-sm font-semibold">
+          Client requests go to
+          <InfoTip about="client requests">
+            With Business first, a business person checks each request, asks what is missing, and
+            passes it on. Members see it after that; owners always see it. Where no business person
+            can open the project, it goes straight to the developers.
+          </InfoTip>
+        </h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {nobody
+            ? 'Business first needs a business person on the team.'
+            : first === 'business'
+              ? 'Developers get them once Business passes them on.'
+              : 'Developers get them at once.'}
+        </p>
+      </div>
+      <Pick
+        size="sm"
+        aria-label="Client requests go to"
+        className="w-36"
+        value={first}
+        disabled={save.isPending || (nobody && first === 'developers')}
+        onChange={(v) =>
+          save.mutate(v as ClientRequests, {
+            onSuccess: () => toast.success('Saved'),
+            onError: (err) => toast.error(errorMessage(err)),
+          })
+        }
+        options={[
+          { value: 'developers', label: 'Developers' },
+          { value: 'business', label: 'Business first' },
+        ]}
+      />
+    </section>
+  );
+}
+
 /** Who is in the workspace, and inviting more people (D63). */
 export function TeamPane() {
   const team = useTeam();
@@ -481,6 +530,7 @@ export function TeamPane() {
       </section>
 
       {isOwner && team.data && <BusinessMessages team={team.data} />}
+      {isOwner && team.data && <ClientsFirst team={team.data} />}
 
       {isOwner && team.data && team.data.invites.length > 0 && (
         <section>

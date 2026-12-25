@@ -30,8 +30,9 @@ export function Rows({ items }: { items: RequestSummary[] }) {
               R-{r.number}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2 text-sm">
-                <span className="truncate font-medium">{r.title}</span>
+              {/* On a phone the company goes under the name, which needs the room. */}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm md:flex-nowrap">
+                <span className="max-w-full truncate font-medium">{r.title}</span>
                 <ClientMark r={r} />
                 <span className="text-xs text-muted-foreground">
                   <Also r={r} />
@@ -66,7 +67,7 @@ export function Rows({ items }: { items: RequestSummary[] }) {
               <Crew r={r} />
             </span>
             {r.needsYou && <Dot />}
-            <RequestStatusBadge status={r.status} />
+            <RequestStatusBadge status={r.status} checking={r.checking} />
             <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />
           </Link>
         </li>

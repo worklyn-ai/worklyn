@@ -263,11 +263,17 @@ export const pendingInviteSchema = z.object({
 });
 export type PendingInvite = z.infer<typeof pendingInviteSchema>;
 
+/** Who gets a client's request first (D230). */
+export const clientRequestsSchema = z.enum(['developers', 'business']);
+export type ClientRequests = z.infer<typeof clientRequestsSchema>;
+export const clientRequestsInputSchema = z.object({ first: clientRequestsSchema });
+
 export const teamSchema = z.object({
   members: z.array(teamMemberSchema),
   invites: z.array(pendingInviteSchema),
   /** Messages each Business person may send the AI in 24 hours (D223); null: no limit. */
   businessMessages: z.number().int().nullable(),
+  clientRequests: clientRequestsSchema,
 });
 export type Team = z.infer<typeof teamSchema>;
 

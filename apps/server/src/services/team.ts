@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   isBuilder,
+  type ClientRequests,
   type CreatedInvite,
   type InviteAcceptInput,
   type InvitePreview,
@@ -39,6 +40,28 @@ export async function setBusinessMessages(scope: Scope, limit: number | null): P
     { type: 'organization', id: scope.orgId },
     { limit },
   );
+}
+
+/**
+ * Who gets clients' requests first (D230). Business only while someone is there to look at them;
+ * where nobody can open the project, they go to the developers anyway.
+ */
+export async function setClientRequests(scope: Scope, first: ClientRequests): Promise<void> {
+  if (first === 'business') {
+    const someone = await scope.db
+      .selectFrom('users')
+      .select('id')
+      .where('organization_id', '=', scope.orgId)
+      .where('role', '=', 'business')
+      .executeTakeFirst();
+    if (!someone) throw new HttpError(400, 'no_business', 'Invite a business person first');
+  }
+  await scope.db
+    .updateTable('organizations')
+    .set({ client_requests: first })
+    .where('id', '=', scope.orgId)
+    .execute();
+  await audit(scope, 'team.client_requests', { type: 'organization', id: scope.orgId }, { first });
 }
 
 export async function getTeam(scope: Scope): Promise<Team> {
@@ -90,11 +113,12 @@ export async function getTeam(scope: Scope): Promise<Team> {
     .execute();
   const org = await scope.db
     .selectFrom('organizations')
-    .select('business_messages')
+    .select(['business_messages', 'client_requests'])
     .where('id', '=', scope.orgId)
     .executeTakeFirstOrThrow();
   return {
     businessMessages: org.business_messages,
+    clientRequests: org.client_requests === 'business' ? 'business' : 'developers',
     members: members.map((m) => ({
       id: m.id,
       name: m.name,

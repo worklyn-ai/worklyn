@@ -7,6 +7,7 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query';
 import type {
+  ClientRequests,
   AiChoice,
   Clone,
   CloneInput,
@@ -536,6 +537,17 @@ export function useSetBusinessMessages() {
     mutationFn: (limit: number | null) =>
       api<Team>('PUT', '/api/team/business-messages', { limit }),
     onSuccess: (team) => qc.setQueryData(['team'], team),
+  });
+}
+
+export function useSetClientRequests() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (first: ClientRequests) => api<Team>('PUT', '/api/team/client-requests', { first }),
+    onSuccess: (team) => {
+      qc.setQueryData(['team'], team);
+      void qc.invalidateQueries({ queryKey: ['requests'] });
+    },
   });
 }
 

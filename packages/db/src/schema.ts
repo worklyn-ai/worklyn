@@ -22,6 +22,8 @@ export interface OrganizationsTable {
   chat_changes: Generated<string>;
   /** Messages a Business person may send the AI in 24 hours (D223); null: no limit. */
   business_messages: Generated<number | null>;
+  /** Who gets a client's request first (D230): 'developers' or 'business'. */
+  client_requests: Generated<string>;
   created_at: string;
 }
 
@@ -167,6 +169,8 @@ export interface RequestsTable {
   need_part: Generated<number | null>;
   /** The finished request this fixes or changes (D227). */
   follows_id: Generated<string | null>;
+  /** 1 while Business looks at a client's request and members don't see it yet (D230). */
+  with_business: Generated<number>;
   created_at: string;
   updated_at: string;
 }

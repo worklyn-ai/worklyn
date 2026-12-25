@@ -23,8 +23,18 @@ export const STATUS: Record<
   withdrawn: { label: 'Taken back', ...quiet },
 };
 
-export function RequestStatusBadge({ status }: { status: RequestStatus }) {
-  const m = STATUS[status];
+export function RequestStatusBadge({
+  status,
+  checking = false,
+}: {
+  status: RequestStatus;
+  /** Business looks at it before the developers get it (D230). */
+  checking?: boolean;
+}) {
+  const m =
+    checking && status === 'review'
+      ? { ...STATUS.review, label: 'Business checks' }
+      : STATUS[status];
   return (
     <span
       className={cn(

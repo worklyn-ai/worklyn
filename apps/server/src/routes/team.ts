@@ -3,6 +3,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   businessMessagesSchema,
+  clientRequestsInputSchema,
   inviteAcceptSchema,
   inviteInputSchema,
   memberProjectsSchema,
@@ -18,6 +19,7 @@ import { requireOwner, requireScope, setSessionCookie } from '../http/auth-plugi
 import { parse } from '../http/errors.js';
 import type { Scope } from '../services/context.js';
 import { createSession, resolveSession } from '../services/identity.js';
+import { passUnchecked } from '../services/requests.js';
 import {
   acceptInvite,
   createInvite,
@@ -26,6 +28,7 @@ import {
   removeMember,
   revokeInvite,
   setBusinessMessages,
+  setClientRequests,
   setMemberDecides,
   setMemberProjects,
   setMemberRole,
@@ -43,6 +46,7 @@ export async function teamRoutes(
   /** Someone's projects may have changed (D217): what they see, and what may run where. */
   const accessChanged = async (scope: Scope, userId: string) => {
     await settleAccess(scope, userId, (id) => hub.cancel(id));
+    await passUnchecked(scope, bus);
     for (const type of ['team.updated', 'automations.updated'] as const) {
       bus.publish(scope.orgId, { type });
     }
@@ -90,6 +94,15 @@ export async function teamRoutes(
     return getTeam(scope);
   });
 
+  /** Who gets clients' requests first (D230). */
+  app.put('/api/team/client-requests', async (request): Promise<Team> => {
+    const scope = requireOwner(request, db);
+    await setClientRequests(scope, parse(clientRequestsInputSchema, request.body).first);
+    await passUnchecked(scope, bus);
+    bus.publish(scope.orgId, { type: 'team.updated' });
+    return getTeam(scope);
+  });
+
   /** Which projects a member can open (D217). */
   app.put<IdParams>('/api/team/members/:id/projects', async (request): Promise<Team> => {
     const scope = requireOwner(request, db);
@@ -102,6 +115,7 @@ export async function teamRoutes(
   app.delete<IdParams>('/api/team/members/:id', async (request, reply) => {
     const scope = requireOwner(request, db);
     computersLeft(scope, await removeMember(scope, request.params.id));
+    await passUnchecked(scope, bus);
     bus.publish(scope.orgId, { type: 'team.updated' });
     void hub.dispatch();
     return reply.code(204).send();
