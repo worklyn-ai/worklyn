@@ -61,7 +61,7 @@ export function AiStatus() {
         <TooltipTrigger asChild>
           <Popover.Trigger
             aria-label={`AI: ${label}`}
-            className="glass group relative flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="glass group relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <AnimatePresence mode="wait" initial={false}>
               <motion.span

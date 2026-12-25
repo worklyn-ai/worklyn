@@ -280,7 +280,8 @@ export function TaskDetailPage() {
 
       <Card
         className={cn(
-          'flex min-w-0 flex-col md:flex-row',
+          // The buttons go below the title when both don't fit beside each other.
+          'flex min-w-0 flex-col md:flex-row md:flex-wrap',
           desk
             ? 'max-h-1/2 shrink-0 gap-3 overflow-y-auto border-b px-4 py-3 md:items-start'
             : 'gap-5 p-6 md:items-center',
@@ -293,7 +294,7 @@ export function TaskDetailPage() {
           size={desk ? 44 : 72}
           {...(desk && { className: 'hidden md:block' })}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 md:basis-96">
           <div className="flex flex-wrap items-center gap-2">
             <TaskStatusBadge status={t.status} />
             <span className="text-xs text-muted-foreground">
@@ -422,7 +423,7 @@ export function TaskDetailPage() {
             </div>
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 md:shrink-0">
           {t.kind === 'work' && <ShareButton kind="tasks" id={t.id} />}
           {active && (
             <Button
