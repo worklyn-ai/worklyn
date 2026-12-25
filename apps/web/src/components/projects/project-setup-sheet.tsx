@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, Loader2, Wand2 } from 'lucide-react';
+import { BookOpen, Check, Loader2, SlidersHorizontal } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import type { Project, ProjectHarnessInfo } from '@worklyn/shared';
@@ -167,7 +167,7 @@ export function AgentSetupCard({ project }: { project: Project }) {
     <SpotlightCard className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Wand2 className="size-4 text-primary" />
+          <SlidersHorizontal className="size-4 text-primary" />
           Agent setup
         </h2>
         {!ready && (
@@ -206,7 +206,7 @@ export function AgentSetupCard({ project }: { project: Project }) {
           className="shrink-0"
           onClick={() => setOpen(true)}
         >
-          <Wand2 className="h-4 w-4" />
+          <SlidersHorizontal className="h-4 w-4" />
           {ready ? 'Update setup' : 'Set up for agents'}
         </Button>
       )}

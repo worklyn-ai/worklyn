@@ -142,6 +142,9 @@ program
     }) => {
       const startedAt = Date.now();
       const log = createLogger('server');
+      // Started by the desktop app (D232): what is printed goes to a log file, so no banner, and
+      // above all not the one-time setup link in it.
+      const forDesktop = process.env.WORKLYN_DESKTOP === '1';
       // Start again by itself after a crash (D94), unless WORKLYN_SUPERVISE=false.
       if (!opts.supervised && process.env.WORKLYN_SUPERVISE !== 'false') {
         superviseServer(process.argv.slice(2), log);
@@ -149,7 +152,7 @@ program
       }
       // The big logo plays while the server starts underneath (D98); not again after a restart.
       const intro =
-        process.env.WORKLYN_RESTARTED === '1'
+        process.env.WORKLYN_RESTARTED === '1' || forDesktop
           ? Promise.resolve()
           : playIntro(`v${WORKLYN_VERSION}`);
       // Loaded only here, so the supervisor above stays small (it just watches).
@@ -203,29 +206,27 @@ program
             },
           ]
         : [];
-      printBanner(
-        `v${WORKLYN_VERSION}`,
-        [
-          { label: 'Open', value: server.url, kind: 'url' },
-          // Published over HTTPS (D154): what teammates and phones should open.
-          ...(config.publicUrl
-            ? [{ label: 'Public', value: config.publicUrl, kind: 'url' } satisfies BannerRow]
-            : []),
-          ...setup,
-          teammates,
-          { label: 'Data', value: config.dataDir },
-          {
-            label: 'Logs',
-            value: level,
-            ...(level !== 'debug' && { hint: ['WORKLYN_LOG_LEVEL=debug shows every request'] }),
-          },
-        ],
-        Date.now() - startedAt,
-        !server.setupUrl,
-      );
+      const card: BannerRow[] = [
+        { label: 'Open', value: server.url, kind: 'url' },
+        // Published over HTTPS (D154): what teammates and phones should open.
+        ...(config.publicUrl
+          ? [{ label: 'Public', value: config.publicUrl, kind: 'url' } satisfies BannerRow]
+          : []),
+        ...setup,
+        teammates,
+        { label: 'Data', value: config.dataDir },
+        {
+          label: 'Logs',
+          value: level,
+          ...(level !== 'debug' && { hint: ['WORKLYN_LOG_LEVEL=debug shows every request'] }),
+        },
+      ];
+      if (!forDesktop) {
+        printBanner(`v${WORKLYN_VERSION}`, card, Date.now() - startedAt, !server.setupUrl);
+      }
 
       // The very first start: the first five minutes, step by step (D190), then the logs.
-      if (server.setupUrl) {
+      if (server.setupUrl && !forDesktop) {
         await playFirstSteps();
         process.stdout.write(logTableHeader());
       }
@@ -278,7 +279,9 @@ program
       };
       process.once('SIGINT', () => void once());
       process.once('SIGTERM', () => void once());
-      if (opts.supervised) asSupervisedServer(log, once);
+      if (opts.supervised) {
+        asSupervisedServer(log, once, { url: server.url, setupUrl: server.setupUrl });
+      }
       // `worklyn stop` asks through a file: Windows has no signal it could send (D178).
       setInterval(() => {
         if (stopRequested(config.dataDir, process.pid)) void once();
@@ -619,4 +622,5 @@ service
     }
   });
 
-await program.parseAsync();
+// Said outright: inside the desktop app's own Node, commander would take these for Electron's (D232).
+await program.parseAsync(process.argv, { from: 'node' });

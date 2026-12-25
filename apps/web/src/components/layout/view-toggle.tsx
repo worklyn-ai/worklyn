@@ -5,7 +5,14 @@ import { useMe } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
 /** Owners and members (D225) build as developers, or ask as Business people do (D218). */
-export function ViewToggle({ className }: { className?: string }) {
+export function ViewToggle({
+  className,
+  stay = false,
+}: {
+  className?: string;
+  /** The desktop app keeps the tabs of each view, so nothing has to open. */
+  stay?: boolean;
+}) {
   const business = useBusinessView();
   const navigate = useNavigate();
   const role = useMe().data?.user.role;
@@ -27,7 +34,7 @@ export function ViewToggle({ className }: { className?: string }) {
             onClick={() => {
               if (on) return;
               setBusinessView(i === 1);
-              void navigate(i === 1 ? '/home' : '/chat');
+              if (!stay) void navigate(i === 1 ? '/home' : '/chat');
             }}
             className={cn(
               'h-full flex-1 rounded-full px-3 transition-colors',

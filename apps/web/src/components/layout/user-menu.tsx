@@ -22,7 +22,14 @@ import { cn } from '@/lib/utils';
 const REPO_URL = 'https://github.com/worklyn-ai/worklyn';
 
 /** `compact`: just the photo or initials, for the closed sidebar. */
-export function UserMenu({ compact = false }: { compact?: boolean }) {
+export function UserMenu({
+  compact = false,
+  arrows = true,
+}: {
+  compact?: boolean;
+  /** Off where something else sits at the end of the line. */
+  arrows?: boolean;
+}) {
   const { data: me } = useMe();
   const logout = useLogout();
   const { resolved, setTheme } = useTheme();
@@ -35,7 +42,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
         <DropdownMenuTrigger
           aria-label={compact ? `Account: ${me.user.name}` : undefined}
           className={cn(
-            'flex items-center gap-3 rounded-xl p-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60',
+            'flex min-w-0 items-center gap-3 rounded-xl p-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60',
             !compact && 'w-full',
           )}
         >
@@ -48,7 +55,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
                   {me.user.client ?? me.organization.name}
                 </span>
               </span>
-              <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
+              {arrows && <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />}
             </>
           )}
         </DropdownMenuTrigger>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -63,6 +63,7 @@ import {
 } from '@/lib/queries';
 import { ChatPanel } from '@/components/chat/chat-panel';
 import { Markdown } from '@/components/chat/markdown';
+import { useOnDesk } from '@/lib/on-desk';
 import { cn } from '@/lib/utils';
 import { AgentName } from '@/lib/agent-directory';
 import { DetailLoading, Shimmer } from '@/components/ui/loading';
@@ -99,10 +100,12 @@ function TaskChat({
   taskId,
   projectId,
   projectName,
+  className,
 }: {
   taskId: string;
   projectId: string;
   projectName: string;
+  className: string;
 }) {
   const conv = useTaskConversation(taskId);
   if (conv.isPending) return <Shimmer className="h-96 rounded-xl" />;
@@ -113,7 +116,7 @@ function TaskChat({
       projectName={projectName}
       taskId={taskId}
       onConversation={() => void conv.refetch()}
-      className="-mx-5 -mb-5 h-[620px] lg:h-auto lg:min-h-0 lg:flex-1"
+      className={className}
     />
   );
 }
@@ -197,6 +200,22 @@ function OwnerNote({ userId }: { userId: string }) {
   return <span className="opacity-70"> · {p.me ? 'your machine' : `${p.name}'s machine`}</span>;
 }
 
+/** "details" is the side column, as a tab where a pane of the desktop has no room for it. */
+type View = 'activity' | 'console' | 'chat' | 'details';
+const VIEW_NAMES: Record<View, string> = {
+  activity: 'Activity',
+  console: 'Console',
+  chat: 'Chat',
+  details: 'Details',
+};
+
+const WEB_VIEWS: View[] = ['activity', 'console', 'chat'];
+const DESK_VIEWS: View[] = [...WEB_VIEWS, 'details'];
+
+const Plain = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={className}>{children}</div>
+);
+
 export function TaskDetailPage() {
   const { id = '' } = useParams();
   const task = useTask(id);
@@ -220,12 +239,13 @@ export function TaskDetailPage() {
   const [reworkOpen, setReworkOpen] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
   // Activity or Console is remembered (D123); Chat always starts closed.
-  const [view, setViewState] = useState<'activity' | 'console' | 'chat'>(() =>
+  const desk = useOnDesk();
+  const [view, setViewState] = useState<View>(() =>
     localStorage.getItem('worklyn.taskView') === 'console' ? 'console' : 'activity',
   );
-  const setView = (v: 'activity' | 'console' | 'chat') => {
+  const setView = (v: View) => {
     setViewState(v);
-    if (v !== 'chat') localStorage.setItem('worklyn.taskView', v);
+    if (v === 'activity' || v === 'console') localStorage.setItem('worklyn.taskView', v);
   };
 
   if (task.isPending) return <DetailLoading />;
@@ -243,18 +263,36 @@ export function TaskDetailPage() {
       onError: (err) => toast.error(errorMessage(err)),
     });
 
+  // On the desktop the work fills the pane; the cards around it become plain parts.
+  const Card = desk ? Plain : SpotlightCard;
+  const heightClass = desk ? 'min-h-0 flex-1' : 'max-h-[70vh] lg:max-h-none lg:min-h-0 lg:flex-1';
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Link
-        to="/tasks"
-        className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        All tasks
-      </Link>
+    <div className={cn('flex min-w-0 flex-col', desk ? 'h-full' : 'gap-6')}>
+      {!desk && (
+        <Link
+          to="/tasks"
+          className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          All tasks
+        </Link>
+      )}
 
-      <SpotlightCard className="flex min-w-0 flex-col gap-5 p-6 md:flex-row md:items-center">
-        <AgentAvatar role={t.role} agentId={t.agentId} state={moodOf(t)} size={72} />
+      <Card
+        className={cn(
+          'flex min-w-0 flex-col md:flex-row',
+          desk
+            ? 'max-h-1/2 shrink-0 gap-3 overflow-y-auto border-b px-4 py-3 md:items-start'
+            : 'gap-5 p-6 md:items-center',
+        )}
+      >
+        <AgentAvatar
+          role={t.role}
+          agentId={t.agentId}
+          state={moodOf(t)}
+          size={desk ? 44 : 72}
+          {...(desk && { className: 'hidden md:block' })}
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <TaskStatusBadge status={t.status} />
@@ -263,7 +301,12 @@ export function TaskDetailPage() {
               {e && e.attempt > 1 && ` · attempt ${e.attempt}`}
             </span>
           </div>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+          <h1
+            className={cn(
+              'font-semibold tracking-tight [overflow-wrap:anywhere]',
+              desk ? 'mt-1 text-base' : 'mt-2 text-2xl',
+            )}
+          >
             {t.title}
           </h1>
           {e?.waitReason && (
@@ -275,7 +318,7 @@ export function TaskDetailPage() {
                 : ''}
             </p>
           )}
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+          <div className={cn('flex flex-wrap gap-y-2', desk ? 'mt-1.5 gap-x-4' : 'mt-3 gap-x-5')}>
             <Meta icon={FolderGit2}>{t.projectName}</Meta>
             {t.goalId && (
               <Link to={`/goals/${t.goalId}`} className="hover:text-foreground">
@@ -563,15 +606,28 @@ export function TaskDetailPage() {
             </>
           )}
         </div>
-      </SpotlightCard>
+      </Card>
 
       {/* items-start: the side column never stretches the activity card. On wide screens the
           activity card fills the window height, with one scroll area inside. */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <SpotlightCard className="flex min-w-0 flex-col p-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[28rem]">
-          <div className="mb-3 flex items-center justify-between">
+      <div
+        className={cn(
+          'grid grid-cols-1',
+          desk
+            ? 'min-h-0 flex-1 grid-rows-1 lg:grid-cols-[minmax(0,1fr)_320px]'
+            : 'items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]',
+        )}
+      >
+        <Card
+          className={cn(
+            'flex min-w-0 flex-col',
+            desk ? 'min-h-0 px-4 pt-3 pb-4' : 'p-5 lg:h-[calc(100dvh-9rem)] lg:min-h-[28rem]',
+            desk && view === 'details' && 'max-lg:pb-0',
+          )}
+        >
+          <div className="mb-3 flex shrink-0 items-center justify-between">
             <div role="tablist" aria-label="Task view" className="flex gap-1">
-              {(['activity', 'console', 'chat'] as const).map((v) => (
+              {(desk ? DESK_VIEWS : WEB_VIEWS).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -580,12 +636,13 @@ export function TaskDetailPage() {
                   onClick={() => setView(v)}
                   className={cn(
                     'rounded-md px-2.5 py-1 text-sm font-semibold transition-colors',
+                    v === 'details' && 'lg:hidden',
                     view === v
                       ? 'bg-accent text-foreground'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {v === 'activity' ? 'Activity' : v === 'console' ? 'Console' : 'Chat'}
+                  {VIEW_NAMES[v]}
                 </button>
               ))}
             </div>
@@ -600,11 +657,19 @@ export function TaskDetailPage() {
               </span>
             )}
           </div>
-          {view === 'activity' ? (
+          {view === 'details' && (
+            // In a wide pane the details stand beside it, so this is the activity again.
             <ActivityTimeline
               events={events.data?.events ?? []}
               live={active}
-              heightClass="max-h-[70vh] lg:max-h-none lg:min-h-0 lg:flex-1"
+              heightClass="hidden min-h-0 flex-1 lg:block"
+            />
+          )}
+          {view === 'details' ? null : view === 'activity' ? (
+            <ActivityTimeline
+              events={events.data?.events ?? []}
+              live={active}
+              heightClass={heightClass}
             />
           ) : view === 'console' ? (
             <ConsoleView
@@ -614,14 +679,29 @@ export function TaskDetailPage() {
               projectId={t.projectId}
               projectName={t.projectName}
               ownMachine={Boolean(me && e?.workerOwnerId === me.user.id)}
-              heightClass="max-h-[70vh] lg:max-h-none lg:min-h-0 lg:flex-1"
+              heightClass={heightClass}
             />
           ) : (
-            <TaskChat taskId={t.id} projectId={t.projectId} projectName={t.projectName} />
+            <TaskChat
+              taskId={t.id}
+              projectId={t.projectId}
+              projectName={t.projectName}
+              className={
+                desk
+                  ? '-mx-4 -mb-4 min-h-0 flex-1'
+                  : '-mx-5 -mb-5 h-[620px] lg:h-auto lg:min-h-0 lg:flex-1'
+              }
+            />
           )}
-        </SpotlightCard>
+        </Card>
 
-        <div className="flex min-w-0 flex-col gap-6">
+        <div
+          className={cn(
+            'flex min-w-0 flex-col',
+            desk ? 'desk-side min-h-0 overflow-y-auto lg:border-l' : 'gap-6',
+            desk && view !== 'details' && 'hidden lg:flex',
+          )}
+        >
           {e?.exitReason &&
             (t.status === 'failed' ||
               t.status === 'cancelled' ||

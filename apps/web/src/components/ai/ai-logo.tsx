@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Waypoints } from 'lucide-react';
 import type { EngineId } from '@worklyn/shared';
 import { cn } from '@/lib/utils';
 
@@ -43,7 +43,7 @@ export function AiLogo({
 }) {
   const gradient = useId();
   const size = cn('size-4 shrink-0', className);
-  if (!engine) return <Sparkles aria-hidden className={cn(size, 'text-primary')} />;
+  if (!engine) return <Waypoints aria-hidden className={cn(size, 'text-primary')} />;
   if (engine === 'claude') {
     return (
       <svg aria-hidden viewBox="0 0 24 24" className={size} fill={ENGINE_COLOR.claude}>

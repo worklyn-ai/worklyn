@@ -13,10 +13,11 @@ import {
   Plus,
   Puzzle,
   KeyRound,
-  Sparkles,
   TerminalSquare,
   X,
   type LucideIcon,
+  BookMarked,
+  Settings2,
 } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -280,7 +281,7 @@ export function ProjectMapView({
       : []),
     {
       id: 'skills',
-      icon: Sparkles,
+      icon: BookMarked,
       label: 'Skills & repo agents',
       detail: !map.harness.enabled
         ? 'Off'
@@ -450,7 +451,7 @@ export function ProjectMapView({
       );
     } else if (kind === PROJECT) {
       panel = (
-        <Panel icon={Sparkles} title={project.name} subtitle="Project settings" onClose={close}>
+        <Panel icon={Settings2} title={project.name} subtitle="Project settings" onClose={close}>
           <ProjectBody key={project.updatedAt} project={project} />
         </Panel>
       );
@@ -528,7 +529,7 @@ export function ProjectMapView({
                 <BookOpen className="size-4" /> Reference project
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setAgentsOpen(true)}>
-                <Sparkles className="size-4" /> Repo agent for a role
+                <Bot className="size-4" /> Repo agent for a role
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => go(`${MACHINES}:all`)}>
                 <Cpu className="size-4" /> Machine
@@ -800,7 +801,7 @@ function SkillsBody({
         <Chips items={map.repo.agents} empty="None in .claude/agents" />
       </div>
       <Button variant="outline" size="sm" onClick={onPickAgents} disabled={!canEdit}>
-        <Sparkles className="size-3.5" />
+        <Bot className="size-3.5" />
         Use a repo agent for a role…
       </Button>
     </>
@@ -1376,7 +1377,7 @@ function RoleBody({
       </Note>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" onClick={onPickAgents} disabled={!isOwner}>
-          <Sparkles className="size-3.5" />
+          <Bot className="size-3.5" />
           {imported ? 'Change repo agent…' : 'Use a repo agent…'}
         </Button>
         <Button variant="ghost" size="sm" asChild>

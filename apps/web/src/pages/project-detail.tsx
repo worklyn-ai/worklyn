@@ -8,7 +8,10 @@ import {
   Network,
   Play,
   Users,
+  SquareTerminal,
 } from 'lucide-react';
+import { appWindow } from '@/lib/app-window';
+import { useProjectFolder } from '@/lib/editor';
 import { toast } from 'sonner';
 import { Link, useNavigate, useParams } from 'react-router';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
@@ -35,6 +38,7 @@ import { Shimmer } from '@/components/ui/loading';
 export function ProjectDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const folder = useProjectFolder(id);
   const projects = useProjects();
   const map = useProjectMap(id);
   const memories = useMemories(id);
@@ -79,6 +83,17 @@ export function ProjectDetailPage() {
         </div>
         {!project?.referenceOnly && (
           <div className="flex gap-2">
+            {project && appWindow?.terminal && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  appWindow?.terminal?.({ id: project.id, name: project.name, folder })
+                }
+              >
+                <SquareTerminal className="h-4 w-4" />
+                Terminal
+              </Button>
+            )}
             <Button variant="outline" onClick={() => navigate('/chat')}>
               <MessageSquare className="h-4 w-4" />
               Chat

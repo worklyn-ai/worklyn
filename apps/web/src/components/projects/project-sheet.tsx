@@ -8,8 +8,8 @@ import {
   Globe,
   Layers,
   Loader2,
-  Sparkles,
   type LucideIcon,
+  FolderPlus,
 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import type { ProjectInput, ProjectSetupResult, RepoInspection } from '@worklyn/shared';
@@ -80,7 +80,7 @@ const SOURCES: { value: Source; label: string; description: string; icon: Lucide
     value: 'fresh',
     label: 'Start fresh',
     description: 'A new repository. Describe it, and agents start building.',
-    icon: Sparkles,
+    icon: FolderPlus,
   },
   {
     value: 'git',

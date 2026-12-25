@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Bug, Check, Pencil, Sparkles, type LucideIcon } from 'lucide-react';
+import { Bug, Check, Pencil, type LucideIcon, PackagePlus } from 'lucide-react';
 import type { RequestKind, RequestSize, RequestStatus } from '@worklyn/shared';
 import { cn } from '@/lib/utils';
 
@@ -58,7 +58,7 @@ export function RequestStatusBadge({
 }
 
 export const KIND: Record<RequestKind, { label: string; icon: LucideIcon }> = {
-  feature: { label: 'Feature', icon: Sparkles },
+  feature: { label: 'Feature', icon: PackagePlus },
   change: { label: 'Change', icon: Pencil },
   bug: { label: 'Problem', icon: Bug },
 };

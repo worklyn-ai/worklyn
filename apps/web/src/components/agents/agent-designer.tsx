@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderGit2, Loader2, PencilLine, Sparkles } from 'lucide-react';
+import { FolderGit2, Loader2, PencilLine, MessageSquareText } from 'lucide-react';
 import { toast } from 'sonner';
 import { AUTO_AI, type AgentDraft, type AiChoice, type ChatMessage } from '@worklyn/shared';
 import { AiPicker } from '@/components/ai/ai-picker';
@@ -130,7 +130,7 @@ export function AgentDesigner({
         {messages.length === 0 ? (
           <div className="m-auto flex max-w-md flex-col items-center text-center">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-muted ring-1 ring-border">
-              <Sparkles className="size-5 text-ember" aria-hidden />
+              <MessageSquareText className="size-5 text-ember" aria-hidden />
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Describe the agent you want</p>
             <p className="mt-1 text-sm text-muted-foreground">

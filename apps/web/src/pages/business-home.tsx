@@ -67,7 +67,9 @@ export function BusinessHomePage() {
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Hello, {me?.name.split(' ')[0]}</h1>
+          <h1 data-greeting className="text-3xl font-semibold tracking-tight">
+            Hello, {me?.name.split(' ')[0]}
+          </h1>
           <p className="mt-1 text-muted-foreground">{requests.data ? line : ' '}</p>
         </div>
         <Button asChild>

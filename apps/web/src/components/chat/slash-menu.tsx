@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Puzzle, Sparkles, SquareSlash } from 'lucide-react';
+import { Puzzle, SquareSlash, BookMarked } from 'lucide-react';
 import type { ChatCommand } from '@worklyn/shared';
 import { useChatCommands } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -117,7 +117,7 @@ export function useSlashMenu({
                 )}
               >
                 {c.source === 'builtin' ? (
-                  <Sparkles className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <BookMarked className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 ) : c.source === 'plugin' ? (
                   <Puzzle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 ) : (

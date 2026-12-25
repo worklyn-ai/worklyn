@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { appWindow } from './app-window';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -39,7 +40,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolved === 'dark');
-  }, [resolved]);
+    appWindow?.look(resolved === 'dark', theme === 'system');
+  }, [resolved, theme]);
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);

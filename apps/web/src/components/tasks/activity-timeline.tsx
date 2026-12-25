@@ -12,11 +12,11 @@ import {
   MessageSquare,
   Play,
   Search,
-  Sparkles,
   SquareTerminal,
   Wrench,
   XCircle,
   type LucideIcon,
+  BookMarked,
 } from 'lucide-react';
 import type { ExecutionEvent, RuntimeEvent } from '@worklyn/shared';
 import { cn } from '@/lib/utils';
@@ -33,7 +33,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   Glob: Search,
   WebFetch: Globe,
   WebSearch: Globe,
-  Skill: Sparkles,
+  Skill: BookMarked,
   Agent: Bot,
   Task: Bot,
 };
