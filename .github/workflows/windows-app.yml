@@ -1,0 +1,42 @@
+# Makes the Windows installer (D234), to download from the run's page. Started by hand; it
+# publishes nothing.
+name: Windows app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ELECTRON: 45.8.2
+  # From that release's SHASUMS256.txt.
+  ELECTRON_SHA256: 995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Electron, checked
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\electron.zip"
+          Invoke-WebRequest "https://github.com/electron/electron/releases/download/v$env:ELECTRON/electron-v$env:ELECTRON-win32-x64.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:ELECTRON_SHA256) { throw 'Electron does not match its checksum' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\electron"
+      - run: node scripts/desktop.mjs "${{ runner.temp }}/electron"
+      - run: winget install --id JRSoftware.InnoSetup --version 6.7.3 -e --silent --accept-source-agreements --accept-package-agreements
+      - run: node scripts/installer.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worklyn-windows
+          path: release/desktop/Worklyn-Setup-*
+          if-no-files-found: error

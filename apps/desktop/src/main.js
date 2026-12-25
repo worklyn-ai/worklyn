@@ -34,7 +34,9 @@ const DRAW_MS = 1_900;
 if (process.env.WORKLYN_DESKTOP_DIR) app.setPath('userData', process.env.WORKLYN_DESKTOP_DIR);
 app.setAppUserModelId('team.worklyn.desktop');
 app.enableSandbox();
-if (!app.requestSingleInstanceLock()) app.exit(0);
+/** The installer asks an open Worklyn to quit; with none open there is nothing to do. */
+const LEAVE = '--quit';
+if (!app.requestSingleInstanceLock() || process.argv.includes(LEAVE)) app.exit(0);
 
 const FILE = join(app.getPath('userData'), 'settings.json');
 /** mode: 'here' | 'team' | null; address: the team's; team: teammates may open this one. */
@@ -57,6 +59,8 @@ let win = null;
 let quick = null;
 let tray = null;
 let quitting = false;
+/** Quit without asking: the person already said so in the installer. */
+let agreed = false;
 let quickRest = null;
 let terminal = null;
 /** When the person last clicked or pressed something in the window. */
@@ -604,13 +608,17 @@ ipcMain.on('page:hide-quick', (event) => fromPage(event) && quick?.hide());
 
 /* -------------------------------------- life -------------------------------------- */
 
-app.on('second-instance', reveal);
+app.on('second-instance', (_event, argv) => {
+  if (!argv.includes(LEAVE)) return reveal();
+  agreed = true;
+  app.quit();
+});
 app.on('window-all-closed', () => undefined);
 app.on('before-quit', (event) => {
   if (quitting) return;
   event.preventDefault();
   void (async () => {
-    if (own.running || terminal?.count) {
+    if (!agreed && (own.running || terminal?.count)) {
       const { response } = await dialog.showMessageBox({
         type: 'question',
         title: 'Worklyn',
