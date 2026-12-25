@@ -88,12 +88,14 @@ import type {
   TryResult,
   Usage,
   MyFolder,
+  ProjectBranches,
   ProjectSource,
   ChatChanges,
 } from '@worklyn/shared';
 import { isBuilder } from '@worklyn/shared';
 import { clearDrafts } from '@/lib/drafts';
 import { api, ApiRequestError } from '@/lib/api';
+import { seen } from '@/lib/see-as';
 import { forgetSetupToken, setupToken } from '@/lib/setup-token';
 import { queueWelcome } from '@/lib/welcome';
 
@@ -747,6 +749,17 @@ export function useChatCommands(projectId: string | null) {
     queryFn: () => api<ChatCommand[]>('GET', `/api/projects/${projectId}/commands`),
     enabled: !!projectId,
     staleTime: 60_000,
+  });
+}
+
+/** What new work can start from (D226). */
+export function useProjectBranches(projectId: string | null) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'branches'],
+    queryFn: () => api<ProjectBranches>('GET', `/api/projects/${projectId}/branches`),
+    enabled: !!projectId,
+    staleTime: 60_000,
+    retry: false,
   });
 }
 
@@ -1520,6 +1533,8 @@ export function useInbox(view: InboxView) {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next,
     staleTime: 30_000,
+    // A client's Inbox is theirs (D225).
+    enabled: !seen,
   });
 }
 

@@ -84,7 +84,17 @@ export async function requestContext(
 ): Promise<string> {
   const rows = await scope.db
     .selectFrom('requests')
-    .select(['number', 'title', 'status', 'done_when', 'conversation_id', 'created_by'])
+    .select([
+      'number',
+      'title',
+      'status',
+      'why',
+      'done_when',
+      'due',
+      'due_on',
+      'conversation_id',
+      'created_by',
+    ])
     .where('project_id', '=', conv.project_id)
     .where('status', '!=', 'withdrawn')
     .orderBy('updated_at', 'desc')
@@ -111,7 +121,18 @@ export async function requestContext(
   const drawn = [...(await draftsOfChat(scope.db, conv.id)).values()];
   return `Today is ${new Date().toISOString().slice(0, 10)}.\n\n## Requests in this project\n\n${known}${
     sent.length
-      ? `\n\n## Sent from this chat\n\n${sent.map((r) => `- R-${r.number} (${r.status}): ${r.title}`).join('\n')}`
+      ? `\n\n## Sent from this chat, as it reads now\n\nThey may have edited it on its page after you wrote it: when they ask for a change, start from this text and keep what they changed.\n\n${sent
+          .map(
+            (r) =>
+              `- R-${r.number} (${r.status}): ${JSON.stringify({
+                title: r.title,
+                why: r.why,
+                doneWhen: JSON.parse(r.done_when) as string[],
+                due: r.due,
+                dueOn: r.due_on,
+              })}`,
+          )
+          .join('\n')}`
       : ''
   }${
     draft

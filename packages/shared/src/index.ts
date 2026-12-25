@@ -1,4 +1,4 @@
-export const WORKLYN_VERSION = '0.4.0';
+export const WORKLYN_VERSION = '0.4.1';
 export const DEFAULT_PORT = 5690;
 
 export * from './health.js';
@@ -7,6 +7,7 @@ export * from './agents.js';
 export * from './api.js';
 export * from './tasks.js';
 export * from './protocol.js';
+export * from './git.js';
 export * from './goals.js';
 export * from './requests.js';
 export * from './chat.js';

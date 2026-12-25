@@ -1,4 +1,5 @@
-import { apiErrorSchema, type ApiError } from '@worklyn/shared';
+import { apiErrorSchema, SEE_AS_HEADER, type ApiError } from '@worklyn/shared';
+import { seen, stopSeeing } from '@/lib/see-as';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -27,6 +28,10 @@ export async function api<T>(
   body?: unknown,
   extraHeaders: Record<string, string> = {},
 ): Promise<T> {
+  // Looking as a client does (D225): the server refuses to change anything as well.
+  if (seen && method !== 'GET') {
+    throw new ApiRequestError(403, 'only_looking', 'You are only looking. Nothing was changed.');
+  }
   let res: Response;
   try {
     res = await fetch(path, {
@@ -34,6 +39,7 @@ export async function api<T>(
       credentials: 'same-origin',
       headers: {
         ...(body !== undefined && { 'content-type': 'application/json' }),
+        ...(seen && { [SEE_AS_HEADER]: seen.id }),
         ...extraHeaders,
       },
       ...(body !== undefined && { body: JSON.stringify(body) }),
@@ -47,6 +53,10 @@ export async function api<T>(
 
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    // Signed out meanwhile, or that client was removed: back to your own.
+    if (seen && (res.status === 401 || (data as ApiError | null)?.error === 'see_as_gone')) {
+      stopSeeing();
+    }
     // Worklyn's own error, whatever its status: a failed merge or push answers 502 with the
     // reason ("conflicts in…", the git error), and that reason is what the person needs.
     const parsed = apiErrorSchema.safeParse(data);

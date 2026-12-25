@@ -13,11 +13,14 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { ShellFrame } from '@/components/layout/app-shell';
 import { NavList } from '@/components/layout/app-sidebar';
 import { ChatRecents } from '@/components/layout/chat-recents';
+import { isBuilder } from '@worklyn/shared';
+import { Button } from '@/components/ui/button';
 import { PageProgress } from '@/components/ui/loading';
 import { useLiveEvents } from '@/hooks/use-live-events';
 import { setBusinessView, useIsClient } from '@/lib/business-view';
 import type { NavItem } from '@/lib/nav';
-import { useConversation, useIsOwner, useMe } from '@/lib/queries';
+import { useConversation, useMe } from '@/lib/queries';
+import { seen, stopSeeing } from '@/lib/see-as';
 import { useRequests } from '@/lib/requests';
 import { RequestDetailPage } from '@/pages/request-detail';
 import { RequestsPage } from '@/pages/requests';
@@ -65,7 +68,9 @@ const CLIENT_NAV = NAV.filter((i) => i.to !== '/drafts' && i.to !== '/to-approve
 );
 
 function BusinessNav({ collapsed = false, roomy = false }) {
-  const decides = useMe().data?.user.canDecide;
+  const me = useMe().data?.user;
+  // A member's tick is for reviewing, not for approving.
+  const decides = me?.canDecide && me.role !== 'member';
   const client = useIsClient();
   const waiting = (useRequests().data ?? []).filter((r) => r.needsYou);
   const count = (status: string) => waiting.filter((r) => r.status === status).length;
@@ -102,19 +107,37 @@ function Frame() {
   const title =
     TITLES.find(([to]) => pathname.startsWith(to))?.[1] ??
     (pathname === '/chat' ? 'New chat' : 'Chat');
-  return <ShellFrame title={title} fullBleed={pathname.startsWith('/chat')} nav={BusinessNav} />;
+  return (
+    <ShellFrame title={title} fullBleed={pathname.startsWith('/chat')} nav={BusinessNav}>
+      {seen && (
+        <div
+          role="status"
+          className="sticky bottom-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-warning/40 bg-background/95 px-4 py-3 text-sm backdrop-blur-md md:px-8"
+        >
+          <span className="min-w-0">
+            You see what <span className="font-medium">{seen.name}</span> ({seen.client}) sees. You
+            can look, not change.
+          </span>
+          <Button size="sm" onClick={() => stopSeeing()}>
+            Stop
+          </Button>
+        </div>
+      )}
+    </ShellFrame>
+  );
 }
 
-/** A page that isn't in this view: an owner goes back to the developers', at the same address. */
+/** A page that isn't in this view: a developer goes back to theirs, at the same address. */
 function Elsewhere() {
-  const owner = useIsOwner();
+  const role = useMe().data?.user.role;
+  const builds = !!role && isBuilder(role);
   useEffect(() => {
-    if (owner) setBusinessView(false);
-  }, [owner]);
-  return owner ? <PageProgress /> : <Navigate to="/home" replace />;
+    if (builds) setBusinessView(false);
+  }, [builds]);
+  return builds ? <PageProgress /> : <Navigate to="/home" replace />;
 }
 
-/** An owner's link to a chat about code opens in the developers' view. */
+/** A developer's link to a chat about code opens in the developers' view. */
 function OwnChat({ children }: { children: ReactNode }) {
   const chat = useConversation(useParams().id ?? null).data?.conversation;
   return chat && chat.purpose !== 'request' ? <Elsewhere /> : children;

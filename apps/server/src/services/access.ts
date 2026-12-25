@@ -348,7 +348,9 @@ const BUSINESS_ROUTES = new Set([
   'POST /api/requests',
   'POST /api/request-parts',
   'GET /api/requests/:id',
+  'DELETE /api/requests/:id',
   'POST /api/requests/:id/act',
+  'POST /api/requests/:id/follow-ups',
   'GET /api/request-projects',
   'GET /api/request-drafts',
   'GET /api/request-drafts/:id',
@@ -383,12 +385,30 @@ const CLIENT_ROUTES = new Set([
   'GET /api/attachments/:id',
   'GET /api/requests',
   'GET /api/requests/:id',
+  'DELETE /api/requests/:id',
   'POST /api/requests/:id/act',
+  'POST /api/requests/:id/follow-ups',
   'POST /api/request-forms',
   'GET /api/request-projects',
   'GET /api/invites/:token',
   'POST /api/invites/:token/accept',
   'GET /api/public/share/:token',
+]);
+
+/**
+ * What an owner reads while they look as a client does (D225). Never the client's Inbox, and
+ * nothing that changes anything.
+ */
+export const SEE_AS_ROUTES = new Set([
+  'GET /api/health',
+  'GET /api/setup',
+  'GET /api/auth/me',
+  'GET /api/me/asking',
+  'GET /api/avatars/:id',
+  'GET /api/attachments/:id',
+  'GET /api/requests',
+  'GET /api/requests/:id',
+  'GET /api/request-projects',
 ]);
 
 export async function gateAsker(

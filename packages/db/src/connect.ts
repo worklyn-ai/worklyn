@@ -58,6 +58,10 @@ import { m0054_request_people } from './migrations/0054_request_people.js';
 import { m0055_request_needs } from './migrations/0055_request_needs.js';
 import { m0056_business_messages } from './migrations/0056_business_messages.js';
 import { m0057_clients } from './migrations/0057_clients.js';
+import { m0058_request_edits } from './migrations/0058_request_edits.js';
+import { m0059_base_branch } from './migrations/0059_base_branch.js';
+import { m0060_follow_ups } from './migrations/0060_follow_ups.js';
+import { m0061_start_branch } from './migrations/0061_start_branch.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -137,6 +141,10 @@ const MIGRATIONS = {
   '0055_request_needs': m0055_request_needs,
   '0056_business_messages': m0056_business_messages,
   '0057_clients': m0057_clients,
+  '0058_request_edits': m0058_request_edits,
+  '0059_base_branch': m0059_base_branch,
+  '0060_follow_ups': m0060_follow_ups,
+  '0061_start_branch': m0061_start_branch,
 };
 
 const provider: MigrationProvider = {

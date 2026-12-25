@@ -107,6 +107,13 @@ const requestFileSchema = z.object({
   size: z.number(),
 });
 
+const requestPersonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+});
+export type RequestPerson = z.infer<typeof requestPersonSchema>;
+
 export const requestEventSchema = z.object({
   id: z.string(),
   kind: z.enum([
@@ -136,10 +143,15 @@ export const requestEventSchema = z.object({
     /** Developers who help now (D222). */
     'team',
   ]),
-  by: z.string().nullable(),
+  by: requestPersonSchema.nullable(),
   text: z.string(),
   /** Only the team sees it, not the client (D224). */
   internal: z.boolean(),
+  /** Corrected, or taken back, by who wrote it (D225). */
+  edited: z.boolean(),
+  removed: z.boolean(),
+  /** The person looking wrote it, and may correct it or take it back. */
+  mine: z.boolean(),
   attachments: z.array(requestFileSchema),
   createdAt: z.string(),
 });
@@ -156,6 +168,10 @@ export const requestRightsSchema = z.object({
   /** Say it is good, or what should change. */
   confirm: z.boolean(),
   withdraw: z.boolean(),
+  /** Change what is asked, until a developer took it (D225). */
+  edit: z.boolean(),
+  /** Delete it for good: whoever asked before anyone answered, or an owner. */
+  remove: z.boolean(),
   /** Write in its conversation. */
   say: z.boolean(),
   /** Change the deadline. */
@@ -166,19 +182,30 @@ export const requestRightsSchema = z.object({
   join: z.boolean(),
   /** Choose who helps. */
   team: z.boolean(),
+  /** It is done: ask for a fix or a change that follows it (D227). */
+  followUp: z.boolean(),
 });
 export type RequestRights = z.infer<typeof requestRightsSchema>;
 
-/** What is going on while it is built, in words for everyone (D220). */
-export const requestDoingSchema = z.enum(['planning', 'working', 'checking', 'stuck', 'preparing']);
-export type RequestDoing = z.infer<typeof requestDoingSchema>;
-
-const requestPersonSchema = z.object({
+/** Another request, as a link to it. */
+const requestLinkSchema = z.object({
   id: z.string(),
-  name: z.string(),
-  avatarUrl: z.string().nullable(),
+  number: z.number().int(),
+  title: z.string(),
+  status: requestStatusSchema,
 });
-export type RequestPerson = z.infer<typeof requestPersonSchema>;
+export type RequestLink = z.infer<typeof requestLinkSchema>;
+
+/** What is going on while it is built, in words for everyone (D220). */
+export const requestDoingSchema = z.enum([
+  'planning',
+  'working',
+  'checking',
+  'stuck',
+  'preparing',
+  'change',
+]);
+export type RequestDoing = z.infer<typeof requestDoingSchema>;
 
 export const requestSummarySchema = z.object({
   id: z.string(),
@@ -210,6 +237,8 @@ export const requestSummarySchema = z.object({
   need: z
     .object({ id: z.string(), title: z.string(), part: z.number().int(), of: z.number().int() })
     .nullable(),
+  /** The finished one it fixes or changes (D227). */
+  follows: requestLinkSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** It waits for the person looking. */
@@ -231,14 +260,9 @@ export const requestSchema = requestSummarySchema.extend({
   /** Who else needs it. */
   others: z.array(requestPersonSchema),
   /** The parts of the same need, this one too, in order. */
-  parts: z.array(
-    z.object({
-      id: z.string(),
-      number: z.number().int(),
-      title: z.string(),
-      status: requestStatusSchema,
-    }),
-  ),
+  parts: z.array(requestLinkSchema),
+  /** What was asked for after it was done (D227). */
+  later: z.array(requestLinkSchema),
   can: requestRightsSchema,
   /** For developers only; null for everyone else. */
   dev: requestNotesSchema
@@ -299,6 +323,14 @@ export type SendPartsInput = z.input<typeof sendPartsSchema>;
 const said = (message: string) => z.string().trim().min(1, message).max(4_000);
 /** Pictures or files that go with the words. */
 const attachmentIds = z.array(z.string().max(64)).max(8).default([]);
+/** After it is done: what doesn't work, or what should be a bit different (D227). */
+export const followUpSchema = z.object({
+  kind: z.enum(['bug', 'change']),
+  text: said('Say what is wrong, or what should change'),
+  attachmentIds,
+});
+export type FollowUpInput = z.input<typeof followUpSchema>;
+
 /** How the work starts: a goal the Manager plans, or one task. */
 const how = z.enum(['goal', 'task']);
 
@@ -333,6 +365,18 @@ export const requestActionSchema = z.discriminatedUnion('do', [
     /** Only for the team, on a client's request (D224). */
     internal: z.boolean().default(false),
   }),
+  /** Whoever asked changes what they ask (D225). */
+  z.object({
+    do: z.literal('edit'),
+    kind: requestKindSchema,
+    text: requestTextSchema,
+    /** Every file it has from now on. */
+    attachmentIds: z.array(z.string().max(64)).max(20),
+    /** `updatedAt` of what they changed: nobody's change is lost by accident. */
+    seenAt: z.string().max(40),
+  }),
+  z.object({ do: z.literal('resay'), eventId: z.string().max(64), text: said('Write something') }),
+  z.object({ do: z.literal('unsay'), eventId: z.string().max(64) }),
 ]);
 export type RequestAction = z.infer<typeof requestActionSchema>;
 export type RequestActionInput = z.input<typeof requestActionSchema>;

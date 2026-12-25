@@ -15,6 +15,7 @@ import { requireScope } from '../http/auth-plugin.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
+import { checkBase } from '../services/base-branch.js';
 import { announceAssignment, assignTask } from '../services/assign.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { audit } from '../services/context.js';
@@ -94,7 +95,11 @@ export async function taskRoutes(
 
   app.post('/api/tasks', async (request, reply): Promise<Task> => {
     const scope = requireScope(request, db);
-    const task = await createTask(scope, parse(taskInputSchema, request.body));
+    const input = parse(taskInputSchema, request.body);
+    const task = await createTask(scope, {
+      ...input,
+      baseBranch: await checkBase(scope, repos, input.projectId, input.baseBranch),
+    });
     await announceAssignment(scope, bus, { what: 'task', id: task.id });
     bus.publish(scope.orgId, { type: 'task.updated', taskId: task.id });
     void hub.dispatch();

@@ -103,7 +103,7 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`Options for ${c.title}`}
-          className="absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100"
+          className="absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100"
         >
           <MoreHorizontal className="h-4 w-4" />
         </DropdownMenuTrigger>
@@ -219,13 +219,13 @@ export function ChatRecents({ requests = false }: { requests?: boolean }) {
                   </button>
                 )}
                 {more > 0 && (
-                  <NavLink
-                    to="/chat"
-                    end
+                  <button
+                    type="button"
+                    onClick={() => setShown(all.length)}
                     className="ml-auto rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
                   >
                     All {all.length}
-                  </NavLink>
+                  </button>
                 )}
               </li>
             )}

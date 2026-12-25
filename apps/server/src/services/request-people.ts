@@ -97,6 +97,7 @@ export async function discussContext(scope: Scope, requestId: string): Promise<s
     .select(['request_events.text', 'users.name'])
     .where('request_id', '=', requestId)
     .where('request_events.kind', 'in', ['said', 'asked', 'answered', 'change_asked'])
+    .where('request_events.removed_at', 'is', null)
     .orderBy('request_events.created_at')
     .execute();
   const n = requestNotesSchema.parse(JSON.parse(r.dev_notes));

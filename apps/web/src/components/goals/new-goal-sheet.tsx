@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { goalInputSchema } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { Field } from '@/components/forms/field';
+import { StartFrom } from '@/components/forms/start-from';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,8 +47,11 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
   const [workflow, setWorkflow] = useState('');
   const navigate = useNavigate();
   const [values, setValues] = useState({ projectId: '', title: '', prompt: '' });
+  // Chosen for one project; another project starts from its own default again.
+  const [from, setFrom] = useState({ projectId: '', branch: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const projectId = values.projectId || projects.data?.[0]?.id || '';
+  const baseBranch = from.projectId === projectId ? from.branch : '';
   const commands = useChatCommands(projectId || null);
   const workflows = (commands.data ?? []).filter((c) => c.available);
 
@@ -58,12 +62,13 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const input = { ...values, projectId };
+    const input = { ...values, projectId, ...(baseBranch && { baseBranch }) };
     if (workflow) {
       if (!values.title.trim()) return setErrors({ title: 'Required' });
       createTask.mutate(
         {
           projectId,
+          ...(baseBranch && { baseBranch }),
           role: 'architect',
           title: values.title.trim().slice(0, 120),
           description: `/${workflow} ${values.title.trim()}${values.prompt.trim() ? `\n\n${values.prompt.trim()}` : ''}`,
@@ -163,6 +168,15 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
               rows={10}
             />
           </Field>
+          <StartFrom
+            projectId={projectId}
+            value={baseBranch}
+            error={errors.baseBranch}
+            onChange={(branch) => {
+              setFrom({ projectId, branch });
+              setErrors((e) => ({ ...e, baseBranch: '' }));
+            }}
+          />
         </div>
         <SheetFooter className="flex-row justify-end border-t">
           <Button type="button" variant="ghost" onClick={onClose}>

@@ -22,6 +22,7 @@ import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { acceptTask } from '../services/accept.js';
+import { checkBase } from '../services/base-branch.js';
 import {
   addGoalTask,
   removeGoalTask,
@@ -67,7 +68,11 @@ export async function goalRoutes(
 
   app.post('/api/goals', async (request, reply): Promise<Goal> => {
     const scope = requireScope(request, db);
-    const goal = await createGoal(scope, parse(goalInputSchema, request.body));
+    const input = parse(goalInputSchema, request.body);
+    const goal = await createGoal(scope, {
+      ...input,
+      baseBranch: await checkBase(scope, repos, input.projectId, input.baseBranch),
+    });
     await announceAssignment(scope, bus, { what: 'goal', id: goal.id });
     fx.publish(scope.orgId, goal.id);
     fx.dispatch();

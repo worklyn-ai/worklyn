@@ -16,7 +16,16 @@ import {
 import { Button } from '@/components/ui/button';
 import { useAgentDirectory } from '@/lib/agent-directory';
 import { cn } from '@/lib/utils';
-import { AddStep, meta, newStep, Rich, StepFields, summary, type Kind } from './flow-builder';
+import {
+  AddStep,
+  meta,
+  StepIcon,
+  newStep,
+  Rich,
+  StepFields,
+  summary,
+  type Kind,
+} from './flow-builder';
 import {
   COL,
   earlierThan,
@@ -97,7 +106,6 @@ function Handle({
 
 function Card({
   icon,
-  tint,
   title,
   id,
   meta,
@@ -108,7 +116,6 @@ function Card({
   children,
 }: {
   icon: ReactNode;
-  tint: string;
   title: string;
   id?: string;
   /** Who or what does it, above the text. */
@@ -130,9 +137,7 @@ function Card({
       )}
     >
       <div className="flex items-center gap-2.5">
-        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', tint)}>
-          {icon}
-        </span>
+        {icon}
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
         {id && (
           <span className="rounded bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
@@ -270,8 +275,11 @@ export function FlowCanvasEditor({
         y: 0,
         content: (
           <Card
-            icon={<Zap className="size-4" />}
-            tint="text-amber-600 bg-amber-500/10 dark:text-amber-400"
+            icon={
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <Zap className="size-4" />
+              </span>
+            }
             title="When"
             text={trigger}
           >
@@ -295,8 +303,7 @@ export function FlowCanvasEditor({
           y,
           content: (
             <Card
-              icon={<m.icon className="size-4" />}
-              tint={m.tint}
+              icon={<StepIcon kind={step.kind} step={step} status={status} />}
               title={m.label}
               id={step.id}
               meta={summary(step, nameOf).meta}
@@ -491,9 +498,7 @@ function StepPanel({
   return (
     <div className={cn('flex flex-col', scroll && 'h-full min-h-0')}>
       <div className="flex items-center gap-2.5 border-b px-4 py-3">
-        <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', m.tint)}>
-          <m.icon className="size-4" aria-hidden />
-        </span>
+        <StepIcon kind={step.kind} step={step} />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-2 text-sm font-medium">
             {m.label}

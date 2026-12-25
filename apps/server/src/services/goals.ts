@@ -161,7 +161,8 @@ async function toDto(
       taskIds: tasks.map((t) => t.id),
     }),
     progress: { merged: tasks.filter((t) => t.status === 'merged').length, total: tasks.length },
-    defaultBranch: row.default_branch,
+    defaultBranch: row.base_branch ?? row.default_branch,
+    baseBranch: row.base_branch,
     pushPolicy: row.push_policy,
     autoMerge: row.auto_merge === 1,
     brief: row.brief,
@@ -213,6 +214,10 @@ export async function createGoal(
     assigneeId?: string | null;
     /** Files for the Manager and every task (D213). */
     attachments?: string[];
+    /** Checked before (D226); null = the project's default. */
+    baseBranch?: string | null;
+    /** Earlier work it goes on with (D228): that work's branch. */
+    startBranch?: string | null;
   },
 ): Promise<Goal> {
   await checkNewAssignee(scope, input.assigneeId, input.projectId);
@@ -256,6 +261,8 @@ export async function createGoal(
         updated_at: now,
         brief: input.brief ?? '',
         assignee_id: input.assigneeId ?? null,
+        base_branch: input.baseBranch ?? null,
+        start_branch: input.startBranch ?? null,
       })
       .execute();
     // The Manager's planning run is an ordinary (read-only) task, so it streams live too.
@@ -308,6 +315,8 @@ async function startAgreedGoal(
     prompt: string;
     brief?: string;
     assigneeId?: string | null;
+    baseBranch?: string | null;
+    startBranch?: string | null;
   },
   plan: Plan,
 ): Promise<Goal> {
@@ -337,6 +346,8 @@ async function startAgreedGoal(
         auto_merge: 1,
         brief: input.brief ?? '',
         assignee_id: input.assigneeId ?? null,
+        base_branch: input.baseBranch ?? null,
+        start_branch: input.startBranch ?? null,
       })
       .execute();
     await trx

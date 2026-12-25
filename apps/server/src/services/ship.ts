@@ -41,7 +41,12 @@ export interface ShipDeps {
   onGoalDelivered?: (goalId: string, how: string) => void;
 }
 
-export async function projectRef(db: Kysely<Database>, projectId: string) {
+/** `base`: the branch the work goes back into when it isn't the project's default (D226). */
+export async function projectRef(
+  db: Kysely<Database>,
+  projectId: string,
+  base: string | null = null,
+) {
   const p = await db
     .selectFrom('projects')
     .select(['id', 'repo_url', 'default_branch', 'push_policy'])
@@ -50,7 +55,7 @@ export async function projectRef(db: Kysely<Database>, projectId: string) {
   return {
     id: p.id,
     repoUrl: p.repo_url,
-    defaultBranch: p.default_branch,
+    defaultBranch: base ?? p.default_branch,
     pushPolicy: p.push_policy,
   };
 }
@@ -195,7 +200,7 @@ export async function openGoalPullRequest(
       'This project never pushes. Set its push policy to "Ask" to open pull requests.',
     );
   }
-  const project = await projectRef(db, goal.projectId);
+  const project = await projectRef(db, goal.projectId, goal.baseBranch);
   const { pushed, pr } = await pushAndOpenPr(deps, scope, isOwner, project, {
     base: goal.defaultBranch,
     head: goal.branch,
@@ -255,7 +260,7 @@ export async function openTaskPullRequest(
       'This task changed no files, so there is nothing to open a pull request for',
     );
   }
-  const project = await projectRef(db, task.projectId);
+  const project = await projectRef(db, task.projectId, task.baseBranch);
   if (project.pushPolicy === 'never') {
     throw new HttpError(
       403,

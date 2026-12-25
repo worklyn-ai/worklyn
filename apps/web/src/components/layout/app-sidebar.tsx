@@ -80,9 +80,8 @@ function NavEntry({
             <motion.span
               layoutId="sidebar-active"
               className={cn(
-                'absolute inset-0 rounded-xl bg-primary/10',
-                // Open: a framed row. Closed: a soft square tile, no frame.
-                collapsed ? 'bg-primary/15' : 'border border-primary/20',
+                'absolute inset-0 rounded-xl',
+                collapsed ? 'bg-primary/15' : 'bg-primary/10',
               )}
               transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             />

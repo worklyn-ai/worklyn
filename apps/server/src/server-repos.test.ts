@@ -53,6 +53,89 @@ describe('server mirror refreshes (D105)', () => {
   });
 });
 
+describe('work that goes on from earlier work (D228)', () => {
+  it('has both, whatever became of the earlier branch', async () => {
+    const origin = await remote();
+    const repos = new ServerRepos(mkdtempSync(join(tmpdir(), 'worklyn-data-')));
+    const project = { id: 'p-start', repoUrl: origin.url, defaultBranch: 'main' };
+    const repo = repos.repoDir(project.id);
+    const files = async (ref: string) =>
+      (await git(repo, ['ls-tree', '-r', '--name-only', ref])).trim().split('\n').sort();
+    const branch = async (name: string, file: string, text = file) => {
+      await git(origin.dir, ['checkout', '-q', '-b', name, 'main']);
+      writeFileSync(join(origin.dir, file), `${text}\n`);
+      await origin.commit(`${name}.txt`);
+      await git(origin.dir, ['checkout', '-q', 'main']);
+    };
+    await branch('old', 'old-work.txt');
+    await branch('clash', 'README.md', 'mine');
+    writeFileSync(join(origin.dir, 'README.md'), 'theirs\n');
+    await origin.commit('new-on-main.txt');
+    await repos.prepare(project);
+
+    // Two tasks of one goal at once: made once, whole.
+    const start = () => repos.startWith(project, 'worklyn/a', 'main', 'old');
+    await Promise.all([start(), start()]);
+    const both = ['README.md', 'new-on-main.txt', 'old-work.txt', 'old.txt'];
+    expect(await files('worklyn/a')).toEqual(both);
+    // One that is there keeps what was done on it.
+    const before = await git(repo, ['rev-parse', 'worklyn/a']);
+    await repos.startWith(project, 'worklyn/a', 'main', 'clash');
+    expect(await git(repo, ['rev-parse', 'worklyn/a'])).toBe(before);
+
+    // They don't fit together: the earlier work as it is.
+    await repos.startWith(project, 'worklyn/b', 'main', 'clash');
+    expect(await git(repo, ['rev-parse', 'worklyn/b'])).toBe(
+      await git(repo, ['rev-parse', 'origin/clash']),
+    );
+    // Gone, or merged already: nothing to add.
+    await repos.startWith(project, 'worklyn/c', 'main', 'gone');
+    await repos.startWith(project, 'worklyn/c', 'worklyn/a', 'old');
+    expect(await repos.hasBranch(project.id, 'worklyn/c')).toBe(false);
+
+    // Nothing is left behind, and the server's copy stays clean and on main.
+    expect((await git(repo, ['worktree', 'list'])).trim().split('\n')).toHaveLength(1);
+    expect((await git(repo, ['status', '--porcelain'])).trim()).toBe('');
+    expect((await git(repo, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('main');
+  });
+});
+
+describe('another branch to start from (D226)', () => {
+  it('follows the real remote, keeps what is not pushed yet, and says when it is gone', async () => {
+    const origin = await remote();
+    await git(origin.dir, ['checkout', '-q', '-b', 'release']);
+    await origin.commit('one.txt');
+    const repos = new ServerRepos(mkdtempSync(join(tmpdir(), 'worklyn-data-')));
+    const project = { id: 'p3', repoUrl: origin.url, defaultBranch: 'main' };
+    const mirror = repos.repoDir('p3');
+    const head = (ref: string) => git(mirror, ['log', '-1', '--format=%s', ref]);
+    await repos.prepare(project);
+    await repos.ensureBase(project, 'release');
+    expect((await head('refs/heads/release')).trim()).toBe('one.txt');
+    await origin.commit('two.txt');
+    await repos.prepare(project);
+    await repos.ensureBase(project, 'release');
+    expect((await head('refs/heads/release')).trim()).toBe('two.txt');
+
+    // A goal merged into it here only: still there afterwards, and main stays checked out.
+    await repos.ensureGoalBranch({ ...project, defaultBranch: 'release' }, 'worklyn/goal-9');
+    await git(mirror, ['checkout', '-q', 'worklyn/goal-9']);
+    writeFileSync(join(mirror, 'goal.txt'), 'x\n');
+    await git(mirror, ['add', '-A']);
+    await git(mirror, ['-c', 'user.name=A', '-c', 'user.email=a@a', 'commit', '-qm', 'goal']);
+    await git(mirror, ['checkout', '-q', 'main']);
+    const into = { ...project, defaultBranch: 'release' };
+    expect(await repos.ship(into, 'worklyn/goal-9', 'Merge goal', false)).toMatchObject({
+      ok: true,
+    });
+    expect((await git(mirror, ['symbolic-ref', '--short', 'HEAD'])).trim()).toBe('main');
+    await repos.ensureBase(project, 'release');
+    expect((await head('refs/heads/release')).trim()).toBe('Merge goal');
+
+    await expect(repos.ensureBase(project, 'nope')).rejects.toThrow('no longer in the project');
+  });
+});
+
 describe('local folders get the work (D182)', () => {
   /** A person's folder with main checked out, as Worklyn would track it. */
   async function folder(autosave: boolean) {

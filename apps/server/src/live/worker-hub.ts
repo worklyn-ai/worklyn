@@ -275,6 +275,23 @@ export function usageResetAt(reason: string, now = Date.now()): number {
   return now + 60 * 60_000;
 }
 
+/** The branch a run builds on when it isn't the project's default (D226). */
+const buildsOn = (t: {
+  kind: string;
+  base_branch: string | null;
+  goal_branch: string | null;
+  goal_base: string | null;
+  goal_start: string | null;
+}): string | null =>
+  t.kind === 'work'
+    ? (t.goal_branch ?? t.base_branch)
+    : t.kind === 'plan'
+      ? // Planned with the earlier work in it (D228).
+        t.goal_start
+        ? t.goal_branch
+        : t.goal_base
+      : null;
+
 /**
  * Owns worker connections, dispatches queued executions (DB queue with leases, D7), and
  * applies worker messages to execution/task state. At-least-once delivery: events are
@@ -1646,15 +1663,22 @@ export class WorkerHub {
       const now = await this.db
         .selectFrom('tasks')
         .leftJoin('goals', 'goals.id', 'tasks.goal_id')
-        .select(['tasks.branch', 'goals.branch as goal_branch'])
+        .select([
+          'tasks.branch',
+          'tasks.kind',
+          'tasks.base_branch',
+          'goals.branch as goal_branch',
+          'goals.base_branch as goal_base',
+          'goals.start_branch as goal_start',
+        ])
         .where('tasks.id', '=', assignment.taskId)
         .executeTakeFirst();
       const renamed =
         now?.branch !== assignment.branch ||
-        // Planning runs have no goal branch; a chat's is the task it talks about.
+        // A chat's is the task it talks about.
         (!assignment.readOnly &&
           assignment.goalBranch !== null &&
-          now.goal_branch !== assignment.goalBranch);
+          buildsOn(now) !== assignment.goalBranch);
       if (renamed || this.conns.get(conn.workerId) !== conn) {
         // Or the worker dropped while we prepared; put it back for the next worker.
         await this.db
@@ -1876,6 +1900,9 @@ export class WorkerHub {
         'agent_definitions.thinking',
         'tasks.agent_id',
         'goals.branch as goal_branch',
+        'goals.base_branch as goal_base',
+        'goals.start_branch as goal_start',
+        'tasks.base_branch',
         'goals.created_by as goal_creator',
         'goals.assignee_id as goal_assignee',
         'tasks.assignee_id',
@@ -2116,9 +2143,10 @@ export class WorkerHub {
       title: row.title,
       description,
       branch: row.branch,
-      // Planning runs read the default branch; work tasks build on the goal branch; a task's
-      // chat reads that task's branch.
-      goalBranch: chat ? chat.baseBranch : row.kind === 'work' ? (row.goal_branch ?? null) : null,
+      // Work tasks build on the goal branch; planning runs and tasks outside a goal on the
+      // branch they start from, when it isn't the default; a task's chat reads that task's branch.
+      // The project keeps its own default branch: what agents may connect to is read there.
+      goalBranch: chat ? chat.baseBranch : buildsOn(row),
       // A plan-first attempt only reads (D155).
       readOnly: row.kind === 'chat' || row.kind === 'check' || Number(row.plan_only) === 1,
       planOnly: Number(row.plan_only) === 1,

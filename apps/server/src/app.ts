@@ -15,6 +15,7 @@ import { registerHostCheck, registerSecurityHeaders } from './http/security.js';
 import { LiveBus } from './live/bus.js';
 import type { LocalWorker } from './live/local-worker.js';
 import { ServerRepos } from './live/server-repos.js';
+import { baseOfRun, earlierWorkOf } from './services/base-branch.js';
 import { WorkerHub } from './live/worker-hub.js';
 import { agentRoutes } from './routes/agents.js';
 import { automationHookRoutes, automationRoutes } from './routes/automations.js';
@@ -316,11 +317,26 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // latest (D95), i.e. a fetch at most half a minute old, so tasks starting close together
     // don't each wait on the remote (D133). A goal's later tasks start from its goal branch,
     // which lives here on the mirror, so they don't wait on the real remote at all (D105).
-    const fromGoal = !!a.goalBranch && (await repos.hasBranch(a.project.id, a.goalBranch));
+    const base = await baseOfRun(db, a);
+    // What it builds on is the branch it starts from itself: no goal or task branch.
+    const onBase = !!base && a.goalBranch === base;
+    const fromGoal =
+      !onBase && !!a.goalBranch && (await repos.hasBranch(a.project.id, a.goalBranch));
     await repos.prepare(a.project, {
       maxAgeMs: a.readOnly ? 2 * 60_000 : fromGoal ? 5 * 60_000 : 30_000,
     });
-    if (a.goalBranch) await repos.ensureGoalBranch(a.project, a.goalBranch);
+    if (base && !fromGoal) await repos.ensureBase(a.project, base);
+    // A change to finished work has that work in it from the start (D228).
+    const earlier = await earlierWorkOf(db, a);
+    if (earlier) {
+      await repos.startWith(a.project, earlier.into, base ?? a.project.defaultBranch, earlier.from);
+    }
+    if (a.goalBranch && !onBase) {
+      await repos.ensureGoalBranch(
+        { ...a.project, defaultBranch: base ?? a.project.defaultBranch },
+        a.goalBranch,
+      );
+    }
   };
   options.onHub?.(hub);
   // Automations (D110): one timer starts scheduled runs; their work queues behind people's.
@@ -408,7 +424,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     dispatch: () => void hub.dispatch(),
     cancel: (id) => hub.cancel(id),
   });
-  await app.register(requestRoutes, { db, bus, dispatch: () => void hub.dispatch() });
+  await app.register(requestRoutes, { db, bus, repos, dispatch: () => void hub.dispatch() });
   await app.register(memoryRoutes, { db, repos, hub });
   await app.register(attachmentRoutes, { db, dataDir });
   await app.register(profileRoutes, { db, dataDir });

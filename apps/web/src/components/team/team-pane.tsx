@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, FolderGit2, Link2, Loader2, UserMinus, X } from 'lucide-react';
+import { Check, Copy, Eye, FolderGit2, Link2, Loader2, UserMinus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BUSINESS_MESSAGES,
@@ -17,6 +17,7 @@ import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { SettingsPane } from '@/components/settings/settings-row';
 import { errorMessage } from '@/lib/api';
+import { seeAs } from '@/lib/see-as';
 import {
   useCreateInvite,
   useMe,
@@ -290,6 +291,16 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
             >
               <FolderGit2 className="size-3" />
               {accessLabel(m.projectIds, total)}
+            </button>
+          )}
+          {canManage && m.role === 'client' && (
+            <button
+              type="button"
+              onClick={() => seeAs({ id: m.id, name: m.name, client: m.client ?? '' })}
+              className="mt-0.5 ml-3 inline-flex items-center gap-1 rounded text-xs text-primary hover:underline"
+            >
+              <Eye className="size-3" />
+              See what they see
             </button>
           )}
         </div>

@@ -3,8 +3,8 @@ import { isBuilder } from '@worklyn/shared';
 import { useMe } from '@/lib/queries';
 
 /**
- * Business people (D218) have their own, smaller Worklyn: ask, follow, try. An owner can look
- * at the same screens to see what they see; it is only a view, remembered in this browser.
+ * Business people (D218) have their own, smaller Worklyn: ask, follow, try. Owners and members
+ * can use the same screens (D225): it is a view with their own rights, remembered in this browser.
  */
 const KEY = 'worklyn.view';
 const listeners = new Set<() => void>();
@@ -34,7 +34,7 @@ const subscribe = (l: () => void) => {
 export function useBusinessView(): boolean {
   const role = useMe().data?.user.role;
   const on = useSyncExternalStore(subscribe, () => chosen);
-  return (!!role && !isBuilder(role)) || (role === 'owner' && on);
+  return !!role && (!isBuilder(role) || on);
 }
 
 /** Someone from outside the team (D224): no AI, and only their company's requests. */

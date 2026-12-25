@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROTOCOL_VERSION,
+  SEE_AS_HEADER,
   type AskingSettings,
   type Conversation,
   type ConversationDetail,
@@ -23,7 +24,7 @@ import { notify } from './services/notifications.js';
 import { discussContext, languageLine } from './services/request-people.js';
 import { handleChatSettled } from './services/chat.js';
 import { draftForChat, draftForWork, draftPage, extractDraft } from './services/request-drafts.js';
-import { withoutBlock } from './services/request-chat.js';
+import { requestContext, withoutBlock } from './services/request-chat.js';
 import { freeNumber } from './services/requests.js';
 import { createTestApp, sessionCookie, setupOwnerSession, type TestApp } from './test-utils.js';
 
@@ -200,8 +201,9 @@ describe('requests', () => {
 
     await acted(owner, r.id, { do: 'ready', text: 'https://test.example.com/orders' });
     now = await acted(mina.cookie, r.id, { do: 'change', text: 'The box is too small' });
-    expect(now.status).toBe('building');
+    expect(now).toMatchObject({ status: 'building', progress: { doing: 'change' } });
     now = await acted(owner, r.id, { do: 'start', as: 'task' });
+    expect(now.progress).toMatchObject({ doing: 'working' });
     expect((await get<Task>(`/api/tasks/${now.dev!.taskId}`, owner)).description).toContain(
       'The box is too small',
     );
@@ -232,7 +234,7 @@ describe('requests', () => {
       /^\/api\/avatars\/:id$/,
       /^\/api\/attachments(\/:id)?$/,
       /^\/api\/conversations(\/:id(\/messages(\/:messageId\/choose)?|\/stop)?)?$/,
-      /^\/api\/requests(\/:id(\/act)?)?$/,
+      /^\/api\/requests(\/:id(\/(act|follow-ups))?)?$/,
       /^\/api\/request-(projects|parts)$/,
       /^\/api\/request-drafts(\/:id(\/confirm)?)?$/,
       /^\/api\/invites\/:token(\/accept)?$/,
@@ -298,7 +300,8 @@ describe('requests', () => {
       /^GET \/api\/avatars\/:id$/,
       /^\w+ \/api\/attachments(\/:id)?$/,
       /^GET \/api\/requests(\/:id)?$/,
-      /^POST \/api\/requests\/:id\/act$/,
+      /^DELETE \/api\/requests\/:id$/,
+      /^POST \/api\/requests\/:id\/(act|follow-ups)$/,
       /^GET \/api\/request-projects$/,
       /^POST \/api\/request-forms$/,
       /^\w+ \/api\/invites\/:token(\/accept)?$/,
@@ -608,6 +611,199 @@ describe('requests', () => {
     expect((await call('GET', '/api/requests', cam.cookie)).statusCode).toBe(401);
     expect(await get<Request>(`/api/requests/${r.id}`, col.cookie)).toMatchObject({ by: null });
     await acted(owner, r.id, accept());
+  });
+
+  it('can be edited until a developer takes it, and shows what was there before (D225)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'Acme');
+    const col = await join('client', 'Col', [shop.id], 'Acme');
+    const r = await ask(cam.cookie);
+    const edit = (now: Request, more: object = {}): RequestActionInput => ({
+      do: 'edit',
+      kind: 'bug',
+      text: { title: 'New name', why: now.why, doneWhen: ['One point'], due: null, dueOn: null },
+      attachmentIds: [],
+      seenAt: now.updatedAt,
+      ...more,
+    });
+    expect(r.can).toMatchObject({ edit: true, remove: true });
+    // Only whoever asked: not a colleague, not an owner.
+    expect((await act(col.cookie, r.id, edit(r))).statusCode).toBe(409);
+    expect((await act(owner, r.id, edit(r))).statusCode).toBe(409);
+
+    await acted(owner, r.id, { do: 'ask', text: 'Which one?' });
+    const asked = await get<Request>(`/api/requests/${r.id}`, cam.cookie);
+    // From an old page: nothing is overwritten by accident.
+    expect((await act(cam.cookie, r.id, edit(r))).statusCode).toBe(409);
+    const now = await acted(cam.cookie, r.id, edit(asked));
+    expect(now).toMatchObject({
+      title: 'New name',
+      kind: 'bug',
+      status: 'review',
+      doneWhen: ['One point'],
+    });
+    expect(now.events.at(-1)).toMatchObject({ kind: 'changed', by: { name: 'Cam' } });
+    expect(now.events.at(-1)!.text).toContain(`Name, before: “${r.title}”`);
+    expect(await inbox(owner)).toContain('Changed request: New name');
+    // Saved without a change: nobody hears about it.
+    const same = await acted(cam.cookie, r.id, edit(now));
+    expect(same.events).toHaveLength(now.events.length);
+
+    await acted(owner, r.id, accept());
+    const taken = await get<Request>(`/api/requests/${r.id}`, cam.cookie);
+    expect(taken.can).toMatchObject({ edit: false, remove: false });
+    expect((await act(cam.cookie, r.id, edit(taken))).statusCode).toBe(409);
+  });
+
+  it('lets people correct and take back only their own words (D225)', async () => {
+    const mina = await join('business', 'Mina');
+    const lee = await join('member', 'Lee');
+    const r = await send(mina.cookie);
+    const said = await acted(mina.cookie, r.id, { do: 'say', text: 'The secret is 1234' });
+    const eventId = said.events.at(-1)!.id;
+    expect(said.events.at(-1)).toMatchObject({ mine: true, edited: false, removed: false });
+    const seen = await get<Request>(`/api/requests/${r.id}`, owner);
+    expect(seen.events.at(-1)!.mine).toBe(false);
+    const bodies = async () => JSON.stringify(await get<Inbox>('/api/inbox', owner));
+    expect(await bodies()).toContain('1234');
+
+    for (const other of [owner, lee.cookie]) {
+      expect((await act(other, r.id, { do: 'resay', eventId, text: 'x' })).statusCode).toBe(404);
+      expect((await act(other, r.id, { do: 'unsay', eventId })).statusCode).toBe(404);
+    }
+    // Not what happened: only what was written.
+    const sent = said.events[0]!.id;
+    expect((await act(mina.cookie, r.id, { do: 'unsay', eventId: sent })).statusCode).toBe(404);
+
+    const fixed = await acted(mina.cookie, r.id, { do: 'resay', eventId, text: 'Ask me: 1234' });
+    expect(fixed.events.at(-1)).toMatchObject({ text: 'Ask me: 1234', edited: true });
+    const gone = await acted(mina.cookie, r.id, { do: 'unsay', eventId });
+    expect(gone.events.at(-1)).toMatchObject({ text: '', removed: true, mine: false });
+    // Gone for the others too, also from their Inbox and from what the AI is told.
+    expect(await bodies()).not.toContain('1234');
+    const scope = {
+      db: t.handle.db,
+      orgId: (await get<Me>('/api/auth/me', owner)).organization.id,
+      actor: { type: 'user' as const, id: ownerId },
+      projects: null,
+    };
+    expect(await discussContext(scope, r.id)).not.toContain('1234');
+    expect((await act(mina.cookie, r.id, { do: 'resay', eventId, text: 'x' })).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('is deleted by whoever asked only before an answer, and by an owner always (D225)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'Acme');
+    const zoe = await join('client', 'Zoe', [shop.id], 'Zeta');
+    const lee = await join('member', 'Lee');
+    const del = (id: string, cookie: string) => call('DELETE', `/api/requests/${id}`, cookie);
+    const first = await ask(cam.cookie);
+    expect((await del(first.id, zoe.cookie)).statusCode).toBe(404);
+    expect((await del(first.id, lee.cookie)).statusCode).toBe(409);
+    expect((await del(first.id, cam.cookie)).statusCode).toBe(204);
+    expect((await call('GET', `/api/requests/${first.id}`, cam.cookie)).statusCode).toBe(404);
+    expect(await inbox(owner)).toEqual([]);
+
+    // The team wrote about it: also when only the team can read that.
+    const second = await ask(cam.cookie);
+    await acted(owner, second.id, { do: 'say', text: 'Hm', internal: true });
+    expect((await del(second.id, cam.cookie)).statusCode).toBe(409);
+    await acted(owner, second.id, accept({ start: 'task' }));
+    expect((await del(second.id, owner)).statusCode).toBe(204);
+    expect(await inbox(cam.cookie)).toContain(`Request deleted: ${second.title}`);
+    // The work it started stays.
+    expect(await get<Task[]>('/api/tasks', owner)).toHaveLength(1);
+  });
+
+  it('can be sent again from its chat after it was deleted, as edited (D225)', async () => {
+    const lee = await join('member', 'Lee', [shop.id]);
+    // A member asks like Business people do, with their own rights.
+    const { id: chat, message } = await talk(lee.cookie, written());
+    const body = { conversationId: chat, messageId: message.id, text: TEXT };
+    const r = (await call('POST', '/api/requests', lee.cookie, body)).json() as Request;
+    await acted(lee.cookie, r.id, {
+      do: 'edit',
+      kind: r.kind,
+      text: { ...TEXT, title: 'Edited on its page' },
+      attachmentIds: [],
+      seenAt: r.updatedAt,
+    });
+    const row = await t.handle.db
+      .selectFrom('conversations')
+      .select(['id', 'project_id'])
+      .where('id', '=', chat)
+      .executeTakeFirstOrThrow();
+    const orgId = (await get<Me>('/api/auth/me', owner)).organization.id;
+    const scope = {
+      db: t.handle.db,
+      orgId,
+      actor: { type: 'user' as const, id: lee.id },
+      projects: [shop.id],
+    };
+    expect(await requestContext(scope, row)).toContain('"title":"Edited on its page"');
+    expect((await call('POST', '/api/requests', lee.cookie, body)).statusCode).toBe(409);
+    expect((await call('DELETE', `/api/requests/${r.id}`, lee.cookie)).statusCode).toBe(204);
+    expect((await call('POST', '/api/requests', lee.cookie, body)).statusCode).toBe(201);
+    // Nobody else reads that chat, also not an owner.
+    expect((await call('GET', `/api/conversations/${chat}`, owner)).statusCode).toBe(404);
+  });
+
+  it('shows an owner what a client sees, and lets them change nothing (D225)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'Acme');
+    const zoe = await join('client', 'Zoe', [shop.id], 'Zeta');
+    const mina = await join('business', 'Mina');
+    const lee = await join('member', 'Lee');
+    const r = await ask(cam.cookie);
+    const other = await ask(zoe.cookie);
+    await acted(owner, r.id, { do: 'say', text: 'Between us', internal: true });
+    const as = (method: string, url: string, who: string, cookie = owner, payload?: object) =>
+      t.app.inject({
+        method: method as 'GET',
+        url,
+        headers: { cookie, [SEE_AS_HEADER]: who },
+        ...(payload && { payload }),
+      });
+
+    expect((await as('GET', '/api/auth/me', cam.id)).json()).toMatchObject({
+      user: { id: cam.id, role: 'client' },
+    });
+    for (const url of ['/api/requests', `/api/requests/${r.id}`, '/api/request-projects']) {
+      expect((await as('GET', url, cam.id)).json(), url).toEqual(await get(url, cam.cookie));
+    }
+    expect((await as('GET', `/api/requests/${r.id}`, cam.id)).body).not.toContain('Between us');
+    expect((await as('GET', `/api/requests/${other.id}`, cam.id)).statusCode).toBe(404);
+
+    // Nothing but reading those pages, on every route there is.
+    const allowed: string[] = [];
+    for (const e of t.endpoints!) {
+      const [method, url] = e.split(' ') as [string, string];
+      if (!url.startsWith('/api/') || url.includes('ws') || method === 'HEAD') continue;
+      const res = await as(method, url.replace(/:\w+/g, 'x'), cam.id, owner, undefined);
+      if (res.json<{ error?: string }>()?.error !== 'only_looking') allowed.push(e);
+    }
+    expect(allowed.sort()).toEqual([
+      'GET /api/attachments/:id',
+      'GET /api/auth/me',
+      'GET /api/avatars/:id',
+      'GET /api/health',
+      'GET /api/me/asking',
+      'GET /api/request-projects',
+      'GET /api/requests',
+      'GET /api/requests/:id',
+      'GET /api/setup',
+    ]);
+    expect(await get<Request>(`/api/requests/${r.id}`, cam.cookie)).toMatchObject({
+      status: 'review',
+    });
+
+    // Only owners, and only clients: never a teammate, or someone who isn't there.
+    for (const cookie of [lee.cookie, mina.cookie, zoe.cookie]) {
+      expect((await as('GET', '/api/requests', cam.id, cookie)).statusCode).toBe(403);
+    }
+    for (const who of [mina.id, lee.id, ownerId, 'nobody', '']) {
+      expect((await as('GET', '/api/requests', who)).statusCode, who).toBe(404);
+    }
+    expect((await as('GET', '/api/requests', cam.id, '')).statusCode).toBe(401);
   });
 
   it('never tells the developers’ notes, the code or the machine', async () => {
@@ -1051,7 +1247,7 @@ describe('requests', () => {
     expect(said).toMatchObject({ status: 'accepted', updatedAt: said.updatedAt });
     expect(said.events.at(-1)).toMatchObject({
       kind: 'said',
-      by: 'Mina',
+      by: { name: 'Mina' },
       text: 'Also by phone number?',
       attachments: [{ id: file }],
     });
@@ -1243,6 +1439,113 @@ describe('requests', () => {
     await acted(owner, r.id, { do: 'start', as: 'task' });
     await acted(owner, r.id, { do: 'ready', text: 'In the menu', attachmentIds: [] });
     expect(await inbox(mina.cookie)).toContain(`Ready for you to try: ${DRAFT.title}`);
+  });
+
+  it('is fixed or changed after it is done by a request that follows it (D227)', async () => {
+    const mina = await join('business', 'Mina');
+    const lee = await join('business', 'Lee');
+    const ann = await join('member', 'Ann');
+    await decides(ann.id);
+    const later = (cookie: string, id: string, more: object = {}) =>
+      call('POST', `/api/requests/${id}/follow-ups`, cookie, {
+        kind: 'bug',
+        text: 'The label is cut off. I saw it on v1.2 with a long name.',
+        ...more,
+      });
+
+    const r = await send(mina.cookie);
+    expect((await later(mina.cookie, r.id)).statusCode).toBe(409);
+    await acted(ann.cookie, r.id, accept({ start: 'task' }));
+    const { taskId } = (await get<Request>(`/api/requests/${r.id}`, ann.cookie)).dev!;
+    const old = await get<Task>(`/api/tasks/${taskId}`, owner);
+    await t.handle.db
+      .updateTable('tasks')
+      .set({ base_branch: 'release/1.2' })
+      .where('id', '=', taskId)
+      .execute();
+    await t.handle.db
+      .updateTable('requests')
+      .set({ sensitive: 1 })
+      .where('id', '=', r.id)
+      .execute();
+    await acted(ann.cookie, r.id, { do: 'ready', text: 'https://test.example.com' });
+    await acted(mina.cookie, r.id, { do: 'confirm' });
+
+    // Anyone who can open it may say so; without words there is nothing to do.
+    expect((await later(lee.cookie, r.id, { text: ' ' })).statusCode).toBe(400);
+    expect((await later(lee.cookie, r.id, { kind: 'feature' })).statusCode).toBe(400);
+    const res = await later(lee.cookie, r.id);
+    expect(res.statusCode, res.body).toBe(201);
+    const fix = res.json() as Request;
+    expect(fix).toMatchObject({
+      title: 'The label is cut off',
+      kind: 'bug',
+      status: 'review',
+      by: { id: lee.id },
+      follows: { id: r.id, number: r.number, status: 'done' },
+      dev: null,
+    });
+    // The finished one stays done, and shows what came after.
+    expect(await get<Request>(`/api/requests/${r.id}`, mina.cookie)).toMatchObject({
+      status: 'done',
+      later: [{ id: fix.id, status: 'review' }],
+    });
+
+    // It waits for whoever answered for the first one; the others only hear of it.
+    const told = `Something to fix in R-${r.number}: The label is cut off`;
+    const tone = async (cookie: string) =>
+      (await get<Inbox>('/api/inbox', cookie)).items.find((i) => i.title === told)?.tone;
+    expect(await tone(ann.cookie)).toBe('warning');
+    expect(await tone(owner)).toBe('info');
+
+    // A fix to something sensitive is sensitive, and starts small.
+    expect(await get<Request>(`/api/requests/${fix.id}`, ann.cookie)).toMatchObject({
+      size: 'S',
+      sensitive: true,
+    });
+    // The agent knows what came before, where that work is, and what it said.
+    const built = await acted(ann.cookie, fix.id, accept({ start: 'task' }));
+    const task = await get<Task>(`/api/tasks/${built.dev!.taskId}`, owner);
+    expect(task.description).toContain(`This follows R-${r.number}`);
+    expect(task.description).toContain(DRAFT.doneWhen[1]);
+    expect(task.description).toContain(old.branch);
+    // The project can't be reached here, so the branch is kept and checked when the work starts.
+    expect(task.baseBranch).toBe('release/1.2');
+
+    // Deleted, the one that follows it stays, without the link.
+    expect((await call('DELETE', `/api/requests/${r.id}`, owner)).statusCode).toBe(204);
+    expect((await get<Request>(`/api/requests/${fix.id}`, lee.cookie)).follows).toBeNull();
+  });
+
+  it('keeps what follows a client’s request with who asked for it (D227)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'Acme');
+    const zoe = await join('client', 'Zoe', [shop.id], 'Other');
+    const r = await ask(cam.cookie);
+    await acted(owner, r.id, accept({ start: 'task' }));
+    await acted(owner, r.id, { do: 'ready', text: 'https://test.example.com' });
+    await acted(cam.cookie, r.id, { do: 'confirm' });
+    const later = async (cookie: string, text: string) =>
+      call('POST', `/api/requests/${r.id}/follow-ups`, cookie, { kind: 'change', text });
+
+    expect((await later(zoe.cookie, 'Mine too')).statusCode).toBe(404);
+    const theirs = (await later(cam.cookie, 'Also other cards')).json() as Request;
+    expect(theirs).toMatchObject({ client: 'Acme', kind: 'change', follows: { id: r.id } });
+    const ours = (await later(owner, 'Tidy the secret part')).json() as Request;
+    expect(ours.client).toBeNull();
+
+    // The client sees their own, not what the team asks among itself.
+    const seen = await call('GET', `/api/requests/${r.id}`, cam.cookie);
+    expect((seen.json() as Request).later.map((l) => l.id)).toEqual([theirs.id]);
+    expect(seen.body).not.toContain('secret');
+    expect((await call('GET', `/api/requests/${ours.id}`, cam.cookie)).statusCode).toBe(404);
+    const both = await get<Request>(`/api/requests/${r.id}`, owner);
+    expect(both.later.map((l) => l.id)).toEqual([theirs.id, ours.id]);
+
+    // The team's own words, but what came before was written outside.
+    const built = await acted(owner, ours.id, accept({ start: 'task' }));
+    expect((await get<Task>(`/api/tasks/${built.dev!.taskId}`, owner)).description).toContain(
+      'A client outside the team wrote this',
+    );
   });
 
   it('is needed by others too, who hear how it goes and keep it alive', async () => {

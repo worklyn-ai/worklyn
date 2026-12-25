@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentRoleSchema } from './agents.js';
 import { aiChoiceSchema } from './engines.js';
 import { personSchema, taskSchema } from './tasks.js';
+import { BRANCH } from './git.js';
 
 /* ---------- Plan (produced by the Manager, edited/approved by a human) ---------- */
 
@@ -129,6 +130,8 @@ export const goalInputSchema = z.object({
   prompt: z.string().trim().min(1, 'Describe the goal').max(20_000),
   /** Who runs its tasks (D183): a teammate's machine and AI account; owners only. */
   assigneeId: z.string().min(1).max(64).nullable().optional(),
+  /** Start from this branch, and go back into it (D226); omitted = the project's default. */
+  baseBranch: z.string().regex(BRANCH, 'Invalid branch name').nullable().optional(),
 });
 export type GoalInput = z.input<typeof goalInputSchema>;
 
@@ -161,7 +164,10 @@ export const goalSchema = z.object({
   /** Everyone involved in the goal and its tasks, its creator first (D108). */
   people: z.array(personSchema),
   progress: z.object({ merged: z.number(), total: z.number() }),
+  /** Where it goes when it is done: the branch it started from, else the project's default. */
   defaultBranch: z.string(),
+  /** Set when it started from another branch than the default (D226). */
+  baseBranch: z.string().nullable(),
   pushPolicy: z.enum(['never', 'ask', 'auto']),
   /** Finished tasks merge into the goal branch by themselves; review once at the end (D85). */
   autoMerge: z.boolean(),
