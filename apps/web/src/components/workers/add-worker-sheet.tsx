@@ -190,7 +190,12 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
           <div className="flex gap-3 rounded-xl border p-3 text-sm text-muted-foreground">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <p>
-              {!reachable ? (
+              {!reachable && appWindow ? (
+                <>
+                  Other machines can&apos;t reach this Worklyn yet. Right-click the Worklyn icon
+                  near the clock and choose “Teammates can open it”, then add the worker again.
+                </>
+              ) : !reachable ? (
                 <>
                   Other machines can&apos;t reach this Worklyn yet: it only listens on this PC.
                   Restart it with <span className="font-mono">WORKLYN_HOST=0.0.0.0</span> and allow

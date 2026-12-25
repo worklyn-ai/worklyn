@@ -3,6 +3,12 @@
 The Worklyn app: a window around the screens your own server delivers at `/desktop`, with a
 terminal, Quick ask over any program (Ctrl Shift Space), and an icon near the clock.
 
+## Install it
+
+Download `Worklyn-Setup-<version>.exe` from the
+[latest release](https://github.com/worklyn-ai/worklyn/releases/latest) and open it. It is not
+signed yet, so Windows warns first: More info, then Run anyway. Its SHA-256 is beside it.
+
 ## Build and open it
 
 You need Windows, Node.js 24 and pnpm.

@@ -1,6 +1,6 @@
 {
   "name": "@worklyn/desktop",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "license": "Apache-2.0",
   "private": true,
   "description": "The Worklyn desktop app for Windows: a window around the server's own screens.",
