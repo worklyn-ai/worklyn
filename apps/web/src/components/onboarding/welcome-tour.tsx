@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Pause, Play } from 'lucide-react';
 import { useNavigate } from 'react-router';
@@ -56,7 +56,8 @@ function Opening({ name, workspace }: { name: string; workspace: string }) {
   );
 }
 
-export function WelcomeTour() {
+/** `top` is what the desktop app keeps above the film: room for the window's own buttons. */
+export function WelcomeTour({ top }: { top?: ReactNode }) {
   const [open, setOpen] = useState(welcomePending);
   const [step, setStep] = useState(FIRST);
   const [dir, setDir] = useState(1);
@@ -115,6 +116,7 @@ export function WelcomeTour() {
         }
       }}
     >
+      {top}
       {/* Like a story: a bar per scene across the top, the current one filling as it plays. */}
       <div className="flex gap-1.5 px-6 pt-4 md:px-10">
         {SCENES.map((s, i) => (
