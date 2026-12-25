@@ -16,6 +16,18 @@ Only the latest release gets security fixes.
 
 - **People on your team.** Owners and members are trusted to ask agents for work on your
   projects. Members can't change projects, workers, integrations or the team.
+  An owner can let a member open only some projects (D217): Worklyn hides the others completely
+  and never sends their code to that member's machine. This is not a sandbox between projects:
+  if a member's task runs on a machine that also holds a hidden project (yours or a Shared one),
+  they could ask the agent to read its folder. Let such members use their own machine, and on
+  Workers switch on **Only (your name)'s work** for yours.
+- **Business people** (D218) ask for work in plain words, follow it and try the result. They are
+  refused everything that isn't on a short list: no code, tasks, goals, workers, git, integrations,
+  Telegram or access tokens, and no code goes to a computer of theirs. The AI that talks with them
+  only reads, without connected services or reference projects, and is told never to show code or
+  secrets. That last part is an instruction, not a wall: it reads the repository to answer, so
+  don't open a project to someone who must not learn what it does. Drafts it draws (D219) are shown
+  in a sandboxed frame where nothing from the AI runs or loads.
 - **Machines you add as workers.** A worker runs agents with the files and accounts of the
   person signed in on it. Add only machines you control.
 - **The coding AIs.** Agents run as Claude Code, Codex or Gemini CLI with an allow-list of tools. Worklyn is not a
@@ -68,6 +80,8 @@ reach.
 - Across networks you don't control, put the server behind HTTPS (a reverse proxy) or a VPN.
 - If teammates can reach your server, its built-in worker runs their tasks on your machine.
   Start with `WORKLYN_LOCAL_WORKER=false` if you don't want that.
+- Workspace connections (integrations) and reference projects reach agents of every member who
+  works there: connect accounts that see only what the whole team may see.
 - Keep `~/.worklyn` private and back it up; it holds the database and the encryption key.
 - Review goals before shipping, and keep pull requests (not direct pushes) for important
   branches.

@@ -209,7 +209,7 @@ export async function connectorRoutes(
           account: null,
         });
         await audit(
-          { db, orgId: done.orgId, actor: { type: 'user', id: done.userId } },
+          { db, orgId: done.orgId, actor: { type: 'user', id: done.userId }, projects: null },
           'account.service_connected',
           { type: 'connector', id: service.id },
           { name: service.name, auth: 'oauth' },
@@ -223,7 +223,12 @@ export async function connectorRoutes(
         done.url,
         done.credential.tokens.access_token,
       );
-      const scope = { db, orgId: done.orgId, actor: { type: 'user' as const, id: done.userId } };
+      const scope = {
+        db,
+        orgId: done.orgId,
+        actor: { type: 'user' as const, id: done.userId },
+        projects: null,
+      };
       const row = await saveConnector(db, {
         orgId: done.orgId,
         userId: done.userId,
@@ -536,7 +541,7 @@ export async function connectorRoutes(
         // Every change is on record: which tool, for which task, as whom (the person who asked).
         if (!isReadOnlyTool(tools.find((t) => t.name === name)!)) {
           await audit(
-            { db, orgId: run.orgId, actor: { type: 'user', id: requester } },
+            { db, orgId: run.orgId, actor: { type: 'user', id: requester }, projects: null },
             'connector.agent_write',
             { type: 'task', id: run.taskId },
             {

@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { ArrowLeft, BookOpen, Brain, GitBranch, MessageSquare, Network, Play } from 'lucide-react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Brain,
+  GitBranch,
+  MessageSquare,
+  Network,
+  Play,
+  Users,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Link, useNavigate, useParams } from 'react-router';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
@@ -7,6 +16,7 @@ import { MemoryPanel } from '@/components/projects/memory-panel';
 import { ProjectMapView } from '@/components/projects/project-map';
 import { SetupOnComputer } from '@/components/projects/setup-on-computer';
 import { AgentSetupCard } from '@/components/projects/project-setup-sheet';
+import { ProjectPeople } from '@/components/team/project-access';
 import { RunTaskSheet } from '@/components/tasks/run-task-sheet';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
@@ -28,7 +38,7 @@ export function ProjectDetailPage() {
   const projects = useProjects();
   const map = useProjectMap(id);
   const memories = useMemories(id);
-  const [tab, setTab] = useState<'map' | 'memory'>('map');
+  const [tab, setTab] = useState<'map' | 'memory' | 'people'>('map');
   const [running, setRunning] = useState(false);
   const project = projects.data?.find((p) => p.id === id);
   const readers = (projects.data ?? []).filter((p) => p.references.includes(id));
@@ -37,7 +47,11 @@ export function ProjectDetailPage() {
   const toReview = (memories.data ?? []).filter((m) => m.status === 'suggested').length;
 
   if (projects.isSuccess && !project) {
-    return <p className="text-sm text-muted-foreground">This project no longer exists.</p>;
+    return (
+      <p className="text-sm text-muted-foreground">
+        This project doesn’t exist, or you can’t open it.
+      </p>
+    );
   }
 
   return (
@@ -125,6 +139,7 @@ export function ProjectDetailPage() {
           [
             ['map', 'Map', Network],
             ['memory', 'Memory', Brain],
+            ...(isOwner ? [['people', 'People', Users] as const] : []),
           ] as const
         ).map(([key, label, Icon]) => (
           <button
@@ -168,8 +183,10 @@ export function ProjectDetailPage() {
             </p>
           )}
         </SpotlightCard>
-      ) : (
+      ) : tab === 'memory' ? (
         <MemoryPanel projectId={id} />
+      ) : (
+        <ProjectPeople projectId={id} />
       )}
 
       <RunTaskSheet open={running} onOpenChange={setRunning} projectId={id} />

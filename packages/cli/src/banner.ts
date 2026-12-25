@@ -19,7 +19,7 @@ const fit = (text: string, width: number) =>
  * The startup card, then the header of the log table under it:
  *
  *   ╭──────────────────────────────────────────────────╮
- *   │  Worklyn v0.3.0                   ready in 340ms │
+ *   │  Worklyn v0.4.0                   ready in 340ms │
  *   ├──────────────────────────────────────────────────┤
  *   │  Open        http://localhost:5690               │
  *   │  Data        C:\Users\me\.worklyn                │

@@ -51,6 +51,13 @@ import { m0047_assign_and_brief } from './migrations/0047_assign_and_brief.js';
 import { m0048_shadow_clone } from './migrations/0048_shadow_clone.js';
 import { m0049_clone_answers } from './migrations/0049_clone_answers.js';
 import { m0050_more_turns } from './migrations/0050_more_turns.js';
+import { m0051_project_access } from './migrations/0051_project_access.js';
+import { m0052_requests } from './migrations/0052_requests.js';
+import { m0053_request_drafts } from './migrations/0053_request_drafts.js';
+import { m0054_request_people } from './migrations/0054_request_people.js';
+import { m0055_request_needs } from './migrations/0055_request_needs.js';
+import { m0056_business_messages } from './migrations/0056_business_messages.js';
+import { m0057_clients } from './migrations/0057_clients.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -123,6 +130,13 @@ const MIGRATIONS = {
   '0048_shadow_clone': m0048_shadow_clone,
   '0049_clone_answers': m0049_clone_answers,
   '0050_more_turns': m0050_more_turns,
+  '0051_project_access': m0051_project_access,
+  '0052_requests': m0052_requests,
+  '0053_request_drafts': m0053_request_drafts,
+  '0054_request_people': m0054_request_people,
+  '0055_request_needs': m0055_request_needs,
+  '0056_business_messages': m0056_business_messages,
+  '0057_clients': m0057_clients,
 };
 
 const provider: MigrationProvider = {

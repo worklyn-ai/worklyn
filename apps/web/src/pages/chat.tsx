@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MessageSquarePlus, MessagesSquare, PanelLeft, Plus, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useParams, useNavigate } from 'react-router';
+import { Link, useParams, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { ChatPanel } from '@/components/chat/chat-panel';
 import { EmptyMark } from '@/components/effects/empty-mark';
@@ -47,7 +47,9 @@ function NoProjectYet() {
             New project
           </Button>
         ) : (
-          <p className="text-sm text-muted-foreground">Ask a workspace owner to add one.</p>
+          <p className="text-sm text-muted-foreground">
+            Ask a workspace owner to add one, or to let you open one.
+          </p>
         )}
       </motion.div>
       <div className="w-full max-w-xl">
@@ -162,9 +164,20 @@ export function ChatPage() {
             {...(!id && { emptyExtra: <WelcomeChecklist /> })}
             toolbarStart={
               current ? (
-                <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
-                  {current.projectName}
-                </span>
+                <>
+                  <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
+                    {current.projectName}
+                  </span>
+                  {current.requestId && (
+                    <Link
+                      to={`/requests/${current.requestId}`}
+                      className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <MessageSquarePlus className="size-3" />
+                      The request
+                    </Link>
+                  )}
+                </>
               ) : (
                 <Pick
                   size="sm"

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronsUpDown, KeyRound, LogOut, Moon, Star, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import { isBuilder } from '@worklyn/shared';
 import { ProfileSheet } from '@/components/accounts/profile-sheet';
 import {
   DropdownMenu,
@@ -44,7 +45,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{me.user.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {me.organization.name}
+                  {me.user.client ?? me.organization.name}
                 </span>
               </span>
               <ChevronsUpDown className="h-4 w-4 text-muted-foreground" />
@@ -69,10 +70,12 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
             <UserRound />
             Edit profile
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={openMyAccounts}>
-            <KeyRound />
-            Your accounts
-          </DropdownMenuItem>
+          {isBuilder(me.user.role) && (
+            <DropdownMenuItem onSelect={openMyAccounts}>
+              <KeyRound />
+              Your accounts
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setTheme(resolved === 'dark' ? 'light' : 'dark')}>
             {resolved === 'dark' ? <Sun /> : <Moon />}
             {resolved === 'dark' ? 'Light theme' : 'Dark theme'}

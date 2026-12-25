@@ -10,6 +10,11 @@ export interface Scope {
   db: Kysely<Database>;
   orgId: string;
   actor: { type: 'user' | 'system'; id: string | null };
+  /**
+   * The projects this person can open (D217); null: all. Required, so that code acting for
+   * someone can't forget it: use `scopeOf`, or null for Worklyn's own work.
+   */
+  projects: string[] | null;
 }
 
 export const newId = () => randomUUID();

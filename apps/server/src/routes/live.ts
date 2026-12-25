@@ -2,15 +2,25 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
+  isBuilder,
   workerInputSchema,
   workerUpdateSchema,
   type EnrolledWorker,
+  type LiveEvent,
   type Worker,
 } from '@worklyn/shared';
-import { requireScope, requireOwner } from '../http/auth-plugin.js';
+import { onlyAsks, requireOwner, requireScope } from '../http/auth-plugin.js';
 import type { LiveBus } from '../live/bus.js';
 import type { HubSocket, WorkerHub } from '../live/worker-hub.js';
+import {
+  opens,
+  projectOf,
+  projectsOf,
+  requestProjectsOf,
+  seesRequest,
+} from '../services/access.js';
 import { audit } from '../services/context.js';
+import { withoutBlock } from '../services/request-chat.js';
 import { taskAudience } from '../services/tasks.js';
 import {
   createRemoteWorker,
@@ -37,6 +47,81 @@ export async function liveRoutes(
     return audience;
   };
 
+  // Which project each task, goal and chat belongs to (D217): that never changes.
+  const projectOfEvent = new Map<string, string>();
+  const hiddenFrom = async (projects: string[], event: LiveEvent): Promise<boolean> => {
+    const [subject, id] =
+      'taskId' in event
+        ? (['task', event.taskId] as const)
+        : 'goalId' in event
+          ? (['goal', event.goalId] as const)
+          : 'conversationId' in event
+            ? (['conversation', event.conversationId] as const)
+            : 'requestId' in event
+              ? (['request', event.requestId] as const)
+              : [null, ''];
+    if (!subject) return false;
+    let project = projectOfEvent.get(id) ?? null;
+    if (!project) {
+      project = await projectOf(db, subject, id);
+      // Deleted by now: only its id is told, so lists refresh.
+      if (!project) return event.type.startsWith('execution.');
+      if (projectOfEvent.size > 5_000) projectOfEvent.clear();
+      projectOfEvent.set(id, project);
+    }
+    return !projects.includes(project);
+  };
+
+  /**
+   * What the page of a Business person (D218) or a client (D224) hears: their Inbox and answers,
+   * and the requests they can open. Never what agents do, nor the developers' notes at the end of an answer.
+   */
+  const forAsker = async (
+    event: LiveEvent,
+    me: string | null,
+    asks: string[] | null,
+  ): Promise<LiveEvent | null> => {
+    switch (event.type) {
+      case 'team.updated':
+        return event;
+      case 'inbox.updated':
+        return event.userId === me ? event : null;
+      case 'request.updated': {
+        const project = await projectOf(db, 'request', event.requestId);
+        return project && opens(asks, project) && (await seesRequest(db, me, event.requestId))
+          ? event
+          : null;
+      }
+      case 'chat.updated': {
+        const chat = await db
+          .selectFrom('conversations')
+          .select('created_by')
+          .where('id', '=', event.conversationId)
+          .executeTakeFirst();
+        return chat?.created_by === me ? event : null;
+      }
+      case 'execution.partial': {
+        const audience = await audienceOf(event.taskId);
+        return audience.kind === 'only' && audience.userId === me
+          ? { ...event, text: withoutBlock(event.text) }
+          : null;
+      }
+      default:
+        return null;
+    }
+  };
+  /** Someone removed meanwhile counts as well: they hear the least. */
+  const onlyAsksNow = async (userId: string | null) =>
+    !isBuilder(
+      (
+        await db
+          .selectFrom('users')
+          .select('role')
+          .where('id', '=', userId ?? '')
+          .executeTakeFirst()
+      )?.role,
+    );
+
   /** Server-sent events for the UI (one-way, cookie-authenticated, auto-reconnecting). */
   app.get('/api/events', async (request, reply) => {
     const scope = requireScope(request, db);
@@ -52,6 +137,8 @@ export async function liveRoutes(
     // A private chat's answer and activity only go to the person who asked (D76, D95).
     // Events are written in order, each after its visibility check.
     const me = scope.actor.id;
+    let projects = scope.projects;
+    let asker = onlyAsks(request);
     let queue = Promise.resolve();
     const unsubscribe = bus.subscribe(scope.orgId, (event) => {
       // A browser that reads slowly: skip live text (the next one carries all of it) rather
@@ -59,6 +146,17 @@ export async function liveRoutes(
       if (event.type === 'execution.partial' && res.writableLength > 256 * 1024) return;
       queue = queue
         .then(async () => {
+          // Someone's access changed: maybe this person's, from here on.
+          if (event.type === 'team.updated') {
+            asker = await onlyAsksNow(me);
+            projects = asker && me ? await requestProjectsOf(db, me) : await projectsOf(db, me);
+          }
+          if (asker) {
+            const told = await forAsker(event, me, projects);
+            if (told) res.write(`data: ${JSON.stringify(told)}\n\n`);
+            return;
+          }
+          if (projects && (await hiddenFrom(projects, event))) return;
           if (event.type === 'execution.event' || event.type === 'execution.partial') {
             const audience = await audienceOf(event.taskId);
             if (audience.kind === 'unknown') return;

@@ -12,6 +12,7 @@ import { createTestApp, setupOwnerSession, type TestApp } from './test-utils.js'
  * everything fails them by a wide margin.
  */
 const TASKS = 3000;
+const REQUESTS = 2000;
 const BUDGET_MS = 250;
 
 function createRepo(): string {
@@ -27,6 +28,7 @@ function createRepo(): string {
 describe('performance budgets (D157)', () => {
   let t: TestApp;
   let cookie: string;
+  let client: string;
   let sampleTask = '';
   const timings: Record<string, number> = {};
 
@@ -136,15 +138,82 @@ describe('performance budgets (D157)', () => {
         .execute();
     }
     sampleTask = 'task-01500';
+    // Requests of twenty clients and the team (D218, D224), each with a conversation.
+    const clients = Array.from({ length: 20 }, (_, i) => ({
+      id: `client-${i}`,
+      organization_id: org.id,
+      name: `Company ${i}`,
+      created_at: new Date(base).toISOString(),
+    }));
+    await db.insertInto('clients').values(clients).execute();
+    const requests = [];
+    const said = [];
+    for (let i = 0; i < REQUESTS; i += 1) {
+      const at = new Date(base + i * 60_000).toISOString();
+      requests.push({
+        id: `request-${i}`,
+        organization_id: org.id,
+        project_id: projectId,
+        client_id: i % 3 ? `client-${i % 20}` : null,
+        number: i + 1,
+        kind: 'feature',
+        title: `Need number ${i}`,
+        why: 'Because '.repeat(20),
+        done_when: '["It works"]',
+        due: null,
+        size: 'M',
+        dev_notes: '{}',
+        status: ['review', 'done', 'building', 'try'][i % 4]!,
+        conversation_id: null,
+        created_by: user.id,
+        created_at: at,
+        updated_at: at,
+      });
+      for (let n = 0; n < 10; n += 1) {
+        said.push({
+          id: `said-${i}-${n}`,
+          request_id: `request-${i}`,
+          kind: 'said',
+          actor_id: user.id,
+          text: 'Hello',
+          internal: n % 2,
+          created_at: at,
+        });
+      }
+    }
+    for (let i = 0; i < REQUESTS; i += 100) {
+      await db
+        .insertInto('requests')
+        .values(requests.slice(i, i + 100))
+        .execute();
+    }
+    for (let i = 0; i < said.length; i += 500) {
+      await db
+        .insertInto('request_events')
+        .values(said.slice(i, i + 500))
+        .execute();
+    }
+    const invited = await t.app.inject({
+      method: 'POST',
+      url: '/api/team/invites',
+      headers: { cookie },
+      payload: { role: 'client', client: 'Company 1', projectIds: [projectId] },
+    });
+    const joined = await t.app.inject({
+      method: 'POST',
+      url: `/api/invites/${invited.json<{ token: string }>().token}/accept`,
+      payload: { name: 'Cam', email: 'cam@example.com', password: 'a long password' },
+    });
+    client = joined.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
   }, 120_000);
 
   afterAll(() => t.close());
 
   /** Median of a few runs, after one warm-up. */
-  const time = async (url: string) => {
+  const time = async (url: string, as = cookie) => {
     const once = async () => {
       const start = performance.now();
-      const res = await t.app.inject({ method: 'GET', url, headers: { cookie } });
+      const res = await t.app.inject({ method: 'GET', url, headers: { cookie: as } });
       expect(res.statusCode).toBe(200);
       return performance.now() - start;
     };
@@ -152,7 +221,7 @@ describe('performance budgets (D157)', () => {
     const runs = [];
     for (let i = 0; i < 5; i += 1) runs.push(await once());
     runs.sort((a, b) => a - b);
-    timings[url] = Math.round(runs[2]!);
+    timings[as === cookie ? url : `client ${url}`] = Math.round(runs[2]!);
     return runs[2]!;
   };
 
@@ -182,6 +251,21 @@ describe('performance budgets (D157)', () => {
       headers: { cookie },
     });
     expect(approvals.json<unknown[]>().length).toBeGreaterThan(100);
+  });
+
+  it('lists and opens requests within budget, for the team and for a client', async () => {
+    for (const as of [cookie, client]) {
+      expect(await time('/api/requests', as)).toBeLessThan(BUDGET_MS);
+      expect(await time('/api/requests/request-1', as)).toBeLessThan(BUDGET_MS);
+    }
+    const seen = await t.app.inject({
+      method: 'GET',
+      url: '/api/requests',
+      headers: { cookie: client },
+    });
+    const theirs = seen.json<{ client: string }[]>();
+    expect(theirs.length).toBeGreaterThan(50);
+    expect(new Set(theirs.map((r) => r.client))).toEqual(new Set(['Company 1']));
   });
 
   it('opens a task and its log within budget', async () => {

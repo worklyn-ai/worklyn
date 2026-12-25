@@ -1,3 +1,4 @@
+import { idsIn } from '../services/access.js';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
@@ -369,6 +370,9 @@ export async function reviewRoutes(
       ])
       .where('goals.organization_id', '=', scope.orgId)
       .where('goals.status', 'in', ['awaiting_approval', 'completed'])
+      .$if(scope.projects !== null, (q) =>
+        q.where('goals.project_id', 'in', idsIn(scope.projects!)),
+      )
       .execute();
     const tasks = await db
       .selectFrom('tasks')
@@ -389,6 +393,9 @@ export async function reviewRoutes(
       .where('tasks.organization_id', '=', scope.orgId)
       .where('tasks.kind', '=', 'work')
       .where('tasks.status', 'in', ['review', 'merge_conflict'])
+      .$if(scope.projects !== null, (q) =>
+        q.where('tasks.project_id', 'in', idsIn(scope.projects!)),
+      )
       .execute();
 
     const items: Approval[] = [

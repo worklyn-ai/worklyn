@@ -1,3 +1,4 @@
+import { canOpen } from './access.js';
 import type { MyFolder, ProjectSource } from '@worklyn/shared';
 import { git } from '@worklyn/worker';
 import { HttpError } from '../http/errors.js';
@@ -160,5 +161,7 @@ export async function myFolders(scope: Scope): Promise<Record<string, string>> {
     .where('project_folders.user_id', '=', scope.actor.id)
     .where('projects.organization_id', '=', scope.orgId)
     .execute();
-  return Object.fromEntries(rows.map((r) => [r.project_id, r.folder]));
+  return Object.fromEntries(
+    rows.filter((r) => canOpen(scope, r.project_id)).map((r) => [r.project_id, r.folder]),
+  );
 }

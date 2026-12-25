@@ -57,6 +57,8 @@ jobs:
       # The Inbox counts and groups in SQL, so it runs on both databases too (D204).
       - run: pnpm --filter "@worklyn/server^..." build
       - run: pnpm --filter @worklyn/server exec vitest run src/inbox.test.ts
+      # Requests, clients and project access too: their rules and numbering live in SQL (D217–D224).
+      - run: pnpm --filter @worklyn/server exec vitest run --no-file-parallelism src/requests.test.ts src/project-access.test.ts
 
   # The publishable package works from a clean install (npx worklyn).
   package:

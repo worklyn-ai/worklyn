@@ -1,3 +1,4 @@
+import { canOpen } from './access.js';
 import {
   LIMITS_ENGINES,
   type PlanLimit,
@@ -13,6 +14,7 @@ import type { Scope } from './context.js';
 /** At most this many runs are read for one view (months of a busy team). */
 const MAX_RUNS = 20_000;
 const TOP = 8;
+const HIDDEN = 'A project you can’t open';
 
 interface Row {
   task_id: string;
@@ -146,6 +148,13 @@ export async function readUsage(
     tokens_in: num(r.tokens_in),
     tokens_out: num(r.tokens_out),
     requester: (r.requester as string | null) ?? null,
+    // Their own AI account paid for it, so it still counts; what it was stays hidden (D217).
+    ...(!canOpen(scope, r.project_id) && {
+      task_id: '',
+      title: HIDDEN,
+      project_id: '',
+      project_name: HIDDEN,
+    }),
   }));
 
   const team = query.view === 'team';

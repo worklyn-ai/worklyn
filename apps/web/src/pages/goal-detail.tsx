@@ -279,6 +279,7 @@ export function GoalDetailPage() {
         {g.status !== 'shipped' && (
           <div className="mt-4">
             <RunsOn
+              projectId={g.projectId}
               value={g.assigneeId}
               askedBy={g.createdBy}
               pending={assign.isPending}

@@ -82,11 +82,19 @@ export function useLiveEvents(enabled: boolean) {
           // Which AIs are online, and the workspace's choice (D96).
           invalidate(['ai']);
           break;
+        case 'team.updated':
+          // Which projects can be opened may have changed, and with it every list (D217).
+          void qc.invalidateQueries();
+          break;
         case 'limits.updated':
           invalidate(['plan-limits']);
           break;
         case 'chat.updated':
           invalidate(['conversations']);
+          break;
+        case 'request.updated':
+          invalidate(['requests']);
+          invalidate(automationKeys.inbox);
           break;
         case 'automations.updated':
           invalidate(automationKeys.all);

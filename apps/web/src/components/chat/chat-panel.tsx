@@ -67,6 +67,12 @@ import {
   useTaskAction,
   useTaskEvents,
 } from '@/lib/queries';
+import { useStopAnswer } from '@/lib/requests';
+import type { DraftChip, RequestDraftCard } from '@/components/requests/request-draft-card';
+import type {
+  ExistingRequestCard,
+  RequestSplitCard,
+} from '@/components/requests/request-split-card';
 import { useSlashMenu } from './slash-menu';
 import { cn } from '@/lib/utils';
 import { ComposerFiles, MessageAttachments, useComposerFiles } from './attachments';
@@ -74,6 +80,14 @@ import { Markdown } from './markdown';
 import { useAgentDirectory } from '@/lib/agent-directory';
 import { Pick } from '@/components/ui/select';
 import { RunsOn } from '@/components/people/runs-on';
+
+/** What only a chat that asks for work shows (D218, D219); its page brings them along. */
+export interface AskingCards {
+  Request: typeof RequestDraftCard;
+  Draft: typeof DraftChip;
+  Split: typeof RequestSplitCard;
+  Existing: typeof ExistingRequestCard;
+}
 
 type WorkRole = Exclude<AgentRole, 'manager'>;
 const WORK_ROLES: WorkRole[] = ['backend', 'frontend', 'architect', 'qa'];
@@ -85,11 +99,32 @@ const VERBS: Record<string, string> = {
   PowerShell: 'Running',
 };
 
+/** True after a while without a word: a busy computer, or none is on. */
+function useSlow(waiting: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setSlow(true), 30_000);
+    return () => clearTimeout(t);
+  }, [waiting]);
+  return waiting && slow;
+}
+
 /** While an agent writes its answer: what it is looking at, live. */
-function PendingReply({ taskId, onStop }: { taskId: string; onStop: () => void }) {
+function PendingReply({
+  taskId,
+  onStop,
+  asking,
+}: {
+  taskId: string;
+  onStop: () => void;
+  asking: boolean;
+}) {
   const live = useLiveText(taskId);
   useEffect(() => () => clearLiveText(taskId), [taskId]);
-  const events = useTaskEvents(taskId).data?.events ?? [];
+  // Someone asking for work (D218) isn't shown what the agent reads.
+  const events = useTaskEvents(taskId, !asking).data?.events ?? [];
+  const slow = useSlow(asking && !live);
   const tools = events.flatMap((e) =>
     e.event.type === 'tool_use'
       ? [`${VERBS[e.event.tool] ?? e.event.tool} ${e.event.summary}`]
@@ -136,7 +171,13 @@ function PendingReply({ taskId, onStop }: { taskId: string; onStop: () => void }
             animate={{ opacity: [0.4, 1, 0.4] }}
             transition={{ duration: 1.4, repeat: Infinity }}
           >
-            {tools.length ? 'Reading the code…' : 'Thinking…'}
+            {asking
+              ? slow
+                ? 'Still working on it. You can close this page, the answer stays here…'
+                : 'Looking into it…'
+              : tools.length
+                ? 'Reading the code…'
+                : 'Thinking…'}
           </motion.span>
           {stop}
         </div>
@@ -160,7 +201,12 @@ function PendingReply({ taskId, onStop }: { taskId: string; onStop: () => void }
 
 type WorkProposal = Exclude<
   ChatProposal,
-  { kind: 'agent' } | { kind: 'automation' } | { kind: 'choices' }
+  | { kind: 'agent' }
+  | { kind: 'automation' }
+  | { kind: 'choices' }
+  | { kind: 'request' }
+  | { kind: 'split' }
+  | { kind: 'existing' }
 >;
 
 /** An agent the assistant drafted (D100): reviewed in the agent form before it exists. */
@@ -242,9 +288,11 @@ function AgreedPlan({ plan }: { plan: Plan }) {
 
 function ProposalCard({
   conversationId,
+  projectId,
   message,
 }: {
   conversationId: string;
+  projectId: string;
   message: ChatMessage;
 }) {
   const accept = useAcceptProposal(conversationId);
@@ -407,7 +455,7 @@ function ProposalCard({
         </ul>
       )}
       <div className="mt-3">
-        <RunsOn value={assignee} askedBy={me} onChange={setAssignee} />
+        <RunsOn projectId={projectId} value={assignee} askedBy={me} onChange={setAssignee} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={accept.isPending} onClick={() => create()}>
@@ -621,12 +669,26 @@ const MessageRow = memo(function MessageRow({
   myId,
   onStop,
   latest = false,
+  asking = false,
+  newestDraft = false,
+  sentBefore = false,
+  draftNote = null,
+  onDraft,
+  cards,
 }: {
   conversationId: string;
   projectId: string;
   m: ChatMessage;
   /** The newest message: a question card on it can still be answered (D174). */
   latest?: boolean;
+  /** A chat that asks for work (D218), and whether this is its newest request. */
+  asking?: boolean;
+  newestDraft?: boolean;
+  sentBefore?: boolean;
+  /** The confirmed draft's name; '' when none of the chat's drafts is confirmed (D219). */
+  draftNote?: string | null;
+  onDraft?: ((id: string) => void) | undefined;
+  cards?: AskingCards | undefined;
   /** The question this answers, when it can be repeated on a schedule (D111). */
   question: string | null;
   myId: string | undefined;
@@ -714,7 +776,7 @@ const MessageRow = memo(function MessageRow({
     );
   }
   if (m.status === 'pending' && m.taskId) {
-    return <PendingReply taskId={m.taskId} onStop={() => onStop(m.taskId!)} />;
+    return <PendingReply taskId={m.taskId} asking={asking} onStop={() => onStop(m.taskId!)} />;
   }
   return (
     <div className="flex gap-3">
@@ -727,15 +789,37 @@ const MessageRow = memo(function MessageRow({
           </p>
         )}
         {m.content && <Markdown text={m.content} />}
+        {m.draft && cards && onDraft && <cards.Draft draft={m.draft} onOpen={onDraft} />}
         {m.proposal &&
           (m.proposal.kind === 'choices' ? (
             <ChoicesCard conversationId={conversationId} message={m} active={latest} />
+          ) : m.proposal.kind === 'request' ? (
+            cards && (
+              <cards.Request
+                conversationId={conversationId}
+                message={m}
+                latest={newestDraft}
+                sentBefore={sentBefore}
+                draftNote={draftNote}
+              />
+            )
+          ) : m.proposal.kind === 'split' ? (
+            cards && (
+              <cards.Split
+                conversationId={conversationId}
+                message={m}
+                latest={newestDraft}
+                draftNote={draftNote}
+              />
+            )
+          ) : m.proposal.kind === 'existing' ? (
+            cards && <cards.Existing number={m.proposal.number} />
           ) : m.proposal.kind === 'agent' ? (
             <AgentProposalCard message={m} />
           ) : m.proposal.kind === 'automation' ? (
             <AutomationProposalCard message={m} projectId={projectId} />
           ) : (
-            <ProposalCard conversationId={conversationId} message={m} />
+            <ProposalCard conversationId={conversationId} projectId={projectId} message={m} />
           ))}
         {m.run && (
           <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
@@ -766,6 +850,11 @@ export interface ChatPanelProps {
   projectName?: string;
   /** A task's own chat. */
   taskId?: string | null;
+  /** Asking for work in plain words (D218): no code, no machines, no AI to pick. */
+  asking?: boolean;
+  /** Show a draft the AI drew (D219). */
+  onDraft?: (id: string) => void;
+  cards?: AskingCards;
   onConversation?: (id: string) => void;
   /** Shown at the start of the composer's toolbar (e.g. the project of a new chat). */
   toolbarStart?: React.ReactNode;
@@ -774,6 +863,12 @@ export interface ChatPanelProps {
   className?: string;
 }
 
+const ASK_SUGGESTIONS = [
+  'What can it do today?',
+  'What would you improve first?',
+  'I have an idea, draw it for me',
+  'Something is not working',
+];
 const SUGGESTIONS = [
   'Explain how this project is structured',
   'Where is the main business logic?',
@@ -785,6 +880,9 @@ export function ChatPanel({
   projectId,
   projectName,
   taskId = null,
+  asking = false,
+  onDraft,
+  cards,
   onConversation,
   toolbarStart,
   emptyExtra,
@@ -799,9 +897,14 @@ export function ChatPanel({
   const send = useSendMessage();
   const cancel = useTaskAction('cancel');
   const { mutate: cancelRun } = cancel;
-  const stopRun = useCallback((id: string) => cancelRun(id), [cancelRun]);
+  const { mutate: stopAnswer } = useStopAnswer();
+  const stopRun = useCallback(
+    (id: string) => (asking && conversationId ? stopAnswer(conversationId) : cancelRun(id)),
+    [asking, cancelRun, conversationId, stopAnswer],
+  );
   // Unsent text is kept per conversation, so a reload or an outage doesn't lose it (D94).
-  const draftKey = (id: string | null) => id ?? `new:${projectId}:${taskId ?? ''}`;
+  const draftKey = (id: string | null) =>
+    id ?? `new:${projectId}:${asking ? 'request' : (taskId ?? '')}`;
   const [draftFor, setDraftFor] = useState(draftKey(conversationId));
   const [text, setText] = useState(() => readDraft(draftKey(conversationId)));
   if (draftFor !== draftKey(conversationId)) {
@@ -814,7 +917,7 @@ export function ChatPanel({
   };
   const [mode, setMode] = useState<'ask' | 'change'>('ask');
   // A chat that designs an agent or an automation only refines its draft.
-  const purpose = conv.data?.conversation.purpose ?? 'chat';
+  const purpose = conv.data?.conversation.purpose ?? (asking ? 'request' : 'chat');
   const designing = purpose !== 'chat';
   // The AI that answers (D96): the chat's own pick, or for a new chat your last pick.
   const setChatAi = useSetConversationAi();
@@ -825,7 +928,7 @@ export function ChatPanel({
     if (conversationId) setChatAi.mutate({ id: conversationId, ai });
     else setNewChatAi(ai);
   };
-  const workspaceAi = useAiOverview().data;
+  const workspaceAi = useAiOverview(!asking).data;
   // A role, or "agent:<id>" for a custom agent (D73).
   const [role, setRole] = useState<string>('manager');
   const directory = useAgentDirectory();
@@ -859,7 +962,13 @@ export function ChatPanel({
     let id = conversationId;
     try {
       if (!id) {
-        id = (await create.mutateAsync({ projectId, taskId })).id;
+        id = (
+          await create.mutateAsync({
+            projectId,
+            taskId,
+            ...(asking && { purpose: 'request' }),
+          })
+        ).id;
         onConversation?.(id);
       }
       updateText('', draftKey(id));
@@ -875,7 +984,7 @@ export function ChatPanel({
           ...(chosenAgent && { agentId: chosenAgent.id }),
           attachmentIds: files,
           // A new chat starts with the AI picked before it existed.
-          ...(!conversationId && { ai: newChatAi }),
+          ...(!conversationId && !asking && { ai: newChatAi }),
         },
       });
       if (mode === 'change') setMode('ask');
@@ -896,17 +1005,29 @@ export function ChatPanel({
   };
 
   const pendingTask = messages.find((m) => m.status === 'pending')?.taskId ?? null;
-  const placeholder = designing
-    ? `Tell the AI what to change in the ${purpose} draft…`
-    : taskId
-      ? mode === 'change'
-        ? 'Tell the agent what to change…'
-        : 'Ask about this task…'
-      : mode === 'change'
-        ? role === 'manager'
-          ? 'Describe the change: the Manager plans it into tasks for you to approve…'
-          : 'Describe the change for an agent to make…'
-        : `Ask about ${projectName ?? 'this project'}…`;
+  const newestDraft = asking
+    ? messages.findLast((m) => m.proposal?.kind === 'request' || m.proposal?.kind === 'split')?.id
+    : undefined;
+  const sentBefore = asking && messages.some((m) => m.proposalResult?.requestId);
+  const confirmed = messages.find((m) => m.draft?.confirmed)?.draft;
+  const draftNote = confirmed
+    ? `${confirmed.title}, version ${confirmed.version}`
+    : messages.some((m) => m.draft)
+      ? ''
+      : null;
+  const placeholder = asking
+    ? 'Say what you need, in your own words…'
+    : designing
+      ? `Tell the AI what to change in the ${purpose} draft…`
+      : taskId
+        ? mode === 'change'
+          ? 'Tell the agent what to change…'
+          : 'Ask about this task…'
+        : mode === 'change'
+          ? role === 'manager'
+            ? 'Describe the change: the Manager plans it into tasks for you to approve…'
+            : 'Describe the change for an agent to make…'
+          : `Ask about ${projectName ?? 'this project'}…`;
 
   return (
     <div className={cn('relative flex min-h-0 flex-col', className)}>
@@ -917,17 +1038,21 @@ export function ChatPanel({
               <AgentAvatar role="manager" size={56} badge={false} />
               <div>
                 <p className="text-lg font-semibold">
-                  {taskId
-                    ? 'Talk to this task'
-                    : `Ask anything about ${projectName ?? 'this project'}`}
+                  {asking
+                    ? 'What do you need?'
+                    : taskId
+                      ? 'Talk to this task'
+                      : `Ask anything about ${projectName ?? 'this project'}`}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  An agent reads the code and answers. Switch to “Make changes” to have work done.
+                  {asking
+                    ? 'The AI knows the product. Think an idea through, see it as a draft, and send it to the developers.'
+                    : 'An agent reads the code and answers. Switch to “Make changes” to have work done.'}
                 </p>
               </div>
               {!taskId && (
                 <div className="flex flex-wrap justify-center gap-2">
-                  {SUGGESTIONS.map((s) => (
+                  {(asking ? ASK_SUGGESTIONS : SUGGESTIONS).map((s) => (
                     <button
                       key={s}
                       type="button"
@@ -957,6 +1082,12 @@ export function ChatPanel({
                   : null
               }
               myId={me.data?.user.id}
+              asking={asking}
+              newestDraft={m.id === newestDraft}
+              sentBefore={sentBefore}
+              draftNote={draftNote}
+              onDraft={onDraft}
+              cards={cards}
               onStop={stopRun}
             />
           ))}
@@ -1071,18 +1202,20 @@ export function ChatPanel({
                 </button>
               ))}
             </div>
-            <AiPicker
-              value={chatAi}
-              onChange={pickAi}
-              title="AI for this chat"
-              automatic={
-                workspaceAi?.choice.engine
-                  ? `The workspace's: ${aiLabel(workspaceAi.choice)}`
-                  : workspaceAi?.automatic
-                    ? `Now ${ENGINES[workspaceAi.automatic].name}`
-                    : 'Whatever each machine has'
-              }
-            />
+            {!asking && (
+              <AiPicker
+                value={chatAi}
+                onChange={pickAi}
+                title="AI for this chat"
+                automatic={
+                  workspaceAi?.choice.engine
+                    ? `The workspace's: ${aiLabel(workspaceAi.choice)}`
+                    : workspaceAi?.automatic
+                      ? `Now ${ENGINES[workspaceAi.automatic].name}`
+                      : 'Whatever each machine has'
+                }
+              />
+            )}
             {mode === 'change' && !taskId && !designing && (
               <Pick
                 size="sm"
@@ -1105,7 +1238,7 @@ export function ChatPanel({
                 <button
                   type="button"
                   aria-label="Stop the answer"
-                  onClick={() => cancel.mutate(pendingTask)}
+                  onClick={() => stopRun(pendingTask)}
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
@@ -1125,7 +1258,9 @@ export function ChatPanel({
           </div>
         </div>
         <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">
-          Runs on your machine first, with its AI account. Agents can make mistakes.
+          {asking
+            ? 'The AI can make mistakes. Developers get nothing before you press Send to developers.'
+            : 'Runs on your machine first, with its AI account. Agents can make mistakes.'}
         </p>
       </div>
     </div>

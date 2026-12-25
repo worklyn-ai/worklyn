@@ -1,3 +1,4 @@
+import { opens, projectsOf } from '../services/access.js';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -130,6 +131,7 @@ export async function gitRoutes(
     // Reference projects (D163): a worker running a task in a project that reads this one may
     // fetch it (never push to it: pushing below still needs a task branch of its own here).
     const readsAsReference = async () =>
+      opens(await projectsOf(db, worker.owner_user_id), project.id) &&
       !!(await db
         .selectFrom('executions')
         .innerJoin('tasks', 'tasks.id', 'executions.task_id')

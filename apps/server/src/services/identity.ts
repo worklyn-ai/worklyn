@@ -45,6 +45,11 @@ export async function setupOwner(
       password_hash: passwordHash,
       role: 'owner',
       avatar_id: null,
+      all_projects: 1,
+      can_decide: 0,
+      request_news: 'all',
+      ai_language: null,
+      client_id: null,
       created_at: now,
       updated_at: now,
     };
@@ -69,7 +74,7 @@ export async function setupOwner(
       )
       .execute();
 
-    const scope: Scope = { db: trx, orgId, actor: { type: 'user', id: user.id } };
+    const scope: Scope = { db: trx, orgId, actor: { type: 'user', id: user.id }, projects: null };
     await audit(
       scope,
       'setup.completed',
@@ -124,13 +129,16 @@ export async function resolveSession(db: Kysely<Database>, token: string): Promi
     .selectFrom('sessions')
     .innerJoin('users', 'users.id', 'sessions.user_id')
     .innerJoin('organizations', 'organizations.id', 'users.organization_id')
+    .leftJoin('clients', 'clients.id', 'users.client_id')
     .select([
+      'clients.name as client',
       'sessions.expires_at',
       'users.id as userId',
       'users.name as userName',
       'users.email',
       'users.role',
       'users.avatar_id',
+      'users.can_decide',
       'organizations.id as orgId',
       'organizations.name as orgName',
     ])
@@ -145,12 +153,15 @@ export async function loadMe(db: Kysely<Database>, userId: string): Promise<Me> 
   const row = await db
     .selectFrom('users')
     .innerJoin('organizations', 'organizations.id', 'users.organization_id')
+    .leftJoin('clients', 'clients.id', 'users.client_id')
     .select([
+      'clients.name as client',
       'users.id as userId',
       'users.name as userName',
       'users.email',
       'users.role',
       'users.avatar_id',
+      'users.can_decide',
       'organizations.id as orgId',
       'organizations.name as orgName',
     ])
@@ -169,6 +180,8 @@ function toMe(row: {
   email: string;
   role: Me['user']['role'];
   avatar_id: string | null;
+  can_decide: number;
+  client: string | null;
   orgId: string;
   orgName: string;
 }): Me {
@@ -178,7 +191,9 @@ function toMe(row: {
       name: row.userName,
       email: row.email,
       role: row.role,
+      canDecide: row.role === 'owner' || Number(row.can_decide) === 1,
       avatarUrl: avatarUrl(row.avatar_id),
+      client: row.client,
     },
     organization: { id: row.orgId, name: row.orgName },
   };

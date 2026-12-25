@@ -78,6 +78,8 @@ import {
 import { postTaskResult } from './services/chat-results.js';
 import { alertSettled } from './services/work-alerts.js';
 import { referencesFor } from './services/references.js';
+import { requestRoutes } from './routes/requests.js';
+import { requestWorkMoved } from './services/requests.js';
 
 export interface AppOptions {
   db: Kysely<Database>;
@@ -126,6 +128,8 @@ export interface AppOptions {
   telegramApi?: TelegramApi;
   /** Wait between Telegram polls that came back empty (tests use a short one). */
   telegramIdleMs?: number;
+  /** Told every route as it is added (tests check that each one is covered). */
+  onRoute?: (url: string, methods: string[]) => void;
 }
 
 /** Where Worklyn is published behind a proxy (D154): its public URL and https on extra names. */
@@ -144,6 +148,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     bodyLimit: 1024 * 1024,
     trustProxy: options.trustProxy ?? false,
   });
+  if (options.onRoute) app.addHook('onRoute', (r) => options.onRoute!(r.url, [r.method].flat()));
   // First, before anything else answers: refuse unknown host names, then harden responses.
   if (options.allowedHosts) registerHostCheck(app, options.allowedHosts);
   registerSecurityHeaders(app);
@@ -244,7 +249,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       .where('tasks.id', '=', taskId)
       .executeTakeFirst();
     if (!row || row.kind !== 'work' || row.status !== 'review' || row.auto_merge !== 1) return;
-    const scope = { db, orgId: row.organization_id, actor: { type: 'system' as const, id: null } };
+    const scope = {
+      db,
+      orgId: row.organization_id,
+      actor: { type: 'system' as const, id: null },
+      projects: null,
+    };
     // Changes to agent settings, instructions or CI always wait for a person.
     const held = await repos
       .changedFiles(row.project_id, row.goal_branch, row.branch)
@@ -282,6 +292,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   bus.onAny((_, event) => {
     if (event.type === 'task.updated' || event.type === 'goal.updated') flowSync.poke();
   });
+  // Finished work may be what someone asked for (D218): its developer says where to try it.
+  bus.onAny((_, event) => {
+    if (event.type !== 'task.updated' && event.type !== 'goal.updated') return;
+    requestWorkMoved(db, bus, event).catch((err: unknown) =>
+      log.warn('Could not follow the work of a request', {
+        reason: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  });
   app.addHook('onReady', async () => flowSync.start());
   app.addHook('onClose', async () => flowSync.stop());
   hub.flowFor = async (executionId, orgId, userId) =>
@@ -291,7 +310,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   hub.connectorsFor = (run) => connectorsForRun(db, secrets, run);
   hub.secretsFor = (projectId) => projectSecretsEnv(db, secrets, projectId);
   // Reference projects (D163): read-only copies of other projects for the agent.
-  hub.referencesFor = (projectId) => referencesFor(db, repos, projectId);
+  hub.referencesFor = (projectId, ownerUserId) => referencesFor(db, repos, projectId, ownerUserId);
   hub.prepareAssignment = async (a) => {
     // Chat answers read the code as of the last couple of minutes; work starts from the
     // latest (D95), i.e. a fetch at most half a minute old, so tasks starting close together
@@ -383,7 +402,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     pluginSkills: (orgId) => hub.pluginSkills(orgId),
   });
   await app.register(teamRoutes, { db, hub, bus });
-  await app.register(chatRoutes, { db, bus, dispatch: () => void hub.dispatch() });
+  await app.register(chatRoutes, {
+    db,
+    bus,
+    dispatch: () => void hub.dispatch(),
+    cancel: (id) => hub.cancel(id),
+  });
+  await app.register(requestRoutes, { db, bus, dispatch: () => void hub.dispatch() });
   await app.register(memoryRoutes, { db, repos, hub });
   await app.register(attachmentRoutes, { db, dataDir });
   await app.register(profileRoutes, { db, dataDir });

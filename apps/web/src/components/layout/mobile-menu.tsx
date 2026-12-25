@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { LayoutGroup } from 'motion/react';
 import { Menu } from 'lucide-react';
 import { useLocation } from 'react-router';
-import { SidebarNav } from '@/components/layout/app-sidebar';
+import type { SidebarMenu } from '@/components/layout/app-sidebar';
 import { Logo } from '@/components/layout/logo';
 import { UpdateNote } from '@/components/layout/update-note';
 import { UserMenu } from '@/components/layout/user-menu';
@@ -10,12 +10,20 @@ import { StatusPill } from '@/components/status-pill';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import type { ServerStatus } from '@/hooks/use-health';
 import { useMyAccountsOpen } from '@/lib/accounts';
-import { useApprovals } from '@/lib/queries';
 
 /** The sidebar on a phone (D200): the same menu, sliding in from a button in the top bar. */
-export function MobileMenu({ status, version }: { status: ServerStatus; version?: string }) {
+export function MobileMenu({
+  status,
+  version,
+  nav: Nav,
+  waiting,
+}: {
+  status: ServerStatus;
+  version?: string;
+  nav: SidebarMenu;
+  waiting: number;
+}) {
   const [open, setOpen] = useState(false);
-  const waiting = useApprovals().data?.length ?? 0;
   // Going somewhere closes it, however it happened: a link, the back button, a new chat.
   const { key } = useLocation();
   const [shownAt, setShownAt] = useState(key);
@@ -64,7 +72,7 @@ export function MobileMenu({ status, version }: { status: ServerStatus; version?
         </div>
         {/* Its own group: the highlight must not fly over from the hidden sidebar's. */}
         <LayoutGroup id="mobile-menu">
-          <SidebarNav roomy />
+          <Nav roomy />
         </LayoutGroup>
         <div className="flex flex-col gap-2 border-t pt-3">
           <div className="px-2">

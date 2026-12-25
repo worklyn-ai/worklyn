@@ -57,9 +57,14 @@ export type LoginInput = z.input<typeof loginInputSchema>;
 /**
  * Workspace roles (D63). Owners run the workspace: projects, workers, integrations, the team,
  * and shipping to the real remote. Members do the day-to-day work: goals, plans and reviews.
+ * Business people (D218) ask for work in plain words and try the result; they never see code.
+ * Clients (D224) ask with a form from outside the team, and see only their company's requests.
  */
-export const userRoleSchema = z.enum(['owner', 'member']);
+export const userRoleSchema = z.enum(['owner', 'member', 'business', 'client']);
 export type UserRole = z.infer<typeof userRoleSchema>;
+
+/** Works with the code; the others only ask for work. */
+export const isBuilder = (role: UserRole | undefined) => role === 'owner' || role === 'member';
 
 export const meSchema = z.object({
   user: z.object({
@@ -67,8 +72,12 @@ export const meSchema = z.object({
     name: z.string(),
     email: z.string(),
     role: userRoleSchema,
+    /** Reviews requests (a member), or approves large ones (Business) (D218). */
+    canDecide: z.boolean(),
     /** The profile photo, or null to show initials (D93). */
     avatarUrl: z.string().nullable(),
+    /** A client's company (D224). */
+    client: z.string().nullable(),
   }),
   organization: z.object({ id: z.string(), name: z.string() }),
 });
@@ -230,7 +239,13 @@ export const teamMemberSchema = z.object({
   name: z.string(),
   email: z.string(),
   role: userRoleSchema,
+  /** Reviews requests (a member), or approves large ones (Business) (D218). */
+  canDecide: z.boolean(),
   avatarUrl: z.string().nullable(),
+  /** A client's company (D224). */
+  client: z.string().nullable(),
+  /** The projects they can open (D217); null: all. Told to owners only. */
+  projectIds: z.array(z.string()).nullable().optional(),
   createdAt: z.string(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
@@ -238,6 +253,9 @@ export type TeamMember = z.infer<typeof teamMemberSchema>;
 export const pendingInviteSchema = z.object({
   id: z.string(),
   role: userRoleSchema,
+  client: z.string().nullable(),
+  /** The projects it opens (D217); null: all. Told to owners only. */
+  projectIds: z.array(z.string()).nullable().optional(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
   expiresAt: z.string(),
@@ -247,10 +265,41 @@ export type PendingInvite = z.infer<typeof pendingInviteSchema>;
 export const teamSchema = z.object({
   members: z.array(teamMemberSchema),
   invites: z.array(pendingInviteSchema),
+  /** Messages each Business person may send the AI in 24 hours (D223); null: no limit. */
+  businessMessages: z.number().int().nullable(),
 });
 export type Team = z.infer<typeof teamSchema>;
 
-export const inviteInputSchema = z.object({ role: userRoleSchema.default('member') });
+export const BUSINESS_MESSAGES = [30, 60, 100] as const;
+export const businessMessagesSchema = z.object({
+  limit: z
+    .number()
+    .nullable()
+    .refine(
+      (n) => n === null || (BUSINESS_MESSAGES as readonly number[]).includes(n),
+      'Pick one of the limits',
+    ),
+});
+
+/** Which projects someone can open (D217): null = all of them, also new ones. */
+const projectChoiceSchema = z.array(z.string().max(64)).max(1000).nullable();
+
+export const inviteInputSchema = z
+  .object({
+    role: userRoleSchema.default('member'),
+    projectIds: projectChoiceSchema.default(null),
+    /** The company a client is from (D224): one that is here already, or a new one. */
+    client: z.string().trim().max(80).default(''),
+  })
+  .refine((i) => i.role !== 'client' || i.client, {
+    path: ['client'],
+    message: 'Say which company they are from',
+  })
+  // Someone from outside never gets every project, and new ones, by default.
+  .refine((i) => i.role !== 'client' || i.projectIds?.length, {
+    path: ['projectIds'],
+    message: 'Pick at least one project for a client',
+  });
 export type InviteInput = z.input<typeof inviteInputSchema>;
 
 /** Returned once when an invite is created; only the link can be shared. */
@@ -260,6 +309,7 @@ export type CreatedInvite = z.infer<typeof createdInviteSchema>;
 export const invitePreviewSchema = z.object({
   organizationName: z.string(),
   role: userRoleSchema,
+  client: z.string().nullable(),
   invitedBy: z.string().nullable(),
 });
 export type InvitePreview = z.infer<typeof invitePreviewSchema>;
@@ -271,7 +321,13 @@ export const inviteAcceptSchema = z.object({
 });
 export type InviteAcceptInput = z.input<typeof inviteAcceptSchema>;
 
-export const memberUpdateSchema = z.object({ role: userRoleSchema });
+export const memberUpdateSchema = z.object({
+  role: userRoleSchema.optional(),
+  canDecide: z.boolean().optional(),
+});
+
+/** Change which projects a member can open (D217). */
+export const memberProjectsSchema = z.object({ projectIds: projectChoiceSchema });
 
 /* ---------- Projects ---------- */
 

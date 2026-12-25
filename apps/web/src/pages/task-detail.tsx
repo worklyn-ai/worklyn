@@ -344,6 +344,7 @@ export function TaskDetailPage() {
           {t.kind === 'work' && !['merged', 'accepted', 'cancelled'].includes(t.status) && (
             <div className="mt-3">
               <RunsOn
+                projectId={t.projectId}
                 value={t.assignedHere ? t.assigneeId : null}
                 askedBy={t.askedBy}
                 inheritedLabel={

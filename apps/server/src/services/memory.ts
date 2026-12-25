@@ -1,3 +1,4 @@
+import { canOpen } from './access.js';
 import type { Kysely } from 'kysely';
 import type { Database, MemoriesTable } from '@worklyn/db';
 import {
@@ -91,7 +92,7 @@ async function getMemory(scope: Scope, id: string): Promise<Memory> {
     .where('memories.organization_id', '=', scope.orgId)
     .where('memories.id', '=', id)
     .executeTakeFirst();
-  if (!row) throw notFound('Memory');
+  if (!row || !canOpen(scope, row.project_id)) throw notFound('Memory');
   return toDto(row as Row);
 }
 

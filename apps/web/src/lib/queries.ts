@@ -91,6 +91,8 @@ import type {
   ProjectSource,
   ChatChanges,
 } from '@worklyn/shared';
+import { isBuilder } from '@worklyn/shared';
+import { clearDrafts } from '@/lib/drafts';
 import { api, ApiRequestError } from '@/lib/api';
 import { forgetSetupToken, setupToken } from '@/lib/setup-token';
 import { queueWelcome } from '@/lib/welcome';
@@ -296,13 +298,15 @@ export function useProjectMap(projectId: string) {
 
 /* ---------- Chat (D69) ---------- */
 
-export function useConversations(filter: { projectId?: string } = {}) {
+export function useConversations(filter: { projectId?: string; requests?: boolean } = {}) {
   return useQuery({
-    queryKey: ['conversations', 'list', filter.projectId ?? 'all'],
+    queryKey: ['conversations', 'list', filter.requests ? 'requests' : (filter.projectId ?? 'all')],
     queryFn: () =>
       api<Conversation[]>(
         'GET',
-        `/api/conversations${filter.projectId ? `?projectId=${filter.projectId}` : ''}`,
+        filter.requests
+          ? '/api/conversations?purpose=request'
+          : `/api/conversations${filter.projectId ? `?projectId=${filter.projectId}` : ''}`,
       ),
   });
 }
@@ -331,7 +335,7 @@ export function useCreateConversation() {
       projectId: string;
       taskId?: string | null;
       /** "agent": design an agent with the AI (D100). */
-      purpose?: 'chat' | 'agent' | 'automation';
+      purpose?: 'chat' | 'agent' | 'automation' | 'request';
     }) => api<Conversation>('POST', '/api/conversations', input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }),
   });
@@ -488,7 +492,10 @@ export function useDeleteConversation() {
 /* ---------- Server info (D65) ---------- */
 
 export function useServerInfo() {
+  const role = useMe().data?.user.role;
   return useQuery({
+    // About the server: not for Business people (D218).
+    enabled: isBuilder(role),
     queryKey: ['server-info'],
     queryFn: () => api<ServerInfo>('GET', '/api/server-info'),
     staleTime: 60_000,
@@ -520,10 +527,21 @@ export function useTeam() {
   return useQuery({ queryKey: ['team'], queryFn: () => api<Team>('GET', '/api/team') });
 }
 
+/** How much of the team's AI each Business person may use (D223). */
+export function useSetBusinessMessages() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (limit: number | null) =>
+      api<Team>('PUT', '/api/team/business-messages', { limit }),
+    onSuccess: (team) => qc.setQueryData(['team'], team),
+  });
+}
+
 export function useCreateInvite() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (role: UserRole) => api<CreatedInvite>('POST', '/api/team/invites', { role }),
+    mutationFn: (input: { role: UserRole; projectIds: string[] | null; client: string }) =>
+      api<CreatedInvite>('POST', '/api/team/invites', input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   });
 }
@@ -541,6 +559,26 @@ export function useSetMemberRole() {
   return useMutation({
     mutationFn: ({ id, role }: { id: string; role: UserRole }) =>
       api<Team>('PATCH', `/api/team/members/${id}`, { role }),
+    onSuccess: (team) => qc.setQueryData(['team'], team),
+  });
+}
+
+/** Reviews requests (a member), or approves large ones (Business) (D218). */
+export function useSetMemberDecides() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, canDecide }: { id: string; canDecide: boolean }) =>
+      api<Team>('PATCH', `/api/team/members/${id}`, { canDecide }),
+    onSuccess: (team) => qc.setQueryData(['team'], team),
+  });
+}
+
+/** Which projects a member can open (D217); null: all. */
+export function useSetMemberProjects() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, projectIds }: { id: string; projectIds: string[] | null }) =>
+      api<Team>('PUT', `/api/team/members/${id}/projects`, { projectIds }),
     onSuccess: (team) => qc.setQueryData(['team'], team),
   });
 }
@@ -604,6 +642,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>('POST', '/api/auth/logout'),
     onSuccess: () => {
+      clearDrafts();
       // Update `me` in place so mounted observers (the auth gate) see the sign-out, then drop
       // all other cached data. Clearing the whole cache would orphan those observers.
       qc.setQueryData(keys.me, null);
@@ -865,8 +904,9 @@ export interface TaskEventsData {
   events: ExecutionEvent[];
 }
 
-export function useTaskEvents(id: string) {
+export function useTaskEvents(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: taskKeys.events(id),
     queryFn: () => api<TaskEventsData>('GET', `/api/tasks/${id}/events`),
   });
@@ -922,8 +962,9 @@ export function useRetryTask() {
 /* ---------- AI (D96) ---------- */
 
 /** Which coding AI the workspace uses and what each machine has. */
-export function useAiOverview() {
+export function useAiOverview(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['ai'],
     queryFn: () => api<AiOverview>('GET', '/api/ai'),
     staleTime: 30_000,

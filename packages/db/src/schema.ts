@@ -20,6 +20,8 @@ export interface OrganizationsTable {
   flow_write: Generated<number>;
   /** Changes from chat (D169): 'auto', 'suggest' or 'direct'. */
   chat_changes: Generated<string>;
+  /** Messages a Business person may send the AI in 24 hours (D223); null: no limit. */
+  business_messages: Generated<number | null>;
   created_at: string;
 }
 
@@ -29,11 +31,39 @@ export interface UsersTable {
   email: string;
   name: string;
   password_hash: string;
-  role: 'owner' | 'member';
+  /**
+   * 'business' (D218): asks for work and tries it, but never sees code. 'client' (D224): the
+   * same from outside the team, without the AI, and only for their own company.
+   */
+  role: 'owner' | 'member' | 'business' | 'client';
+  /** A client's company (D224); null: the team. */
+  client_id: Generated<string | null>;
+  /** 1 (D218): a member may review requests; a Business person may approve large ones. */
+  can_decide: Generated<number>;
   /** Profile photo file under <dataDir>/avatars, or null (D93). */
   avatar_id: string | null;
+  /** 1: opens every project (D217); 0: only those in project_members. Owners open all. */
+  all_projects: Generated<number>;
+  /** News about their requests (D220): 'all', or 'needs' for only what waits for them. */
+  request_news: Generated<string>;
+  /** The language the AI answers their requests in; null: the one they write in. */
+  ai_language: Generated<string | null>;
   created_at: string;
   updated_at: string;
+}
+
+/** The projects a person with only some of them can open (D217). */
+export interface ProjectMembersTable {
+  user_id: string;
+  project_id: string;
+}
+
+/** A company outside the team whose people ask for work (D224). */
+export interface ClientsTable {
+  id: string;
+  organization_id: string;
+  name: string;
+  created_at: string;
 }
 
 export interface AttachmentsTable {
@@ -70,8 +100,13 @@ export interface ConversationsTable {
   /** Coding AI and model (D96); null = decided by the level above. */
   engine: string | null;
   model: string | null;
-  /** 'chat'; 'agent' or 'automation' for drafting one with the AI (D100, D110). */
+  /**
+   * 'chat'; 'agent' or 'automation' for drafting one with the AI (D100, D110); 'request' for
+   * asking for work in plain words (D218).
+   */
   purpose: Generated<string>;
+  /** The request a developer talks through here (D220). */
+  request_id: Generated<string | null>;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -91,6 +126,85 @@ export interface MessagesTable {
   proposal_result: string | null;
   /** JSON array of attachment ids (D71). */
   attachments: string | null;
+  created_at: string;
+}
+
+/** Work asked for by people who don't build (D218). */
+export interface RequestsTable {
+  id: string;
+  /** The company it came from (D224); null: the team. */
+  client_id: Generated<string | null>;
+  organization_id: string;
+  project_id: string;
+  number: number;
+  kind: string;
+  title: string;
+  why: string;
+  /** JSON array of strings. */
+  done_when: string;
+  due: string | null;
+  /** The deadline as a date, YYYY-MM-DD (D220). */
+  due_on: Generated<string | null>;
+  size: string;
+  sensitive: Generated<number>;
+  /** JSON, for developers only. */
+  dev_notes: string;
+  status: string;
+  try_note: Generated<string>;
+  /** JSON array of attachment ids. */
+  attachments: Generated<string>;
+  conversation_id: string | null;
+  created_by: string | null;
+  accepted_by: Generated<string | null>;
+  goal_id: Generated<string | null>;
+  task_id: Generated<string | null>;
+  work_done_at: Generated<string | null>;
+  /** The confirmed draft it was sent with (D219). */
+  draft_id: Generated<string | null>;
+  /** Parts of one big need share this (D221). */
+  need_id: Generated<string | null>;
+  need_title: Generated<string | null>;
+  need_part: Generated<number | null>;
+  created_at: string;
+  updated_at: string;
+}
+
+/** "I need this too" (D221). */
+export interface RequestSupportersTable {
+  request_id: string;
+  user_id: string;
+  created_at: string;
+}
+
+export interface RequestEventsTable {
+  id: string;
+  request_id: string;
+  kind: string;
+  /** Null: Worklyn itself. */
+  actor_id: string | null;
+  text: Generated<string>;
+  /** JSON array of attachment ids. */
+  attachments: Generated<string | null>;
+  /** 1: only the team reads it, not the client (D224). */
+  internal: Generated<number>;
+  created_at: string;
+}
+
+/** Developers who help the one who took a request (D222). */
+export type RequestHelpersTable = RequestSupportersTable;
+
+/** What a request asks for, drawn by the AI (D219). */
+export interface RequestDraftsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  conversation_id: string | null;
+  message_id: string | null;
+  version: number;
+  title: string;
+  device: string;
+  html: string;
+  confirmed_at: Generated<string | null>;
   created_at: string;
 }
 
@@ -114,11 +228,15 @@ export interface InvitesTable {
   id: string;
   organization_id: string;
   token_hash: string;
-  role: 'owner' | 'member';
+  role: 'owner' | 'member' | 'business' | 'client';
+  /** The company a client joins (D224). */
+  client_id: Generated<string | null>;
   created_by: string | null;
   expires_at: string;
   used_at: string | null;
   used_by: string | null;
+  /** JSON array of project ids they will open (D217); null: all. */
+  project_ids: Generated<string | null>;
   created_at: string;
 }
 
@@ -607,6 +725,13 @@ export interface Database {
   agent_definitions: AgentDefinitionsTable;
   project_agents: ProjectAgentsTable;
   invites: InvitesTable;
+  project_members: ProjectMembersTable;
+  clients: ClientsTable;
+  requests: RequestsTable;
+  request_events: RequestEventsTable;
+  request_supporters: RequestSupportersTable;
+  request_helpers: RequestHelpersTable;
+  request_drafts: RequestDraftsTable;
   user_connections: UserConnectionsTable;
   conversations: ConversationsTable;
   memories: MemoriesTable;
@@ -633,6 +758,7 @@ export interface Database {
 export type WorkerRow = Selectable<WorkersTable>;
 export type TaskRow = Selectable<TasksTable>;
 export type ExecutionRow = Selectable<ExecutionsTable>;
+export type RequestRow = Selectable<RequestsTable>;
 export type GoalRow = Selectable<GoalsTable>;
 export type ProjectAgentRow = Selectable<ProjectAgentsTable>;
 export type PlanRow = Selectable<PlansTable>;

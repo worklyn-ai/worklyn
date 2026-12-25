@@ -1,3 +1,4 @@
+import type { ComponentType, ReactNode } from 'react';
 import { motion } from 'motion/react';
 import { NavLink, useMatch, useResolvedPath } from 'react-router';
 import { ChatRecents } from '@/components/layout/chat-recents';
@@ -10,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ServerStatus } from '@/hooks/use-health';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 import { useApprovals } from '@/lib/queries';
+import { useRequests } from '@/lib/requests';
 import { useSidebarOpen } from '@/lib/sidebar';
 import { cn } from '@/lib/utils';
 
@@ -150,17 +152,22 @@ function SidebarGlyph({ className }: { className?: string }) {
 const toggleClass =
   'group flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60';
 
-/** Everything the menu lists; `roomy` has taller rows, for a finger. */
-export function SidebarNav({
+export type SidebarMenu = ComponentType<{ collapsed?: boolean; roomy?: boolean }>;
+
+/** A menu; `roomy` has taller rows, for a finger. `children` go under it while it is open. */
+export function NavList({
+  items,
+  badges = {},
   collapsed = false,
   roomy = false,
+  children,
 }: {
+  items: NavItem[];
+  badges?: Record<string, number>;
   collapsed?: boolean;
   roomy?: boolean;
+  children?: ReactNode;
 }) {
-  const approvalCount = useApprovals().data?.length ?? 0;
-  const workspace = NAV_ITEMS.filter((i) => i.section === 'workspace');
-  const system = NAV_ITEMS.filter((i) => i.section === 'system');
   return (
     <nav
       className={cn(
@@ -169,46 +176,59 @@ export function SidebarNav({
       )}
       aria-label="Main"
     >
-      <div>
-        <SectionTitle collapsed={collapsed}>Workspace</SectionTitle>
-        <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
-          {workspace.map((item, i) => (
-            <NavEntry
-              key={item.to}
-              item={item}
-              index={i}
-              collapsed={collapsed}
-              roomy={roomy}
-              badge={item.to === '/approvals' ? approvalCount : 0}
-            />
-          ))}
-        </ul>
-      </div>
-      <div>
-        <SectionTitle collapsed={collapsed}>System</SectionTitle>
-        <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
-          {system.map((item, i) => (
-            <NavEntry
-              key={item.to}
-              item={item}
-              index={workspace.length + i}
-              collapsed={collapsed}
-              roomy={roomy}
-            />
-          ))}
-        </ul>
-      </div>
-      {!collapsed && (
-        <>
-          <ChatRecents />
-          <StatusCounters />
-        </>
-      )}
+      {(['workspace', 'system'] as const).map((section) => {
+        const here = items.filter((i) => i.section === section);
+        if (here.length === 0) return null;
+        return (
+          <div key={section}>
+            <SectionTitle collapsed={collapsed}>
+              {section === 'system' ? 'System' : 'Workspace'}
+            </SectionTitle>
+            <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
+              {here.map((item) => (
+                <NavEntry
+                  key={item.to}
+                  item={item}
+                  index={items.indexOf(item)}
+                  collapsed={collapsed}
+                  roomy={roomy}
+                  badge={badges[item.to] ?? 0}
+                />
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {!collapsed && children}
     </nav>
   );
 }
 
-export function AppSidebar({ status, version }: { status: ServerStatus; version?: string }) {
+/** Everything developers can open. */
+export function SidebarNav(props: { collapsed?: boolean; roomy?: boolean }) {
+  const approvals = useApprovals().data?.length ?? 0;
+  const requests = useRequests().data?.filter((r) => r.needsYou).length ?? 0;
+  return (
+    <NavList
+      {...props}
+      items={NAV_ITEMS}
+      badges={{ '/approvals': approvals, '/requests': requests }}
+    >
+      <ChatRecents />
+      <StatusCounters />
+    </NavList>
+  );
+}
+
+export function AppSidebar({
+  status,
+  version,
+  nav: Nav,
+}: {
+  status: ServerStatus;
+  version?: string;
+  nav: SidebarMenu;
+}) {
   const [open, setOpen] = useSidebarOpen();
   const collapsed = !open;
 
@@ -257,7 +277,7 @@ export function AppSidebar({ status, version }: { status: ServerStatus; version?
         </div>
       )}
 
-      <SidebarNav collapsed={collapsed} />
+      <Nav collapsed={collapsed} />
 
       <div className={cn('flex flex-col gap-2 border-t pt-3', collapsed && 'items-center')}>
         {collapsed ? (

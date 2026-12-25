@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { Assignment } from '@worklyn/shared';
 import type { ServerRepos } from '../live/server-repos.js';
+import { opens, projectsOf } from './access.js';
 import { refreshSnapshot } from './folder-snapshots.js';
 
 /*
@@ -44,13 +45,17 @@ export async function referencesFor(
   db: Kysely<Database>,
   repos: ServerRepos,
   projectId: string,
+  /** Whose machine reads them; null: a shared one. */
+  ownerUserId: string | null = null,
 ): Promise<Assignment['references']> {
   const project = await db
     .selectFrom('projects')
     .select(['organization_id', 'reference_ids'])
     .where('id', '=', projectId)
     .executeTakeFirst();
-  const wanted = ids(project?.reference_ids ?? null);
+  // Not those the machine's owner can't open (D217): they would be on their disk.
+  const open = await projectsOf(db, ownerUserId);
+  const wanted = ids(project?.reference_ids ?? null).filter((id) => opens(open, id));
   if (!project || !wanted.length) return [];
   const rows = await db
     .selectFrom('projects')

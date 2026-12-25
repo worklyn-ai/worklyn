@@ -1,3 +1,4 @@
+import { idsIn } from './access.js';
 import type { Kysely, Transaction } from 'kysely';
 import type { Database, GoalRow } from '@worklyn/db';
 import {
@@ -176,12 +177,13 @@ async function toDto(
 }
 
 function goalQuery(scope: Scope) {
-  return scope.db
+  const q = scope.db
     .selectFrom('goals')
     .innerJoin('projects', 'projects.id', 'goals.project_id')
     .selectAll('goals')
     .select(['projects.name as project_name', 'projects.default_branch', 'projects.push_policy'])
     .where('goals.organization_id', '=', scope.orgId);
+  return scope.projects ? q.where('goals.project_id', 'in', idsIn(scope.projects)) : q;
 }
 
 export async function listGoals(scope: Scope): Promise<Goal[]> {
@@ -213,7 +215,7 @@ export async function createGoal(
     attachments?: string[];
   },
 ): Promise<Goal> {
-  await checkNewAssignee(scope, input.assigneeId);
+  await checkNewAssignee(scope, input.assigneeId, input.projectId);
   if (input.plan) {
     const checked = validatePlan(input.plan);
     // A plan that doesn't hold together goes to the Manager instead, with the brief.

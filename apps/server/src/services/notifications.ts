@@ -1,3 +1,4 @@
+import { projectOfLink, projectsOf, requestProjectsOf, seesRequest } from './access.js';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { Inbox, InboxView, Notification } from '@worklyn/shared';
@@ -26,6 +27,15 @@ export async function notify(
     link: string | null;
   },
 ): Promise<void> {
+  // Nothing about a project they can't open (D217), also not in their Telegram.
+  const request = /^\/requests\/([\w-]+)$/.exec(n.link ?? '')?.[1];
+  // Nor about another company's request (D224).
+  if (request && !(await seesRequest(db, n.userId, request))) return;
+  const projects = request ? await requestProjectsOf(db, n.userId) : await projectsOf(db, n.userId);
+  if (projects) {
+    const project = await projectOfLink(db, n.link);
+    if (project && !projects.includes(project)) return;
+  }
   const now = nextMoment();
   const id = newId();
   await db
@@ -59,8 +69,8 @@ const NEEDS = ['warning', 'danger'] as const;
  * A flow's run is not combined: its messages are written by people, and each says its own thing.
  */
 const isSubject = (link: string | null): link is string =>
-  !!link && /^\/(tasks|goals|chat)\/./.test(link);
-const SUBJECT = sql<string>`case when link like '/tasks/%' or link like '/goals/%' or link like '/chat/%' then link else id end`;
+  !!link && /^\/(tasks|goals|chat|requests)\/./.test(link);
+const SUBJECT = sql<string>`case when link like '/tasks/%' or link like '/goals/%' or link like '/chat/%' or link like '/requests/%' then link else id end`;
 
 /** Someone decided what these items asked for: they no longer wait. */
 export async function settleItems(

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentDraftSchema, agentRoleSchema } from './agents.js';
 import { automationDraftSchema } from './automations.js';
 import { planSchema } from './goals.js';
+import { requestDraftSchema, requestDraftViewSchema, requestSplitSchema } from './requests.js';
 import { aiChoiceSchema, engineIdSchema } from './engines.js';
 
 /* ---------- Chat (D69) ---------- */
@@ -41,6 +42,12 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
   }),
   /** A reusable agent (D100), only ever created after a person reviews it. */
   z.object({ kind: z.literal('agent'), agent: agentDraftSchema }),
+  /** Something to ask the developers for (D218), sent only by the person. */
+  z.object({ kind: z.literal('request'), request: requestDraftSchema }),
+  /** The same for a big need, as several requests (D221). */
+  z.object({ kind: z.literal('split'), split: requestSplitSchema }),
+  /** Someone asked for it already (D221): the person can say they need it too. */
+  z.object({ kind: z.literal('existing'), number: z.number().int().positive() }),
   /** An automation (D110), only ever saved after a person reviews it. */
   z.object({ kind: z.literal('automation'), automation: automationDraftSchema }),
   /**
@@ -127,6 +134,8 @@ export const chatMessageSchema = z.object({
   /** The hidden task answering it (assistant replies), or the task it created or reworked. */
   taskId: z.string().nullable(),
   proposal: chatProposalSchema.nullable(),
+  /** The draft it drew (D219), in a chat that asks for work. */
+  draft: requestDraftViewSchema.nullable().optional(),
   /** What was created from the proposal: a goal, or tasks. */
   proposalResult: z
     .object({
@@ -136,6 +145,10 @@ export const chatMessageSchema = z.object({
       agentId: z.string().nullable().optional(),
       /** The automation made from an automation draft (D110). */
       automationId: z.string().nullable().optional(),
+      /** The request sent from a draft (D218). */
+      requestId: z.string().nullable().optional(),
+      /** All of them, when it was several (D221). */
+      requestIds: z.array(z.string()).optional(),
       /** Set aside with "Not now" (D166): folded, and can still be used later. */
       dismissed: z.boolean().optional(),
       /** The option picked from a question (D174), or the person's own answer. */
@@ -157,7 +170,7 @@ export const chatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
-export const conversationPurposeSchema = z.enum(['chat', 'agent', 'automation']);
+export const conversationPurposeSchema = z.enum(['chat', 'agent', 'automation', 'request']);
 export type ConversationPurpose = z.infer<typeof conversationPurposeSchema>;
 
 export const conversationSchema = z.object({
@@ -172,8 +185,13 @@ export const conversationSchema = z.object({
   busy: z.boolean(),
   /** The AI this chat uses (D96); engine null = the workspace's. */
   ai: aiChoiceSchema,
-  /** "agent": designing a new agent with the AI (D100), kept out of the chat list. */
+  /**
+   * "agent": designing a new agent with the AI (D100). "request": asking for work in plain
+   * words (D218), kept out of the developers' chat list.
+   */
   purpose: conversationPurposeSchema,
+  /** The request a developer talks through here (D220). */
+  requestId: z.string().nullable().optional(),
 });
 export type Conversation = z.infer<typeof conversationSchema>;
 

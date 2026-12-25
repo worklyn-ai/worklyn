@@ -4,6 +4,7 @@ import type { Database } from '@worklyn/db';
 import { attachmentUploadSchema, type Attachment } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
+import { assertClientMay } from '../services/client-limits.js';
 import { openAttachment, saveAttachment } from '../services/attachments.js';
 
 type IdParams = { Params: { id: string } };
@@ -20,6 +21,7 @@ export async function attachmentRoutes(
     async (request, reply): Promise<Attachment> => {
       const scope = requireScope(request, db);
       const input = parse(attachmentUploadSchema, request.body);
+      await assertClientMay(scope, 'files');
       reply.code(201);
       return saveAttachment(scope, dataDir, input);
     },

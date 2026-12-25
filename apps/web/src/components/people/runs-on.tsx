@@ -16,6 +16,7 @@ export function RunsOn({
   onChange,
   pending = false,
   inheritedLabel,
+  projectId,
 }: {
   /** The person it's assigned to; null = whoever asked (or the goal's choice). */
   value: string | null;
@@ -25,6 +26,8 @@ export function RunsOn({
   pending?: boolean;
   /** Text for "not assigned here", e.g. "Same as the goal". Defaults to who asked. */
   inheritedLabel?: string;
+  /** Only people who can open this project (D217) can run its work. */
+  projectId?: string | null;
 }) {
   const owner = useIsOwner();
   const { lookup, members, me, ready } = usePeople();
@@ -69,6 +72,7 @@ export function RunsOn({
           { value: ASKER, label: fallback },
           ...members
             .filter((m) => m.id !== askedBy || inheritedLabel)
+            .filter((m) => !projectId || !m.projectIds || m.projectIds.includes(projectId))
             .map((m) => ({ value: m.id, label: m.id === me ? 'Me' : `${m.name}’s machine` })),
         ]}
       />

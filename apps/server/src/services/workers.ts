@@ -182,6 +182,8 @@ async function assertMember(scope: Scope, userId: string) {
     .select('id')
     .where('organization_id', '=', scope.orgId)
     .where('id', '=', userId)
+    // Business people (D218) and clients (D224) get no code: no computer of theirs runs work.
+    .where('role', 'in', ['owner', 'member'])
     .executeTakeFirst();
   if (!u) {
     throw new HttpError(400, 'invalid', 'That person is not on this team', [

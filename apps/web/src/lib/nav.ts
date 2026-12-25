@@ -9,6 +9,7 @@ import {
   Settings,
   Target,
   CalendarSync,
+  MessageSquarePlus,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -54,6 +55,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Goals',
     icon: Target,
     description: 'Plans, tasks and progress',
+    section: 'workspace',
+  },
+  {
+    to: '/requests',
+    label: 'Requests',
+    icon: MessageSquarePlus,
+    description: 'What the business side asks for',
     section: 'workspace',
   },
   {

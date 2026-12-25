@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Check, Copy, KeyRound, Server, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { engineNames, workerInputSchema, type EnrolledWorker } from '@worklyn/shared';
+import { engineNames, isBuilder, workerInputSchema, type EnrolledWorker } from '@worklyn/shared';
 import { Field } from '@/components/forms/field';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
@@ -235,7 +235,7 @@ function NewWorkerForm({ onCreated }: { onCreated: (e: EnrolledWorker) => void }
               options={[
                 { value: 'me', label: 'Mine' },
                 ...(team.data?.members ?? [])
-                  .filter((m) => m.id !== me.data?.user.id)
+                  .filter((m) => m.id !== me.data?.user.id && isBuilder(m.role))
                   .map((m) => ({ value: m.id, label: m.name })),
                 { value: 'shared', label: 'Shared by the team' },
               ]}
