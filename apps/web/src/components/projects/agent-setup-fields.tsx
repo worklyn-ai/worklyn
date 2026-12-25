@@ -8,7 +8,6 @@ import {
   Loader2,
   Puzzle,
   Rocket,
-  Sparkles,
   SquareSlash,
   Workflow,
   BookOpen,
@@ -16,6 +15,7 @@ import {
   Upload,
   X,
   type LucideIcon,
+  BookMarked,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -298,7 +298,7 @@ function WorkflowSection({
           c.source === 'builtin'
             ? row(
                 c.command,
-                <Sparkles className="size-3.5" />,
+                <BookMarked className="size-3.5" />,
                 'Guided kickoff',
                 c.description,
                 'built in',

@@ -3,3 +3,5 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+  # Its ready-made Windows parts are used (D233), so nothing has to be compiled.
+  node-pty: false

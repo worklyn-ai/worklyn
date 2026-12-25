@@ -80,8 +80,13 @@ export function superviseServer(args: string[], log: Logger): void {
  * stray rejected promise. An uncaught exception still ends the process (its state can't be
  * trusted), and the supervisor starts a fresh one.
  */
-export function asSupervisedServer(log: Logger, shutdown: () => Promise<void>) {
-  process.send?.({ type: 'ready' });
+export function asSupervisedServer(
+  log: Logger,
+  shutdown: () => Promise<void>,
+  where: { url: string; setupUrl: string | null },
+) {
+  // The desktop app opens it from here (D232).
+  process.send?.({ type: 'ready', ...where });
   process.on('disconnect', () => void shutdown());
   process.on('unhandledRejection', (reason) => {
     log.error('Unexpected error (Worklyn keeps running)', reason);

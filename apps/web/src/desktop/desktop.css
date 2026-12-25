@@ -1,0 +1,128 @@
+@import '../index.css';
+
+/*
+ * The desktop app (D231). Same colours, type and agents as the web; its own frame and measure.
+ * Pages measure the pane they are in instead of the window (see desktopCss in vite.config.ts),
+ * so everything here is a container: the panes, and the page itself for dialogs.
+ */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  container-type: inline-size;
+}
+:root {
+  /* Tighter corners than the web: 4 to 12 px. */
+  --round-sm: 4px;
+  --round-md: 6px;
+  --round-lg: 7px;
+  --round-xl: 8px;
+  --round-2xl: 10px;
+  --round-3xl: 12px;
+  --desk: oklch(0.955 0 0);
+  --pane: oklch(0.99 0 0);
+}
+.dark {
+  --desk: oklch(0.125 0 0);
+  --pane: oklch(0.165 0 0);
+}
+@keyframes dt-arrive {
+  from {
+    opacity: 0;
+  }
+}
+.dt-desk {
+  /* As wide as it was dragged, while the open pages keep their place. */
+  --menu-now: clamp(176px, var(--menu), calc(100vw - var(--pages)));
+  animation: dt-arrive 0.25s ease-out;
+  background: var(--desk);
+}
+/* The line on top is the window's own: it is dragged by it, and leaves room for its buttons. */
+.dt-bar {
+  -webkit-app-region: drag;
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
+}
+.dt-bar :is(a, button, input, [role='tab']) {
+  -webkit-app-region: no-drag;
+}
+.dt-pane {
+  background: var(--pane);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  contain: layout paint;
+}
+.dt-pane[data-front='true'] {
+  border-color: color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+/* Buttons, switches between views and labels are soft rectangles here. Round is kept for faces,
+   dots, counts, colours and on/off switches. */
+.rounded-full:is(
+    button,
+    a,
+    [class~='p-0.5'],
+    [class~='px-1.5'],
+    [class~='px-2'],
+    [class~='px-2.5'],
+    [class~='px-3'],
+    :has(> button)
+  ):not([role='switch'], [class*='hover:scale'], [class*='min-w-'], .block),
+button > .rounded-full.inset-0.bg-background {
+  border-radius: 7px;
+}
+.rounded-full:has(> button) > button.rounded-full {
+  border-radius: 5px;
+}
+/* The top line is flat: no frames around its icons. */
+.dt-bar .glass {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+/* The web's grey for what is chosen would be lost on this one. */
+.dt-bar [aria-checked='true'] {
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+.dt-bar button:is(.glass, .size-9) {
+  width: 2rem;
+  height: 2rem;
+}
+.dt-bar button:is(.glass, .size-9):hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+/* A page in a pane: a little denser than on the web, with quieter titles. */
+.dt-page {
+  container-type: size;
+  --background: var(--pane);
+  --spacing: 0.235rem;
+  --text-3xl: 1.375rem;
+  --text-3xl--line-height: 1.25;
+}
+/* The frame says which page this is; its own big title is only read aloud. */
+.dt-page h1.text-3xl:not([data-greeting]),
+.dt-page h1.text-3xl:not([data-greeting]) + p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+nav[aria-label='Settings'] > h1 {
+  display: none;
+}
+/* Beside the work, cards become one quiet column with lines between. */
+.dt-page .desk-side > * {
+  flex-shrink: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  padding: 1rem;
+}
+/* Quick ask's own window: only the line, nothing behind it. */
+.dt-quick,
+.dt-quick body {
+  background: transparent;
+}

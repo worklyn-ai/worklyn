@@ -279,6 +279,7 @@ Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it unde
 ```
 apps/server     Fastify API; serves the built web UI
 apps/web        React + Vite + shadcn/ui + Tailwind + Motion
+apps/desktop    the Windows app, built from source for now (see its README)
 packages/shared zod schemas and constants shared by all apps
 apps/worker     worker runtime: repo cache, git worktrees, one adapter per coding AI
 packages/db     Kysely schema + migrations (SQLite via node:sqlite, or PostgreSQL)

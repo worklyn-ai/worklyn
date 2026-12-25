@@ -14,8 +14,8 @@ import {
   Bot,
   BookOpen,
   ChevronDown,
-  Wand2,
   HardDrive,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
@@ -156,7 +156,7 @@ function ProjectCard({
                   Edit
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onSetup}>
-                  <Wand2 />
+                  <SlidersHorizontal />
                   Set up for agents
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onAgents}>

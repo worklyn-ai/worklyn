@@ -869,12 +869,15 @@ describe('requests', () => {
     expect((await decides(dev.id)).statusCode).toBe(200);
     const both = await Promise.all([
       act(dev.cookie, r.id, accept({ start: 'task' })),
-      act(owner, r.id, { do: 'decline', text: 'No' }),
+      act(owner, r.id, accept({ start: 'task' })),
     ]);
     expect(both.map((b) => b.statusCode).sort()).toEqual([200, 409]);
-    const tasks = await get<Task[] | { items: Task[] }>('/api/tasks', owner);
+    // Built once, and too late to decline. The other way round is fine: a declined one can
+    // still be accepted, so accept and decline at once may both work.
     const now = await get<Request>(`/api/requests/${r.id}`, owner);
-    expect(JSON.stringify(tasks).includes(DRAFT.title)).toBe(now.status === 'building');
+    expect(now.status).toBe('building');
+    expect(now.events.filter((e) => e.kind === 'started')).toHaveLength(1);
+    expect((await act(owner, r.id, { do: 'decline', text: 'No' })).statusCode).toBe(409);
   });
 
   it('asks for an approval when it is large or sensitive', async () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MessageSquarePlus, MessagesSquare, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link, useParams, useNavigate } from 'react-router';
@@ -52,7 +52,7 @@ function NoProjectYet() {
 }
 
 /** Chat (D69): conversations with agents about a project, like a chat assistant. */
-export function ChatPage() {
+export function ChatPage({ welcome }: { welcome?: ReactNode } = {}) {
   const { id } = useParams();
   const navigate = useNavigate();
   const projects = useWorkProjects();
@@ -77,7 +77,7 @@ export function ChatPage() {
             projectId={chosenProject}
             {...(projectName && { projectName })}
             onConversation={(newId) => navigate(`/chat/${newId}`, { replace: true })}
-            {...(!id && { emptyExtra: <WelcomeChecklist /> })}
+            {...(!id && { emptyExtra: welcome ?? <WelcomeChecklist /> })}
             toolbarStart={
               current ? (
                 <>

@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import {
+  afterCrash,
+  boundsOn,
+  goodNode,
+  isOwn,
+  isPlace,
+  outsideOf,
+  parseAddress,
+} from './logic.js';
+
+describe('the team address', () => {
+  it('takes what people type', () => {
+    expect(parseAddress(' 192.168.1.20:5690 ')?.origin).toBe('http://192.168.1.20:5690');
+    expect(parseAddress('office-pc:5690')?.origin).toBe('http://office-pc:5690');
+    expect(parseAddress('worklyn.example.com')?.origin).toBe('https://worklyn.example.com');
+    expect(parseAddress('https://worklyn.example.com/tasks?x=1')).toEqual({
+      origin: 'https://worklyn.example.com',
+      path: null,
+    });
+  });
+
+  it('keeps an invite link, and refuses the rest', () => {
+    expect(parseAddress('http://office-pc:5690/invite/ab_C-1')?.path).toBe('/invite/ab_C-1');
+    for (const bad of ['', 'two words', 'file:///C:/x', 'javascript://x', 'http://a:b@c.example'])
+      expect(parseAddress(bad)).toBeNull();
+  });
+});
+
+describe('what may open where', () => {
+  it('knows its own server exactly', () => {
+    expect(isOwn('http://localhost:5690/tasks', 'http://localhost:5690')).toBe(true);
+    expect(isOwn('http://localhost:5690.example.com/', 'http://localhost:5690')).toBe(false);
+    expect(isOwn('http://localhost:5691/', 'http://localhost:5690')).toBe(false);
+    expect(isOwn('about:blank', null)).toBe(false);
+  });
+
+  it('opens sites and editors, never files or commands', () => {
+    expect(outsideOf('https://example.com')).toBe('web');
+    expect(outsideOf('vscode://file/C:/a.ts')).toBe('program');
+    for (const bad of ['file:///C:/Windows/x.exe', 'ms-settings:', 'search-ms:x', 'nothing'])
+      expect(outsideOf(bad)).toBeNull();
+  });
+
+  it('takes only places inside Worklyn from a page', () => {
+    expect(isPlace('/chat/1')).toBe(true);
+    for (const bad of ['//example.com', '/\\example.com', 'https://example.com', 5, undefined])
+      expect(isPlace(bad)).toBe(false);
+  });
+});
+
+describe('running the server', () => {
+  it('needs a Node that has the database', () => {
+    expect(['v24.1.0', '22.16.0', 'v23.11.1', 'v26.0.0'].every(goodNode)).toBe(true);
+    expect(['v22.15.0', 'v23.10.0', 'v20.19.0', '', 'x'].some(goodNode)).toBe(false);
+  });
+
+  it('gives up after six crashes in ten minutes, not over a day', () => {
+    let c = [];
+    for (let i = 0; i < 5; i++) c = afterCrash(c, i * 1000);
+    expect(c).toHaveLength(5);
+    expect(afterCrash(c, 6000)).toBeNull();
+    expect(afterCrash(c, 3_600_000)).toEqual([3_600_000]);
+  });
+});
+
+it('puts the window back only on a screen that is there', () => {
+  const screen = { x: 0, y: 0, width: 1920, height: 1040 };
+  const saved = { x: 100, y: 50, width: 1200, height: 800 };
+  expect(boundsOn(saved, [screen])).toEqual(saved);
+  expect(boundsOn({ ...saved, x: 2500 }, [screen])).toBeNull();
+  expect(boundsOn(null, [screen])).toBeNull();
+});

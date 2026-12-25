@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, Check, Clock, Loader2, Sparkles, Terminal } from 'lucide-react';
+import { ArrowRight, Check, Clock, Loader2, Terminal, MessageSquareText } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import {
@@ -106,7 +106,10 @@ export function AutomationDesigner({
         {messages.length === 0 ? (
           <div className="m-auto flex max-w-md flex-col items-center text-center">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-amber-400/15 ring-1 ring-amber-400/30">
-              <Sparkles className="size-5 text-amber-600 dark:text-amber-300" aria-hidden />
+              <MessageSquareText
+                className="size-5 text-amber-600 dark:text-amber-300"
+                aria-hidden
+              />
             </span>
             <p className="mt-4 text-lg font-semibold tracking-tight">Say what should happen</p>
             <p className="mt-1 text-sm text-muted-foreground">

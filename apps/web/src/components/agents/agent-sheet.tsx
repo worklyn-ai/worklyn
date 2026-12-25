@@ -1,6 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Brain, PencilLine, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, Brain, PencilLine, Trash2, MessageSquareText, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AGENT_BODY_LABELS,
@@ -482,7 +482,7 @@ function AgentForm({
           >
             {(
               [
-                ['describe', Sparkles, 'Describe it'],
+                ['describe', MessageSquareText, 'Describe it'],
                 ['manual', PencilLine, 'Set up yourself'],
               ] as const
             ).map(([id, Icon, label]) => (
@@ -533,7 +533,7 @@ function AgentForm({
           {creating && fromMessageId && (
             <div className="flex flex-col gap-2.5 rounded-xl border border-primary/25 bg-primary/[0.06] p-3.5">
               <p className="flex items-center gap-2 text-sm font-medium">
-                <Sparkles className="size-4 text-primary" aria-hidden />
+                <MessageSquareText className="size-4 text-primary" aria-hidden />
                 Drafted with AI
               </p>
               <p className="text-xs text-muted-foreground">
@@ -555,7 +555,7 @@ function AgentForm({
                     }}
                     className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors hover:bg-accent"
                   >
-                    <Sparkles className="h-3 w-3 text-muted-foreground" />
+                    <Plus className="h-3 w-3 text-muted-foreground" />
                     {t.label}
                   </button>
                 ))}

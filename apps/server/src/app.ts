@@ -505,7 +505,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (path.startsWith('/api/') || looksLikeFile || !hasWeb || request.method !== 'GET') {
       return reply.code(404).send({ error: 'not_found', message: `No route for ${path}` });
     }
-    return reply.sendFile('index.html');
+    // The desktop app's own screens (D231), for the same version and rules as the web's.
+    return reply.sendFile(path === '/desktop' ? 'desktop.html' : 'index.html');
   });
 
   return app;

@@ -1,0 +1,138 @@
+// The Worklyn server on this computer (D232): the one already running, or our own.
+import { execFile, spawn } from 'node:child_process';
+import { closeSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterCrash, goodNode } from './logic.js';
+
+const DEFAULT_PORT = 5690;
+
+/** The Worklyn at an address, or null. */
+export async function healthOf(origin) {
+  try {
+    const res = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(4_000) });
+    const body = res.ok ? await res.json() : null;
+    return body?.status === 'ok' && typeof body.version === 'string' ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether it has the desktop's screens; an older one shows its web ones. */
+export async function hasDesk(origin) {
+  try {
+    const res = await fetch(`${origin}/desktop`, { signal: AbortSignal.timeout(4_000) });
+    return res.ok && (await res.text()).includes('/assets/desktop-');
+  } catch {
+    return false;
+  }
+}
+
+/** Two servers must never share a data folder, so look for one first: by its record, then its port. */
+export async function runningHere() {
+  const ports = new Set();
+  const dataDir = process.env.WORKLYN_DATA_DIR || join(homedir(), '.worklyn');
+  try {
+    const { port } = JSON.parse(readFileSync(join(dataDir, 'server.json'), 'utf8'));
+    if (Number.isInteger(port)) ports.add(port);
+  } catch {
+    // None, or stopped cleanly.
+  }
+  ports.add(Number(process.env.WORKLYN_PORT) || DEFAULT_PORT);
+  for (const port of ports) {
+    const origin = `http://localhost:${port}`;
+    if (await healthOf(origin)) return origin;
+  }
+  return null;
+}
+
+/** The person's own Node when it can run the server; else the one inside the app. */
+function findNode() {
+  return new Promise((resolve) => {
+    execFile(
+      'node',
+      ['-p', 'process.version + "\\n" + process.execPath'],
+      { timeout: 8_000, windowsHide: true },
+      (err, out) => {
+        const [version = '', path = ''] = err ? [] : out.trim().split(/\r?\n/);
+        if (goodNode(version) && path) resolve({ path, env: {} });
+        else resolve({ path: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } });
+      },
+    );
+  });
+}
+
+/** Our own server: started again after a crash, and stopped cleanly with the app. */
+export class OwnServer {
+  #child = null;
+  #stopping = false;
+  #crashes = [];
+
+  constructor({ entry, logFile, onReady, onGone }) {
+    Object.assign(this, { entry, logFile, onReady, onGone });
+  }
+
+  get running() {
+    return this.#child !== null;
+  }
+
+  async start({ team }) {
+    this.#stopping = false;
+    const node = await findNode();
+    if (this.#stopping || this.#child) return;
+    mkdirSync(dirname(this.logFile), { recursive: true });
+    let big = false;
+    try {
+      big = statSync(this.logFile).size > 5_000_000;
+    } catch {
+      // The first start.
+    }
+    const log = openSync(this.logFile, big ? 'w' : 'a');
+    const child = spawn(
+      node.path,
+      [this.entry, 'start', '--no-open', '--supervised', '--host', team ? '0.0.0.0' : '127.0.0.1'],
+      {
+        stdio: ['ignore', log, log, 'ipc'],
+        windowsHide: true,
+        env: { ...process.env, ...node.env, WORKLYN_DESKTOP: '1', NO_COLOR: '1' },
+      },
+    );
+    closeSync(log);
+    this.#child = child;
+    let ready = false;
+    child.on('message', (msg) => {
+      if (msg?.type !== 'ready') return;
+      ready = true;
+      this.onReady({ url: msg.url, setupUrl: msg.setupUrl ?? null });
+    });
+    child.on('error', () => {
+      if (child.pid) return;
+      this.#child = null;
+      this.onGone({ asked: false });
+    });
+    // Not 'close': after letting go of the child that one never comes.
+    child.on('exit', (code) => {
+      this.#child = null;
+      if (this.#stopping) return;
+      const crashes = ready && code !== 0 ? afterCrash(this.#crashes, Date.now()) : null;
+      if (!crashes) return this.onGone({ asked: ready && code === 0 });
+      this.#crashes = crashes;
+      setTimeout(() => !this.#stopping && void this.start({ team }), 2_000);
+    });
+  }
+
+  /** Letting go makes it finish its writes and stop; forced only when it hangs. */
+  stop() {
+    this.#stopping = true;
+    const child = this.#child;
+    if (!child) return Promise.resolve();
+    return new Promise((resolve) => {
+      const force = setTimeout(() => child.kill(), 15_000);
+      child.once('exit', () => {
+        clearTimeout(force);
+        resolve();
+      });
+      if (child.connected) child.disconnect();
+    });
+  }
+}

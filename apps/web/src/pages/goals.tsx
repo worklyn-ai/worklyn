@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ChevronRight, Sparkles, Target } from 'lucide-react';
+import { ChevronRight, Target, Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { EmptyMark } from '@/components/effects/empty-mark';
@@ -118,7 +118,7 @@ export function GoalsPage() {
           )}
           {hasProjects && (
             <Button onClick={() => setOpen(true)}>
-              <Sparkles className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
               New goal
             </Button>
           )}
@@ -140,7 +140,7 @@ export function GoalsPage() {
           </div>
           {hasProjects ? (
             <Button onClick={() => setOpen(true)}>
-              <Sparkles className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
               New goal
             </Button>
           ) : (

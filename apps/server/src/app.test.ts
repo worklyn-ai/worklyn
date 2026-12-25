@@ -21,6 +21,7 @@ describe('GET /api/health', () => {
 describe('web UI serving', () => {
   const webDir = mkdtempSync(join(tmpdir(), 'worklyn-web-'));
   writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>Worklyn</title>');
+  writeFileSync(join(webDir, 'desktop.html'), '<!doctype html><title>Desktop</title>');
   afterAll(() => rmSync(webDir, { recursive: true, force: true }));
 
   it('falls back to index.html for client-side routes', async () => {
@@ -28,6 +29,15 @@ describe('web UI serving', () => {
     const res = await t.app.inject({ method: 'GET', url: '/projects/123' });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('<title>Worklyn</title>');
+  });
+
+  it('serves the desktop app its own screens (D231)', async () => {
+    t = await createTestApp(webDir);
+    const res = await t.app.inject({ method: 'GET', url: '/desktop?from=app' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<title>Desktop</title>');
+    const other = await t.app.inject({ method: 'GET', url: '/desktops' });
+    expect(other.body).toContain('<title>Worklyn</title>');
   });
 
   it('returns 404 (not index.html) for missing asset files', async () => {

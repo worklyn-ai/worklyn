@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'"
+    />
+    <title>Worklyn</title>
+    <link rel="stylesheet" href="start.css" />
+  </head>
+  <body>
+    <div class="bar"></div>
+    <main>
+      <svg class="mark" viewBox="0 0 32 32" width="132" height="132" aria-hidden="true">
+        <defs>
+          <radialGradient id="lit" gradientUnits="userSpaceOnUse" cx="23" cy="17" r="43">
+            <stop offset="0" stop-color="#ffb27a" />
+            <stop offset="0.42" stop-color="#ff7a1a" />
+            <stop offset="1" stop-color="#d16415" />
+          </radialGradient>
+          <radialGradient id="moon-lit" gradientUnits="userSpaceOnUse" cx="-1.4" cy="-1.6" r="6">
+            <stop offset="0" stop-color="#ffb27a" />
+            <stop offset="0.42" stop-color="#ff7a1a" />
+            <stop offset="1" stop-color="#d16415" />
+          </radialGradient>
+        </defs>
+        <g transform="translate(6.2 13.55)">
+          <g class="tile t1">
+            <rect x="-2.65" y="-2.65" width="5.3" height="5.3" rx="1.5" transform="rotate(45)" />
+          </g>
+        </g>
+        <g transform="translate(11.1 18.45)">
+          <g class="tile t2">
+            <rect x="-2.65" y="-2.65" width="5.3" height="5.3" rx="1.5" transform="rotate(45)" />
+          </g>
+        </g>
+        <g transform="translate(20.9 18.45)">
+          <g class="tile t3">
+            <rect x="-2.65" y="-2.65" width="5.3" height="5.3" rx="1.5" transform="rotate(45)" />
+          </g>
+        </g>
+        <g transform="translate(25.8 13.55)">
+          <g class="tile t4">
+            <rect x="-2.65" y="-2.65" width="5.3" height="5.3" rx="1.5" transform="rotate(45)" />
+          </g>
+        </g>
+        <!-- The middle shape of the logo is the orange agent, the same as inside Worklyn. -->
+        <g transform="translate(16 12.7) scale(0.19) translate(-32 -32)">
+          <g class="bot">
+            <g class="land">
+              <g transform="translate(32 3.8)">
+                <circle class="moon" r="3.8" fill="url(#moon-lit)" />
+              </g>
+              <circle cx="32" cy="32" r="22" fill="url(#lit)" />
+              <g class="gaze">
+                <g class="eyes">
+                  <path
+                    d="M25.2 29.5v5M38.8 29.5v5"
+                    stroke="#141414"
+                    stroke-width="3.7"
+                    stroke-linecap="round"
+                  />
+                </g>
+              </g>
+            </g>
+          </g>
+        </g>
+      </svg>
+      <h1 id="title"></h1>
+      <p id="text"></p>
+      <div id="choose" class="cards" hidden>
+        <button type="button" id="here">
+          <strong>Start Worklyn here</strong>
+          <span>Your agents work on this computer.</span>
+        </button>
+        <button type="button" id="join">
+          <strong>Join my team</strong>
+          <span>Open the Worklyn your team already has.</span>
+        </button>
+      </div>
+      <form id="team" hidden>
+        <input
+          id="address"
+          aria-label="Your team's address or invite link"
+          placeholder="Address or invite link"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <p id="error" role="alert"></p>
+        <div class="row">
+          <button type="button" id="back" class="quiet">Back</button>
+          <button type="submit" id="connect" class="main">Connect</button>
+        </div>
+      </form>
+      <div id="actions" class="row" hidden>
+        <button type="button" id="other" class="quiet">Use another Worklyn</button>
+        <button type="button" id="log" class="quiet">Show the log</button>
+        <button type="button" id="again" class="main">Try again</button>
+      </div>
+    </main>
+    <script type="module" src="start.js"></script>
+  </body>
+</html>

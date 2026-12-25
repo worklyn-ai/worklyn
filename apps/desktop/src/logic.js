@@ -1,0 +1,75 @@
+// The app's decisions (D232), apart from Electron so they can be tested.
+
+/** What a person typed or pasted as their team's Worklyn: an address, or a whole invite link. */
+export function parseAddress(text) {
+  const typed = text.trim();
+  if (!typed || /\s/.test(typed)) return null;
+  // Without http(s)://: a name on the internet is https; this network's computers are http.
+  const local = /^(localhost|[\d.]+|\[[\da-f:]+\]|[^./:]+)(:\d+)?(\/|$)/i.test(typed);
+  const full = /^[a-z][a-z\d+.-]*:\/\//i.test(typed)
+    ? typed
+    : `${local || /^[^/]+:\d+/.test(typed) ? 'http' : 'https'}://${typed}`;
+  try {
+    const url = new URL(full);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+    const invite = /^\/invite\/[\w-]+$/.test(url.pathname);
+    return { origin: url.origin, path: invite ? url.pathname : null };
+  } catch {
+    return null;
+  }
+}
+
+const originOf = (url) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+export const isOwn = (url, origin) => origin !== null && originOf(url) === origin;
+
+const EDITORS = new Set(['vscode:', 'cursor:', 'idea:', 'webstorm:']);
+
+/** Where an address outside Worklyn may open. Anything unknown opens nowhere. */
+export function outsideOf(url) {
+  try {
+    const { protocol } = new URL(url);
+    if (protocol === 'https:' || protocol === 'http:') return 'web';
+    if (protocol === 'mailto:' || EDITORS.has(protocol)) return 'program';
+  } catch {
+    // Not an address.
+  }
+  return null;
+}
+
+/** A place inside Worklyn, from a page: a path, never another site. */
+export const isPlace = (path) =>
+  typeof path === 'string' && path.length < 2000 && /^\/(?![/\\])/.test(path);
+
+/** Whether this Node can run the server (node:sqlite with columns(): 22.16, 23.11, 24+). */
+export function goodNode(version) {
+  const [, major, minor] = /^v?(\d+)\.(\d+)\./.exec(version) ?? [];
+  const [a, b] = [Number(major), Number(minor)];
+  return a >= 24 || (a === 23 && b >= 11) || (a === 22 && b >= 16);
+}
+
+const MAX_CRASHES = 5;
+const WINDOW_MS = 10 * 60_000;
+/** The crashes that still count, or null when something is broken for good. */
+export function afterCrash(crashes, now) {
+  const recent = [...crashes.filter((t) => t > now - WINDOW_MS), now];
+  return recent.length > MAX_CRASHES ? null : recent;
+}
+
+/** The window where it was, unless that screen is gone. */
+export function boundsOn(saved, screens) {
+  if (!saved || !['x', 'y', 'width', 'height'].every((k) => Number.isFinite(saved[k]))) return null;
+  const seen = screens.some(
+    (s) =>
+      saved.x + 80 < s.x + s.width &&
+      saved.x + saved.width - 80 > s.x &&
+      saved.y >= s.y - 10 &&
+      saved.y + 40 < s.y + s.height,
+  );
+  return seen ? saved : null;
+}

@@ -1,6 +1,6 @@
 {
   "name": "@worklyn/web",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --mode desktop",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

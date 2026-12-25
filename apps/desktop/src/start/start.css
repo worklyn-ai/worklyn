@@ -1,0 +1,327 @@
+:root {
+  color-scheme: dark;
+  --back: light-dark(#f0f0f0, #080808);
+  --pane: light-dark(#fcfcfc, #111);
+  --line: light-dark(#0000001a, #ffffff1a);
+  --ink: light-dark(#111, #f4f4f4);
+  --quiet: light-dark(#666, #999);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--back);
+  color: var(--ink);
+  font:
+    14px/1.5 'Segoe UI Variable',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  user-select: none;
+}
+.bar {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 44px;
+  -webkit-app-region: drag;
+}
+main {
+  width: min(480px, 90vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+h1 {
+  margin: 4px 0 4px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+p {
+  margin: 0;
+  min-height: 21px;
+  color: var(--quiet);
+}
+.cards,
+.row,
+form,
+h1,
+main p {
+  animation: in 0.3s ease-out;
+}
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 28px;
+  width: 100%;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--pane);
+  transition: border-color 0.15s;
+}
+button:hover {
+  border-color: var(--quiet);
+}
+button:disabled {
+  opacity: 0.5;
+}
+:is(button, input):focus-visible {
+  outline: 2px solid var(--quiet);
+  outline-offset: 2px;
+}
+.cards button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 18px;
+  text-align: left;
+}
+.cards strong {
+  font-weight: 600;
+}
+.cards span {
+  color: var(--quiet);
+  font-size: 13px;
+}
+form {
+  width: 100%;
+  margin-top: 24px;
+}
+input {
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--pane);
+  user-select: text;
+}
+#error {
+  margin: 8px 2px;
+  text-align: left;
+  color: light-dark(#b3261e, #ff8a80);
+}
+.row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+form .row {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.row button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 7px;
+}
+.row .quiet {
+  background: none;
+}
+.row .main {
+  background: var(--ink);
+  color: var(--back);
+  border-color: transparent;
+}
+[hidden] {
+  display: none !important;
+}
+/* The logo builds itself: each white shape comes out of the one before and hops to its place,
+   then the orange agent drops into the gap, lands, opens its eyes and looks around. */
+.mark {
+  overflow: visible;
+}
+.tile {
+  fill: var(--ink);
+}
+.tile,
+.eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.t1 {
+  animation: first 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards;
+}
+.t2 {
+  --x: -4.9px;
+  --y: -4.9px;
+  animation: hop 0.4s ease-out 0.22s backwards;
+}
+.t3 {
+  --x: -9.8px;
+  --y: 0px;
+  animation: hop 0.44s ease-out 0.44s backwards;
+}
+.t4 {
+  --x: -4.9px;
+  --y: 4.9px;
+  animation: hop 0.4s ease-out 0.68s backwards;
+}
+.bot {
+  animation: fall 0.36s cubic-bezier(0.5, 0, 0.9, 0.6) 0.98s backwards;
+}
+.land {
+  transform-box: view-box;
+  transform-origin: 32px 54px;
+  animation: land 0.6s ease-out 1.34s;
+}
+.eyes {
+  animation:
+    wake 0.22s ease-out 1.56s backwards,
+    blink 3.4s ease-in-out 2.4s infinite;
+}
+.gaze {
+  animation: gaze 4.2s ease-in-out 1.9s infinite;
+}
+.moon {
+  animation: float 1.6s ease-in-out 1.4s infinite alternate;
+}
+/* Starting takes longer: the white shapes pass the work along. */
+[data-state='starting'] .tile {
+  animation-name: var(--come, hop), pass;
+  animation-duration: 0.42s, 1.6s;
+  animation-timing-function: ease-out, ease-in-out;
+  animation-iteration-count: 1, infinite;
+  animation-fill-mode: backwards, none;
+}
+[data-state='starting'] .t1 {
+  --come: first;
+  animation-delay: 0s, 2.2s;
+}
+[data-state='starting'] .t2 {
+  animation-delay: 0.22s, 2.35s;
+}
+[data-state='starting'] .t3 {
+  animation-delay: 0.44s, 2.5s;
+}
+[data-state='starting'] .t4 {
+  animation-delay: 0.68s, 2.65s;
+}
+main {
+  transition:
+    opacity 0.18s ease-in,
+    transform 0.18s ease-in;
+}
+.leaving main {
+  opacity: 0;
+  transform: scale(1.03);
+}
+@keyframes first {
+  from {
+    opacity: 0;
+    transform: translateY(-5px) scale(0.2) rotate(-90deg);
+  }
+}
+@keyframes hop {
+  0% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate(calc(var(--x) * 0.45), calc(var(--y) * 0.45 - 3.6px)) scale(1.05)
+      rotate(45deg);
+  }
+  80% {
+    transform: translate(0, 0.5px) scale(1.12, 0.88) rotate(90deg);
+  }
+  100% {
+    transform: rotate(90deg);
+  }
+}
+@keyframes fall {
+  from {
+    opacity: 0;
+    transform: translateY(-95px);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@keyframes land {
+  0% {
+    transform: scale(1.22, 0.74);
+  }
+  35% {
+    transform: translateY(-11px) scale(0.94, 1.08);
+  }
+  65% {
+    transform: scale(1.08, 0.92);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes wake {
+  from {
+    transform: scaleY(0.05);
+  }
+}
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: none;
+  }
+  96% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes gaze {
+  0%,
+  10%,
+  100% {
+    transform: none;
+  }
+  25%,
+  45% {
+    transform: translate(-4.6px, -0.6px);
+  }
+  62%,
+  82% {
+    transform: translate(4.6px, -0.8px);
+  }
+}
+@keyframes float {
+  to {
+    transform: translateY(-2.4px);
+  }
+}
+@keyframes pass {
+  0%,
+  45%,
+  100% {
+    transform: none;
+  }
+  18% {
+    transform: translateY(-1.5px);
+  }
+}
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  [data-state='starting'] .tile {
+    animation: none !important;
+  }
+}

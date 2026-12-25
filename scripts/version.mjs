@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const packages = [
   'packages/cli',
+  'apps/desktop',
   'packages/db',
   'packages/shared',
   'apps/server',

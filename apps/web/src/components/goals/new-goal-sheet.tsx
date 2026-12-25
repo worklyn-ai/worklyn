@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Target } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { goalInputSchema } from '@worklyn/shared';
@@ -183,7 +183,7 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
           <SubmitButton pending={create.isPending || createTask.isPending}>
-            <Sparkles className="h-4 w-4" />
+            <Target className="h-4 w-4" />
             {workflow ? 'Start' : 'Plan it'}
           </SubmitButton>
         </SheetFooter>

@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CalendarSync, FolderGit2, Lock, PencilLine, Play, Sparkles, Trash2 } from 'lucide-react';
+import {
+  CalendarSync,
+  FolderGit2,
+  Lock,
+  PencilLine,
+  Play,
+  Trash2,
+  MessageSquareText,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AGENT_ROLE_LABELS,
@@ -585,7 +593,11 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
             className="mr-7 ml-auto shrink-0 sm:mr-0"
             onClick={switchMode}
           >
-            {designing ? <PencilLine className="size-3.5" /> : <Sparkles className="size-3.5" />}
+            {designing ? (
+              <PencilLine className="size-3.5" />
+            ) : (
+              <MessageSquareText className="size-3.5" />
+            )}
             {designing ? 'Set up yourself' : chatId ? 'Back to the chat' : 'Describe it'}
           </Button>
         )}

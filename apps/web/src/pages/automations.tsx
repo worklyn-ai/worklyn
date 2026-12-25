@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
-import { Clock, Loader2, Lock, Play, Plus, Sparkles } from 'lucide-react';
+import { Clock, Loader2, Lock, Play, Plus, MessageSquareText } from 'lucide-react';
 import { toast } from 'sonner';
 import { describeTrigger, flatten, type Automation } from '@worklyn/shared';
 import { AutomationSheet, type AutomationTarget } from '@/components/automations/automation-sheet';
@@ -135,7 +135,7 @@ export function AutomationsPage() {
                     onClick={() => setTarget({ kind: 'new', describe: true })}
                     className="flex h-full min-h-40 w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-6 text-center transition-colors hover:bg-accent/40"
                   >
-                    <Sparkles className="size-5 text-amber-500" aria-hidden />
+                    <MessageSquareText className="size-5 text-amber-500" aria-hidden />
                     <span className="font-medium">Describe your own</span>
                     <span className="text-sm text-muted-foreground">
                       “Every Monday, check for outdated packages…”

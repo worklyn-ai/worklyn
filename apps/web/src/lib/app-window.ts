@@ -1,0 +1,35 @@
+/** File, Edit, View or Help; null is a line between entries. */
+export interface AppMenu {
+  label: string;
+  items: ({ id: string; label: string; keys: string | null; enabled: boolean } | null)[];
+}
+
+/** What the desktop app's window can do for a page (D232); null in a browser. */
+interface AppWindow {
+  /** The colours of the window's own buttons and menus; system: the person follows Windows. */
+  look: (dark: boolean, system: boolean) => void;
+  /** Show a place in the main window. */
+  open: (path: string) => void;
+  hideQuick: () => void;
+  /** Whether this person builds here: they have a terminal. An older app has none of these. */
+  builds?: (yes: boolean) => void;
+  /** Open a terminal; for a project, in its folder on this computer. */
+  terminal?: (project?: { id: string; name: string; folder: string | null }) => void;
+  /** How much of the window's lower edge the terminal covers, in pixels. */
+  onBelow?: (tell: (px: number) => void) => () => void;
+  /** File, Edit, View and Help, as they are now. */
+  menu: () => Promise<AppMenu[]>;
+  choose: (id: string) => void;
+  /** Alt was pressed: open the menu. */
+  onMenu: (show: () => void) => () => void;
+  /** A menu entry was chosen: act as if its key was pressed. */
+  onPress: (press: (key: KeyboardEventInit) => void) => () => void;
+  /** A place asked for from outside, e.g. Quick ask. Returns how to stop listening. */
+  onOpen: (go: (path: string) => void) => () => void;
+}
+
+export const appWindow = (globalThis as { worklynWindow?: AppWindow }).worklynWindow ?? null;
+
+/** The desktop's screens, opened at this place. */
+export const deskAt = (path: string) =>
+  path === '/' ? '/desktop' : `/desktop?open=${encodeURIComponent(path)}`;
