@@ -142,6 +142,8 @@ export const requestEventSchema = z.object({
     'handed',
     /** Developers who help now (D222). */
     'team',
+    /** Business looked at a client's request and passed it on (D230). */
+    'passed',
   ]),
   by: requestPersonSchema.nullable(),
   text: z.string(),
@@ -161,6 +163,8 @@ export type RequestEvent = z.infer<typeof requestEventSchema>;
 export const requestRightsSchema = z.object({
   /** Accept, ask, set aside or decline. */
   review: z.boolean(),
+  /** Look at a client's request first: ask, or pass it to the developers (D230). */
+  check: z.boolean(),
   approve: z.boolean(),
   start: z.boolean(),
   ready: z.boolean(),
@@ -243,6 +247,8 @@ export const requestSummarySchema = z.object({
   updatedAt: z.string(),
   /** It waits for the person looking. */
   needsYou: z.boolean(),
+  /** Business looks at it before the developers get it (D230); never told to a client. */
+  checking: z.boolean(),
 });
 export type RequestSummary = z.infer<typeof requestSummarySchema>;
 
@@ -342,6 +348,8 @@ export const requestActionSchema = z.discriminatedUnion('do', [
     /** Start now, when no approval is needed; null: only accept it. */
     start: how.nullable(),
   }),
+  /** To the developers, with a word for them when it helps (D230). */
+  z.object({ do: z.literal('pass'), text: z.string().trim().max(4_000).default('') }),
   z.object({ do: z.literal('ask'), text: said('Write your question') }),
   z.object({ do: z.literal('later'), text: said('Say why') }),
   z.object({ do: z.literal('decline'), text: said('Say why') }),

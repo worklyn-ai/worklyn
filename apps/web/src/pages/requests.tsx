@@ -57,9 +57,9 @@ function Card({ r }: { r: RequestSummary }) {
           <ClientMark r={r} />
         </span>
       )}
-      {(r.status === 'question' || r.status === 'approval') && (
+      {(r.status === 'question' || r.status === 'approval' || r.checking) && (
         <span className="mt-2 block">
-          <RequestStatusBadge status={r.status} />
+          <RequestStatusBadge status={r.status} checking={r.checking} />
         </span>
       )}
       {r.progress && (
@@ -145,7 +145,7 @@ export function RequestsPage({ only = 'all' }: { only?: keyof typeof TEXT }) {
   const ask = client ? '/new' : '/chat';
   // Reviewing is done in the developers' view: nothing waits for an owner here.
   const every = (requests.data ?? []).map((r) =>
-    business && r.status === 'review' ? { ...r, needsYou: false } : r,
+    business && r.status === 'review' && !r.checking ? { ...r, needsYou: false } : r,
   );
   const projects = [...new Map(every.map((r) => [r.projectId, r.projectName]))];
   const companies = client ? [] : [...new Set(every.flatMap((r) => r.client ?? []))].sort();

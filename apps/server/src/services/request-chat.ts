@@ -2,6 +2,7 @@ import { sql, type Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import { chatProposalSchema, requestNotesSchema, type ChatProposal } from '@worklyn/shared';
 import { HttpError } from '../http/errors.js';
+import { requestsSeenBy } from './access.js';
 import type { Scope } from './context.js';
 import { draftsOfChat } from './request-drafts.js';
 
@@ -97,6 +98,7 @@ export async function requestContext(
     ])
     .where('project_id', '=', conv.project_id)
     .where('status', '!=', 'withdrawn')
+    .where(requestsSeenBy(scope.actor.id))
     .orderBy('updated_at', 'desc')
     .limit(KNOWN)
     .execute();

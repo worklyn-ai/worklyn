@@ -29,6 +29,8 @@ describe('performance budgets (D157)', () => {
   let t: TestApp;
   let cookie: string;
   let client: string;
+  let member: string;
+  let business: string;
   let sampleTask = '';
   const timings: Record<string, number> = {};
 
@@ -166,6 +168,8 @@ describe('performance budgets (D157)', () => {
         status: ['review', 'done', 'building', 'try'][i % 4]!,
         conversation_id: null,
         created_by: user.id,
+        // Some of the clients' wait for Business, unseen by members (D230).
+        with_business: i % 3 && i % 8 === 0 ? 1 : 0,
         created_at: at,
         updated_at: at,
       });
@@ -193,18 +197,23 @@ describe('performance budgets (D157)', () => {
         .values(said.slice(i, i + 500))
         .execute();
     }
-    const invited = await t.app.inject({
-      method: 'POST',
-      url: '/api/team/invites',
-      headers: { cookie },
-      payload: { role: 'client', client: 'Company 1', projectIds: [projectId] },
-    });
-    const joined = await t.app.inject({
-      method: 'POST',
-      url: `/api/invites/${invited.json<{ token: string }>().token}/accept`,
-      payload: { name: 'Cam', email: 'cam@example.com', password: 'a long password' },
-    });
-    client = joined.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+    const join = async (name: string, invite: object) => {
+      const invited = await t.app.inject({
+        method: 'POST',
+        url: '/api/team/invites',
+        headers: { cookie },
+        payload: { projectIds: [projectId], ...invite },
+      });
+      const joined = await t.app.inject({
+        method: 'POST',
+        url: `/api/invites/${invited.json<{ token: string }>().token}/accept`,
+        payload: { name, email: `${name}@example.com`, password: 'a long password' },
+      });
+      return joined.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+    };
+    client = await join('client', { role: 'client', client: 'Company 1' });
+    member = await join('member', { role: 'member' });
+    business = await join('business', { role: 'business' });
   }, 120_000);
 
   afterAll(() => t.close());
@@ -221,7 +230,8 @@ describe('performance budgets (D157)', () => {
     const runs = [];
     for (let i = 0; i < 5; i += 1) runs.push(await once());
     runs.sort((a, b) => a - b);
-    timings[as === cookie ? url : `client ${url}`] = Math.round(runs[2]!);
+    const who = { [client]: 'client ', [member]: 'member ', [business]: 'business ' }[as] ?? '';
+    timings[who + url] = Math.round(runs[2]!);
     return runs[2]!;
   };
 
@@ -254,7 +264,7 @@ describe('performance budgets (D157)', () => {
   });
 
   it('lists and opens requests within budget, for the team and for a client', async () => {
-    for (const as of [cookie, client]) {
+    for (const as of [cookie, member, business, client]) {
       expect(await time('/api/requests', as)).toBeLessThan(BUDGET_MS);
       expect(await time('/api/requests/request-1', as)).toBeLessThan(BUDGET_MS);
     }
@@ -266,6 +276,15 @@ describe('performance budgets (D157)', () => {
     const theirs = seen.json<{ client: string }[]>();
     expect(theirs.length).toBeGreaterThan(50);
     expect(new Set(theirs.map((r) => r.client))).toEqual(new Set(['Company 1']));
+  });
+
+  it('keeps what Business checks first out of a member’s list', async () => {
+    const checking = async (as: string) =>
+      (await t.app.inject({ method: 'GET', url: '/api/requests', headers: { cookie: as } }))
+        .json<{ checking: boolean }[]>()
+        .filter((r) => r.checking).length;
+    expect(await checking(business)).toBeGreaterThan(20);
+    expect(await checking(member)).toBe(0);
   });
 
   it('opens a task and its log within budget', async () => {

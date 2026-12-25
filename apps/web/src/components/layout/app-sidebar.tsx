@@ -114,10 +114,27 @@ function NavEntry({
   );
 }
 
-function SectionTitle({ collapsed, children }: { collapsed: boolean; children: string }) {
+function SectionTitle({
+  collapsed,
+  named = false,
+  children,
+}: {
+  collapsed: boolean;
+  /** Someone's name: written as it is. */
+  named?: boolean;
+  children: string;
+}) {
   if (collapsed) return <div className="mx-2 mb-2 border-t" aria-hidden />;
   return (
-    <div className="px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70">
+    <div
+      title={named ? children : undefined}
+      className={cn(
+        'px-3 pb-2 font-medium',
+        named
+          ? 'truncate text-sm text-foreground'
+          : 'text-[11px] tracking-wider text-muted-foreground/70 uppercase',
+      )}
+    >
       {children}
     </div>
   );
@@ -159,12 +176,15 @@ export function NavList({
   badges = {},
   collapsed = false,
   roomy = false,
+  title,
   children,
 }: {
   items: NavItem[];
   badges?: Record<string, number>;
   collapsed?: boolean;
   roomy?: boolean;
+  /** Above the first part, in place of "Workspace". */
+  title?: string | null | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -180,8 +200,8 @@ export function NavList({
         if (here.length === 0) return null;
         return (
           <div key={section}>
-            <SectionTitle collapsed={collapsed}>
-              {section === 'system' ? 'System' : 'Workspace'}
+            <SectionTitle collapsed={collapsed} named={!!title && section === 'workspace'}>
+              {section === 'system' ? 'System' : title || 'Workspace'}
             </SectionTitle>
             <ul className={cn('flex flex-col', collapsed ? 'gap-1' : 'gap-0.5')}>
               {here.map((item) => (

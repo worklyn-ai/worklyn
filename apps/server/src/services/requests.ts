@@ -80,21 +80,42 @@ async function deciders(db: Kysely<Database>, orgId: string, projectId: string) 
         .onRef('project_members.user_id', '=', 'users.id')
         .on('project_members.project_id', '=', projectId),
     )
-    .select(['users.id', 'users.role', 'users.all_projects', 'project_members.project_id'])
+    .select([
+      'users.id',
+      'users.role',
+      'users.all_projects',
+      'users.can_decide',
+      'project_members.project_id',
+    ])
     .where('users.organization_id', '=', orgId)
-    .where((eb) => eb.or([eb('users.role', '=', 'owner'), eb('users.can_decide', '=', 1)]))
+    .where((eb) =>
+      eb.or([eb('users.role', 'in', ['owner', 'business']), eb('users.can_decide', '=', 1)]),
+    )
     .execute();
   const here = rows.filter(
     (r) => r.role === 'owner' || Number(r.all_projects) === 1 || r.project_id !== null,
   );
   const ids = (role: UserRole) => here.filter((r) => r.role === role).map((r) => r.id);
-  return { owners: ids('owner'), reviewers: ids('member'), approvers: ids('business') };
+  const checkers = ids('business');
+  return {
+    owners: ids('owner'),
+    reviewers: ids('member'),
+    approvers: here
+      .filter((r) => checkers.includes(r.id) && Number(r.can_decide) === 1)
+      .map((r) => r.id),
+    /** Every Business person here can look at a client's request first (D230). */
+    checkers,
+  };
 }
 type Deciders = Awaited<ReturnType<typeof deciders>>;
 
 /** Who says yes to this one: Business approvers, but nobody approves their own request. */
 const approversOf = (d: Deciders, r: Pick<RequestRow, 'created_by'>) =>
   d.approvers.filter((id) => id !== r.created_by);
+
+/** Business looks at it first, and hasn't passed it on (D230). */
+const isChecked = (r: Pick<RequestRow, 'with_business' | 'status'>) =>
+  Number(r.with_business) === 1 && (r.status === 'review' || r.status === 'question');
 
 /** What the agents were given is finished (or there is nothing: it was built elsewhere). */
 interface Work {
@@ -114,7 +135,9 @@ function rightsOf(r: RequestRow & Work, me: Viewer, d: Deciders): RequestRights 
   const reviewer = isBuilder(me.role) && me.decides;
   const approvers = approversOf(d, r);
   return {
-    review: reviewer && OPEN_FOR_REVIEW.includes(status),
+    // An owner may decide at once; members get it when Business passes it on.
+    review: reviewer && OPEN_FOR_REVIEW.includes(status) && (!isChecked(r) || me.role === 'owner'),
+    check: isChecked(r) && (me.role === 'business' || me.role === 'owner'),
     approve:
       status === 'approval' &&
       (approvers.includes(me.id) ||
@@ -141,8 +164,11 @@ function rightsOf(r: RequestRow & Work, me: Viewer, d: Deciders): RequestRights 
   };
 }
 
-const needsYou = (r: RequestRow, can: RequestRights) =>
-  can.approve || can.answer || can.confirm || (can.review && r.status === 'review');
+const needsYou = (r: RequestRow, can: RequestRights, me: Viewer) =>
+  can.approve ||
+  can.answer ||
+  can.confirm ||
+  (r.status === 'review' && (isChecked(r) ? me.role === 'business' : can.review));
 
 function requestQuery(scope: Scope) {
   const q = scope.db
@@ -493,7 +519,8 @@ const summary = (r: Full, can: RequestRights, more: Besides): RequestSummary => 
     : null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
-  needsYou: needsYou(r, can),
+  needsYou: needsYou(r, can, more.me),
+  checking: more.me.role !== 'client' && isChecked(r),
 });
 
 export async function listRequests(scope: Scope): Promise<RequestSummary[]> {
@@ -511,7 +538,7 @@ export async function listRequests(scope: Scope): Promise<RequestSummary[]> {
     who.set(id, await deciders(scope.db, scope.orgId, id));
   }
   const more = await besides(scope.db, rows, me);
-  const none: Deciders = { owners: [], reviewers: [], approvers: [] };
+  const none: Deciders = { owners: [], reviewers: [], approvers: [], checkers: [] };
   return rows.map((r) => summary(r, rightsOf(r, me, who.get(r.project_id) ?? none), more));
 }
 
@@ -522,7 +549,7 @@ async function fullRow(scope: Scope, id: string): Promise<Full> {
 }
 
 /** What stays inside the team (D224): who decides and helps, and who on the team needs it too. */
-const TEAM_ONLY = ['team', 'needs_approval', 'approved'];
+const TEAM_ONLY = ['team', 'needs_approval', 'approved', 'passed'];
 
 function tellsAbout(
   e: { kind: string; internal: number; client_id: string | null },
@@ -768,18 +795,97 @@ export async function sendForm(
   if (!(await requestProjects(scope)).some((p) => p.id === input.projectId)) {
     throw notFound('Project');
   }
-  const sent = await writeRequest(scope, input);
   const d = await deciders(scope.db, scope.orgId, input.projectId);
-  await tell(
-    scope,
-    bus,
-    sent,
-    [...d.owners, ...d.reviewers],
-    sent.client ? `New request from ${sent.client}` : 'New request',
-    sent.why,
-  );
+  const checked = await checkedFirst(scope, d);
+  const sent = await writeRequest(scope, input, { with_business: checked ? 1 : 0 });
+  await tellNew(scope, bus, sent, d, newTitle(sent), { checked });
   bus.publish(scope.orgId, { type: 'request.updated', requestId: sent.id });
   return sent;
+}
+
+/** Whether what this person sends goes to Business first (D230): a client's, when someone can look. */
+async function checkedFirst(scope: Scope, d: Deciders): Promise<boolean> {
+  if (!d.checkers.length) return false;
+  const from = await scope.db
+    .selectFrom('users')
+    .innerJoin('organizations', 'organizations.id', 'users.organization_id')
+    .select(['users.role', 'organizations.client_requests'])
+    .where('users.organization_id', '=', scope.orgId)
+    .where('users.id', '=', scope.actor.id ?? '')
+    .executeTakeFirst();
+  return from?.role === 'client' && from.client_requests === 'business';
+}
+
+const newTitle = (r: {
+  kind: string;
+  client: string | null;
+  follows: { number: number } | null;
+}) =>
+  r.follows
+    ? `Something to ${r.kind === 'bug' ? 'fix' : 'change'} in R-${r.follows.number}`
+    : r.client
+      ? `New request from ${r.client}`
+      : 'New request';
+
+/** Whose turn it is with a new request; the others only hear about it. */
+async function tellNew(
+  scope: Scope,
+  bus: LiveBus,
+  r: { id: string; title: string; why: string },
+  d: Deciders,
+  title: string,
+  /** `handler`: who answered for the one it follows, and is asked first (D227). */
+  { checked = false, handler = null }: { checked?: boolean; handler?: string | null },
+) {
+  const devs = [...d.owners, ...d.reviewers];
+  const known = devs.filter((p) => p === handler && p !== scope.actor.id);
+  const first = checked ? d.checkers : known.length ? known : devs;
+  const rest = (checked ? d.owners : devs).filter((p) => !first.includes(p));
+  await tell(scope, bus, r, first, title, r.why);
+  await tell(scope, bus, r, rest, title, r.why, false);
+}
+
+/**
+ * What waits for Business goes to the developers when nobody is there to look at it any more
+ * (D230): the owner changed who gets it first, or the last one left or lost the project.
+ */
+export async function passUnchecked(scope: Scope, bus: LiveBus): Promise<void> {
+  const { db } = scope;
+  const waiting = await db
+    .selectFrom('requests')
+    .innerJoin('organizations', 'organizations.id', 'requests.organization_id')
+    .leftJoin('clients', 'clients.id', 'requests.client_id')
+    .leftJoin('requests as before', 'before.id', 'requests.follows_id')
+    .selectAll('requests')
+    .select([
+      'organizations.client_requests',
+      'clients.name as client',
+      'before.number as before_number',
+      'before.accepted_by as handler',
+    ])
+    .where('requests.organization_id', '=', scope.orgId)
+    .where('requests.with_business', '=', 1)
+    .where('requests.status', 'in', ['review', 'question'])
+    .execute();
+  const who = new Map<string, Deciders>();
+  for (const r of waiting) {
+    const d = who.get(r.project_id) ?? (await deciders(db, scope.orgId, r.project_id));
+    who.set(r.project_id, d);
+    if (r.client_requests === 'business' && d.checkers.length) continue;
+    const res = await db
+      .updateTable('requests')
+      .set({ with_business: 0 })
+      .where('id', '=', r.id)
+      .where('with_business', '=', 1)
+      .executeTakeFirst();
+    if (Number(res.numUpdatedRows) !== 1) continue;
+    if (r.status === 'review') {
+      await settleItems(db, bus, scope.orgId, linkOf(r.id));
+      const follows = r.before_number === null ? null : { number: Number(r.before_number) };
+      await tellNew(scope, bus, r, d, newTitle({ ...r, follows }), { handler: r.handler });
+    }
+    bus.publish(scope.orgId, { type: 'request.updated', requestId: r.id });
+  }
 }
 
 /** The first sentence, as its name. */
@@ -809,6 +915,7 @@ export async function sendFollowUp(
   }
   const bug = input.kind === 'bug';
   const { touches, role } = requestNotesSchema.parse(JSON.parse(old.dev_notes));
+  const checked = await checkedFirst(scope, d);
   const sent = await writeRequest(
     scope,
     {
@@ -825,20 +932,14 @@ export async function sendFollowUp(
     },
     {
       follows_id: old.id,
+      with_business: checked ? 1 : 0,
       size: 'S',
       // A fix to something sensitive is sensitive.
       sensitive: Number(old.sensitive),
       dev_notes: JSON.stringify({ touches, role }),
     },
   );
-  const all = [...d.owners, ...d.reviewers];
-  const first = all.filter((p) => p === old.accepted_by && p !== me.id);
-  const title = `Something to ${bug ? 'fix' : 'change'} in R-${old.number}`;
-  await tell(scope, bus, sent, first.length ? first : all, title, sent.why);
-  if (first.length) {
-    const rest = all.filter((p) => !first.includes(p));
-    await tell(scope, bus, sent, rest, title, sent.why, false);
-  }
+  await tellNew(scope, bus, sent, d, newTitle(sent), { checked, handler: old.accepted_by });
   for (const requestId of [sent.id, old.id]) {
     bus.publish(scope.orgId, { type: 'request.updated', requestId });
   }
@@ -849,7 +950,9 @@ export async function sendFollowUp(
 async function writeRequest(
   scope: Scope,
   input: { projectId: string; kind: RequestKind; text: RequestText; attachmentIds: string[] },
-  more: Partial<Pick<RequestRow, 'follows_id' | 'size' | 'sensitive' | 'dev_notes'>> = {},
+  more: Partial<
+    Pick<RequestRow, 'follows_id' | 'size' | 'sensitive' | 'dev_notes' | 'with_business'>
+  > = {},
 ): Promise<Request> {
   const { db } = scope;
   const { text } = input;
@@ -1268,7 +1371,8 @@ async function startWork(scope: Scope, r: Full, as: 'goal' | 'task', repos?: Ser
       'users.name',
     ])
     .where('request_id', '=', r.id)
-    .where('request_events.kind', 'in', ['said', 'asked', 'answered', 'change_asked'])
+    .where('request_events.kind', 'in', ['said', 'asked', 'answered', 'change_asked', 'passed'])
+    .where('request_events.text', '!=', '')
     .where('request_events.removed_at', 'is', null)
     .orderBy('request_events.created_at')
     .execute();
@@ -1392,7 +1496,8 @@ export async function actOnRequest(
   const can = rightsOf(r, me, d);
   const allowed: Record<RequestAction['do'], boolean> = {
     accept: can.review,
-    ask: can.review,
+    pass: can.check,
+    ask: can.review || can.check,
     // Whoever approves may also say not now, with a reason.
     later: can.review || can.approve || (can.start && r.status === 'accepted'),
     decline: can.review || can.approve || (can.start && r.status === 'accepted'),
@@ -1435,6 +1540,7 @@ export async function actOnRequest(
       .where('id', '=', id)
       .where('status', '=', r.status)
       .where('updated_at', '=', r.updated_at)
+      .where('with_business', '=', r.with_business)
       .executeTakeFirst();
     if (Number(res.numUpdatedRows) !== 1) {
       throw new HttpError(409, 'conflict', 'Someone else just changed this request');
@@ -1452,7 +1558,9 @@ export async function actOnRequest(
   const asker = [r.created_by];
   /** Everyone who works on it, or who may take it while nobody did (D222). */
   const team = ((await teamsOf(db, [r])).get(id) ?? []).map((p) => p.id);
-  const devs = r.accepted_by ? [r.accepted_by, ...team] : [...d.owners, ...d.reviewers];
+  const devs = r.accepted_by
+    ? [r.accepted_by, ...team]
+    : [...d.owners, ...(isChecked(r) ? d.checkers : d.reviewers)];
   /** Those who need it too hear how it goes; nothing waits for them. */
   const others = await supportersOf(db, [id]);
   const follow = (title: string, body = '') =>
@@ -1480,6 +1588,7 @@ export async function actOnRequest(
           size: r.size,
           sensitive: r.sensitive,
           accepted_by: r.accepted_by,
+          with_business: r.with_business,
           work_done_at: r.work_done_at,
         })
         .where('id', '=', id)
@@ -1495,6 +1604,8 @@ export async function actOnRequest(
         size: action.size,
         sensitive: action.sensitive ? 1 : 0,
         accepted_by: me.id,
+        // An owner didn't wait for Business (D230).
+        with_business: 0,
       };
       const approvers = approversOf(d, r);
       if (needsApproval(r, action.size, action.sensitive, me, d)) {
@@ -1523,13 +1634,22 @@ export async function actOnRequest(
       }
       break;
     }
+    case 'pass': {
+      await move('review', { with_business: 0 });
+      await log(db, id, 'passed', me.id, action.text, [], true);
+      const old = await workBefore(db, r);
+      const follows = old ? { number: Number(old.number) } : null;
+      const title = newTitle({ kind: r.kind, client: r.client_name, follows });
+      await tellNew(scope, bus, r, d, title, { handler: old?.accepted_by ?? null });
+      break;
+    }
     case 'ask':
       await move('question');
       await note('asked', action.text);
       await tell(scope, bus, r, asker, 'A question about your request', action.text);
       break;
     case 'later':
-      await move('later');
+      await move('later', { with_business: 0 });
       await note('later', action.text);
       await tell(
         scope,
@@ -1543,7 +1663,7 @@ export async function actOnRequest(
       await follow('Set aside for later', action.text);
       break;
     case 'decline':
-      await move('declined');
+      await move('declined', { with_business: 0 });
       await note('declined', action.text);
       await tell(scope, bus, r, [...asker, r.accepted_by, ...team], 'Not now', action.text, false);
       await follow('Not now', action.text);
@@ -1581,7 +1701,7 @@ export async function actOnRequest(
     case 'answer':
       await move('review');
       await note('answered', action.text);
-      await tell(scope, bus, r, [...d.owners, ...d.reviewers], 'Answered', action.text);
+      await tell(scope, bus, r, devs, 'Answered', action.text);
       break;
     case 'confirm':
       await move('done');

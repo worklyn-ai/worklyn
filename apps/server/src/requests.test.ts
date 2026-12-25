@@ -1548,6 +1548,215 @@ describe('requests', () => {
     );
   });
 
+  /** A client's request, with Business first (D230). */
+  const first = (to: 'developers' | 'business', cookie = owner) =>
+    call('PUT', '/api/team/client-requests', cookie, { first: to });
+  async function wish(cookie: string, title = 'Gift cards') {
+    const res = await call('POST', '/api/request-forms', cookie, {
+      projectId: shop.id,
+      kind: 'feature',
+      text: { title, why: 'Customers ask for them', doneWhen: ['A gift card can be bought'] },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return res.json() as Request;
+  }
+
+  it('lets Business look at a client’s request before the developers (D230)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'North Bakery');
+    expect((await first('business')).statusCode).toBe(400);
+    const mina = await join('business', 'Mina', [shop.id]);
+    const other = await join('business', 'Bo', [hidden.id]);
+    const ann = await join('member', 'Ann');
+    await decides(ann.id);
+    for (const who of [ann, mina, cam]) {
+      expect((await first('business', who.cookie)).statusCode).toBe(403);
+    }
+    expect((await call('PUT', '/api/team/client-requests', owner, { first: 'x' })).statusCode).toBe(
+      400,
+    );
+    const before = await wish(cam.cookie, 'Before');
+    expect((await get<Request>(`/api/requests/${before.id}`, ann.cookie)).can.review).toBe(true);
+    const team = await first('business');
+    expect((team.json() as Team).clientRequests).toBe('business');
+
+    const r = await wish(cam.cookie);
+    expect(r).toMatchObject({ status: 'review', checking: false, can: { check: false } });
+    expect(await inbox(mina.cookie)).toContain('New request from North Bakery: Gift cards');
+    const fileId = await upload(cam.cookie, 'gift.txt');
+    await acted(cam.cookie, r.id, { do: 'say', text: 'Like this', attachmentIds: [fileId] });
+    const opens = async (cookie: string) =>
+      (await call('GET', `/api/attachments/${fileId}`, cookie)).statusCode;
+    expect(await opens(ann.cookie)).toBe(404);
+    expect(await opens(mina.cookie)).toBe(200);
+
+    // A member knows nothing of it: not the list, the page, the Inbox, a chat or what the AI is told.
+    const list = async (cookie: string) =>
+      (await get<RequestSummary[]>('/api/requests', cookie)).map((x) => x.title);
+    expect(await list(ann.cookie)).toEqual(['Before']);
+    expect((await call('GET', `/api/requests/${r.id}`, ann.cookie)).statusCode).toBe(404);
+    expect((await act(ann.cookie, r.id, accept())).statusCode).toBe(404);
+    expect((await act(ann.cookie, r.id, { do: 'pass' })).statusCode).toBe(404);
+    expect((await call('POST', `/api/requests/${r.id}/discuss`, ann.cookie, {})).statusCode).toBe(
+      404,
+    );
+    expect((await call('DELETE', `/api/requests/${r.id}`, ann.cookie)).statusCode).toBe(404);
+    expect((await inbox(ann.cookie)).join()).not.toContain('Gift cards');
+    const told = (id: string) =>
+      requestContext(
+        { db: t.handle.db, orgId: '', actor: { type: 'user', id }, projects: null },
+        { id: 'none', project_id: shop.id },
+      );
+    expect(await told(ann.id)).not.toContain('Gift cards');
+    expect(await told(mina.id)).toContain('Gift cards');
+    // Nor does Business of another project.
+    expect((await call('GET', `/api/requests/${r.id}`, other.cookie)).statusCode).toBe(404);
+    expect(await inbox(other.cookie)).toEqual([]);
+
+    // Business has it, and can only ask or pass it on.
+    const hers = await get<Request>(`/api/requests/${r.id}`, mina.cookie);
+    expect(hers).toMatchObject({
+      checking: true,
+      needsYou: true,
+      dev: null,
+      can: { check: true, review: false, start: false },
+    });
+    for (const no of [
+      accept(),
+      { do: 'later', text: 'x' },
+      { do: 'decline', text: 'x' },
+    ] as const) {
+      expect((await act(mina.cookie, r.id, no)).statusCode).toBe(409);
+    }
+    // An owner hears about it, but it isn't theirs to do.
+    const seen = await get<Request>(`/api/requests/${r.id}`, owner);
+    expect(seen).toMatchObject({
+      checking: true,
+      needsYou: false,
+      can: { check: true, review: true },
+    });
+
+    await acted(mina.cookie, r.id, { do: 'ask', text: 'Printed or by email?' });
+    expect(await inbox(cam.cookie)).toContain('A question about your request: Gift cards');
+    await acted(cam.cookie, r.id, { do: 'answer', text: 'By email' });
+    expect(await inbox(mina.cookie)).toContain('Answered: Gift cards');
+    expect(await list(ann.cookie)).toEqual(['Before']);
+
+    await acted(mina.cookie, r.id, { do: 'pass', text: 'A big customer' });
+    expect((await act(mina.cookie, r.id, { do: 'pass' })).statusCode).toBe(409);
+    expect((await get<Request>(`/api/requests/${r.id}`, mina.cookie)).needsYou).toBe(false);
+    const now = await get<Request>(`/api/requests/${r.id}`, ann.cookie);
+    expect(now).toMatchObject({
+      checking: false,
+      needsYou: true,
+      can: { review: true, check: false },
+    });
+    expect(now.events.find((e) => e.kind === 'passed')).toMatchObject({
+      text: 'A big customer',
+      internal: true,
+    });
+    expect(await inbox(ann.cookie)).toContain('New request from North Bakery: Gift cards');
+    const chat = await discussContext(
+      {
+        db: t.handle.db,
+        orgId: (await get<Me>('/api/auth/me', owner)).organization.id,
+        actor: { type: 'user', id: ann.id },
+        projects: null,
+      },
+      r.id,
+    );
+    expect(chat).toContain('A big customer');
+
+    // The client is never told how the team works.
+    const theirs = await get<Request>(`/api/requests/${r.id}`, cam.cookie);
+    expect(theirs.events.map((e) => e.kind)).not.toContain('passed');
+    expect(JSON.stringify(theirs)).not.toContain('A big customer');
+    expect(theirs).toMatchObject({ status: 'review', checking: false, can: { check: false } });
+  });
+
+  it('never leaves a client’s request with nobody (D230)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'North Bakery');
+    const mina = await join('business', 'Mina');
+    const lee = await join('business', 'Lee');
+    const ann = await join('member', 'Ann');
+    await decides(ann.id);
+    await first('business');
+    const sees = async (id: string) =>
+      (await call('GET', `/api/requests/${id}`, ann.cookie)).statusCode === 200;
+
+    // The team's own requests never wait for Business.
+    const own = await send(mina.cookie);
+    expect(await sees(own.id)).toBe(true);
+
+    // One of two leaves: the other still looks. Then the last one can't open the project any more.
+    const a = await wish(cam.cookie, 'First');
+    await call('DELETE', `/api/team/members/${lee.id}`, owner);
+    expect(await sees(a.id)).toBe(false);
+    await call('PUT', `/api/team/members/${mina.id}/projects`, owner, { projectIds: [hidden.id] });
+    expect(await sees(a.id)).toBe(true);
+    expect(await inbox(ann.cookie)).toContain('New request from North Bakery: First');
+    // Nobody of Business opens this project now: straight to the developers.
+    expect(await sees((await wish(cam.cookie, 'Second')).id)).toBe(true);
+
+    await call('PUT', `/api/team/members/${mina.id}/projects`, owner, { projectIds: null });
+    const c = await wish(cam.cookie, 'Third');
+    await acted(mina.cookie, c.id, { do: 'ask', text: 'Why?' });
+    expect(await sees(c.id)).toBe(false);
+    await call('PATCH', `/api/team/members/${mina.id}`, owner, { role: 'member' });
+    expect(await sees(c.id)).toBe(true);
+    await call('PATCH', `/api/team/members/${mina.id}`, owner, { role: 'business' });
+
+    // Turned off: what waited goes on.
+    const d = await wish(cam.cookie, 'Fourth');
+    expect(await sees(d.id)).toBe(false);
+    await first('developers');
+    expect(await sees(d.id)).toBe(true);
+    expect((await get<Request>(`/api/requests/${d.id}`, mina.cookie)).can.check).toBe(false);
+
+    // An owner decides without waiting, and only one of two at the same moment counts.
+    await first('business');
+    const e = await wish(cam.cookie, 'Fifth');
+    await acted(owner, e.id, accept());
+    expect(await sees(e.id)).toBe(true);
+    const f = await wish(cam.cookie, 'Sixth');
+    const both = await Promise.all([
+      act(mina.cookie, f.id, { do: 'pass' }),
+      act(owner, f.id, { do: 'pass' }),
+    ]);
+    expect(both.map((x) => x.statusCode).sort()).toEqual([200, 409]);
+    expect(await sees(f.id)).toBe(true);
+  });
+
+  it('asks who built it first when Business passes on a fix (D230)', async () => {
+    const cam = await join('client', 'Cam', [shop.id], 'North Bakery');
+    const mina = await join('business', 'Mina');
+    const ann = await join('member', 'Ann');
+    const bo = await join('member', 'Bo');
+    await decides(ann.id);
+    await decides(bo.id);
+    await first('business');
+    const r = await wish(cam.cookie);
+    await acted(mina.cookie, r.id, { do: 'pass' });
+    await acted(ann.cookie, r.id, accept());
+    await acted(ann.cookie, r.id, { do: 'ready', text: 'https://test.example.com' });
+    await acted(cam.cookie, r.id, { do: 'confirm' });
+    const res = await call('POST', `/api/requests/${r.id}/follow-ups`, cam.cookie, {
+      kind: 'bug',
+      text: 'The email never comes',
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const fix = res.json() as Request;
+    const title = `Something to fix in R-${r.number}: The email never comes`;
+    expect(await inbox(mina.cookie)).toContain(title);
+    expect(await inbox(ann.cookie)).not.toContain(title);
+    // Its first one doesn't give it away.
+    expect((await get<Request>(`/api/requests/${r.id}`, ann.cookie)).later).toEqual([]);
+    await acted(mina.cookie, fix.id, { do: 'pass' });
+    const tone = async (cookie: string) =>
+      (await get<Inbox>('/api/inbox', cookie)).items.find((i) => i.title === title)?.tone;
+    expect(await tone(ann.cookie)).toBe('warning');
+    expect(await tone(bo.cookie)).toBe('info');
+  });
+
   it('is needed by others too, who hear how it goes and keep it alive', async () => {
     const mina = await join('business', 'Mina');
     const lee = await join('business', 'Lee');

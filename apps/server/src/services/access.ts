@@ -57,13 +57,14 @@ const isClient = (userId: string | null) =>
   sql<boolean>`exists (select 1 from users as viewer where viewer.id = ${userId ?? ''} and viewer.role = 'client')`;
 
 /**
- * For queries on `requests`: a client sees only those of their own company (D224), the team sees
- * all. Beside the check of the project, never in place of it.
+ * For queries on `requests`: a client sees only those of their own company (D224); a member sees
+ * all but the ones Business looks at first (D230). Beside the check of the project, never in
+ * place of it.
  */
 export const requestsSeenBy = (userId: string | null) =>
-  sql<boolean>`(not ${isClient(userId)} or requests.client_id = (select client_id from users where id = ${userId ?? ''}))`;
+  sql<boolean>`((not ${isClient(userId)} or requests.client_id = (select client_id from users where id = ${userId ?? ''})) and (requests.with_business = 0 or not exists (select 1 from users as viewer where viewer.id = ${userId ?? ''} and viewer.role = 'member')))`;
 
-/** Whether a client may know about this request; always true for the team. */
+/** Whether this person may know about this request, when they can open its project. */
 export async function seesRequest(
   db: Kysely<Database>,
   userId: string | null,
@@ -312,6 +313,36 @@ async function sentWithRequest(
     )
     .executeTakeFirst();
   return !!request;
+}
+
+/**
+ * Files of a client's request that Business still looks at (D230): closed to members, also to
+ * those who open every project and so pass no other check here.
+ */
+export async function assertNotHeld(
+  db: Kysely<Database>,
+  fileId: string,
+  userId: string | null,
+): Promise<void> {
+  const held = await db
+    .selectFrom('requests')
+    .select('requests.id')
+    .where('with_business', '=', 1)
+    .where(sql<boolean>`not ${requestsSeenBy(userId)}`)
+    .where((eb) =>
+      eb.or([
+        eb('attachments', 'like', `%"${fileId}"%`),
+        eb.exists(
+          eb
+            .selectFrom('request_events')
+            .select('request_events.id')
+            .whereRef('request_events.request_id', '=', 'requests.id')
+            .where('request_events.attachments', 'like', `%"${fileId}"%`),
+        ),
+      ]),
+    )
+    .executeTakeFirst();
+  if (held) throw notFound('Attachment');
 }
 
 /**

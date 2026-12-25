@@ -46,9 +46,12 @@ export function BusinessHomePage() {
   const me = useMe().data?.user;
   const client = useIsClient();
   const requests = useRequests();
-  // Reviewing is done in the developers' view.
+  // Reviewing is done in the developers' view; looking at a client's request is done here (D230).
   const open = (requests.data ?? []).filter((r) => OPEN.includes(r.status));
-  const waiting = open.filter((r) => r.needsYou && r.status !== 'review');
+  const waiting = open.filter((r) => r.needsYou && (r.status !== 'review' || r.checking));
+  // A client has no "Try it" page: it is the first thing here (D229).
+  const ready = client ? waiting.filter((r) => r.status === 'try') : [];
+  const other = waiting.filter((r) => !ready.includes(r));
   const mine = open.filter((r) => (r.by?.id === me?.id || r.joined) && !waiting.includes(r));
   const late = open.filter((r) => r.by?.id === me?.id && dueState(r)?.tone === 'late').length;
   const line =
@@ -80,7 +83,8 @@ export function BusinessHomePage() {
         <p className="text-sm text-destructive">{errorMessage(requests.error)}</p>
       ) : (
         <>
-          {waiting.length > 0 && <Part title="Waits for you" items={waiting} empty="" />}
+          {ready.length > 0 && <Part title="Ready to try" items={ready} empty="" />}
+          {other.length > 0 && <Part title="Waits for you" items={other} empty="" />}
           <Part
             title="Your requests"
             items={mine}
