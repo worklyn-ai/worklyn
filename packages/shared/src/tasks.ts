@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { agentRoleSchema, agentStateSchema } from './agents.js';
 import { aiChoiceSchema, engineIdSchema } from './engines.js';
+import { BRANCH } from './git.js';
 
 /* ---------- Runtime events (normalized from each AI's JSON stream, D96) ---------- */
 
@@ -108,6 +109,8 @@ export const taskInputSchema = z.object({
   planFirst: z.boolean().optional(),
   /** Who runs it (D183): a teammate's machine and AI account; owners only. */
   assigneeId: z.string().min(1).max(64).nullable().optional(),
+  /** Start from this branch, and go back into it (D226); omitted = the project's default. */
+  baseBranch: z.string().regex(BRANCH, 'Invalid branch name').nullable().optional(),
 });
 export type TaskInput = z.input<typeof taskInputSchema>;
 
@@ -171,6 +174,8 @@ export const taskSchema = z.object({
   description: z.string(),
   status: taskStatusSchema,
   branch: z.string(),
+  /** Outside a goal: what it started from and goes back into (D226); null = the default. */
+  baseBranch: z.string().nullable(),
   goalId: z.string().nullable(),
   kind: z.enum(['work', 'plan', 'chat', 'check']),
   key: z.string().nullable(),

@@ -52,6 +52,22 @@ async function commitExists(repo: string, ref: string) {
   }
 }
 
+/** The branch a task or its goal started from (D226). */
+async function startedFrom(
+  scope: Scope,
+  task: { goalId: string | null; baseBranch: string | null },
+  main: string,
+): Promise<string> {
+  if (!task.goalId) return task.baseBranch ?? main;
+  const goal = await scope.db
+    .selectFrom('goals')
+    .select('base_branch')
+    .where('id', '=', task.goalId)
+    .where('organization_id', '=', scope.orgId)
+    .executeTakeFirst();
+  return goal?.base_branch ?? main;
+}
+
 /**
  * A file as the task's agent left it (D125): read from the commit its last run pushed, or
  * its branch, in the server's copy of the project. Anyone who may see the task may read it.
@@ -69,10 +85,11 @@ export async function readTaskFile(
   const repo = repos.repoDir(project.id);
   if (!existsSync(repo)) throw notFound('Project copy');
 
+  const main = await startedFrom(scope, task, project.defaultBranch);
   const candidates = [
     task.latestExecution?.headSha,
     task.branch ? `refs/heads/${task.branch}` : null,
-    project.defaultBranch ? `origin/${project.defaultBranch}` : null,
+    main ? `origin/${main}` : null,
   ].filter((r): r is string => Boolean(r));
   let head: string | null = null;
   for (const ref of candidates) {
@@ -120,11 +137,9 @@ export async function readTaskFile(
   const ref = (await git(repo, ['rev-parse', '--short', head])).trim();
 
   let changedLines: number[] = [];
-  if (!binary && project.defaultBranch) {
+  if (!binary && main) {
     try {
-      const base = (
-        await git(repo, ['merge-base', `origin/${project.defaultBranch}`, head])
-      ).trim();
+      const base = (await git(repo, ['merge-base', `origin/${main}`, head])).trim();
       if (base) {
         changedLines = changedLinesFrom(
           await git(repo, ['diff', '-U0', '--no-color', base, head, '--', found]),
@@ -168,14 +183,15 @@ export async function readTaskDiff(
   const goal = task.goalId
     ? await scope.db
         .selectFrom('goals')
-        .select('branch')
+        .select(['branch', 'base_branch'])
         .where('id', '=', task.goalId)
         .where('organization_id', '=', scope.orgId)
         .executeTakeFirst()
     : undefined;
+  const main = task.baseBranch ?? goal?.base_branch ?? project.defaultBranch;
   const starts = [
     goal?.branch ? `refs/heads/${goal.branch}` : null,
-    project.defaultBranch ? `origin/${project.defaultBranch}` : null,
+    main ? `origin/${main}` : null,
   ].filter((r): r is string => Boolean(r));
   let base: string | null = null;
   for (const ref of starts) {

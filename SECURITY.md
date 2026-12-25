@@ -28,6 +28,10 @@ Only the latest release gets security fixes.
   secrets. That last part is an instruction, not a wall: it reads the repository to answer, so
   don't open a project to someone who must not learn what it does. Drafts it draws (D219) are shown
   in a sandboxed frame where nothing from the AI runs or loads.
+- **Clients** (D224) are outside your team. They reach an even shorter list, get no AI chat, and see
+  only their own company's requests in the projects you named, never what is marked
+  **Only our team**. To check, open Settings → Team → **See what they see** (D225): an owner sees
+  exactly what that client can open, read-only, without the client's Inbox.
 - **Machines you add as workers.** A worker runs agents with the files and accounts of the
   person signed in on it. Add only machines you control.
 - **The coding AIs.** Agents run as Claude Code, Codex or Gemini CLI with an allow-list of tools. Worklyn is not a

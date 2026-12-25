@@ -299,6 +299,12 @@ export function TaskDetailPage() {
             <span title="Named after who started it. It keeps this name when someone else continues the work.">
               <Meta icon={GitBranch}>
                 <span className="font-mono">{t.branch}</span>
+                {t.baseBranch && (
+                  <>
+                    {' '}
+                    from <span className="font-mono">{t.baseBranch}</span>
+                  </>
+                )}
               </Meta>
             </span>
             {e?.workerName && (

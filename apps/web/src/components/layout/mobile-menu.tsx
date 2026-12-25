@@ -6,6 +6,7 @@ import type { SidebarMenu } from '@/components/layout/app-sidebar';
 import { Logo } from '@/components/layout/logo';
 import { UpdateNote } from '@/components/layout/update-note';
 import { UserMenu } from '@/components/layout/user-menu';
+import { ViewToggle } from '@/components/layout/view-toggle';
 import { StatusPill } from '@/components/status-pill';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import type { ServerStatus } from '@/hooks/use-health';
@@ -70,6 +71,7 @@ export function MobileMenu({
         <div className="pl-2">
           <Logo animate={false} />
         </div>
+        <ViewToggle className="mx-1 mt-4 h-10 text-sm sm:hidden" />
         {/* Its own group: the highlight must not fly over from the hidden sidebar's. */}
         <LayoutGroup id="mobile-menu">
           <Nav roomy />

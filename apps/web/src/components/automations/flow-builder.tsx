@@ -24,6 +24,7 @@ import {
   type AgentRole,
   type AiChoice,
   type FlowStep,
+  type StepStatus,
 } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { AiPicker } from '@/components/ai/ai-picker';
@@ -103,6 +104,36 @@ export const KINDS: { kind: Kind; label: string; hint: string; icon: typeof Bot;
     },
   ];
 export const meta = (k: Kind) => KINDS.find((x) => x.kind === k)!;
+
+/** What stands before a step: the agent that does it (D211), or the icon of its kind. */
+export function StepIcon({
+  kind,
+  step,
+  status,
+}: {
+  kind: Kind;
+  step?: FlowStep;
+  status?: StepStatus | null;
+}) {
+  if (kind === 'agent' || kind === 'review') {
+    const who = step && 'role' in step ? step : { role: kind === 'agent' ? 'backend' : 'qa' };
+    return (
+      <AgentAvatar
+        role={who.role as AgentRole}
+        agentId={'agentId' in who ? who.agentId : null}
+        size={32}
+        badge={false}
+        state={status === 'running' ? 'running' : status === 'failure' ? 'failed' : 'idle'}
+      />
+    );
+  }
+  const m = meta(kind);
+  return (
+    <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', m.tint)}>
+      <m.icon className="size-4" aria-hidden />
+    </span>
+  );
+}
 
 export function newStep(kind: Kind, all: FlowStep[], before: FlowStep[]): FlowStep {
   const id = newStepId(all);
@@ -696,11 +727,7 @@ export function AddStep({
       <DropdownMenuContent align="start" className="w-72">
         {KINDS.filter((k) => k.kind !== 'check' || canCommand).map((k) => (
           <DropdownMenuItem key={k.kind} onSelect={() => onAdd(k.kind)} className="gap-3 py-2">
-            <span
-              className={cn('flex size-7 shrink-0 items-center justify-center rounded-lg', k.tint)}
-            >
-              <k.icon className="size-4" />
-            </span>
+            <StepIcon kind={k.kind} />
             <span className="flex min-w-0 flex-col">
               <span className="text-sm font-medium">{k.label}</span>
               <span className="text-xs text-muted-foreground">{k.hint}</span>
@@ -764,14 +791,7 @@ function StepList({
               )}
             >
               <div className="flex items-center gap-3 px-3 py-2.5">
-                <span
-                  className={cn(
-                    'flex size-8 shrink-0 items-center justify-center rounded-lg',
-                    m.tint,
-                  )}
-                >
-                  <m.icon className="size-4" aria-hidden />
-                </span>
+                <StepIcon kind={step.kind} step={step} />
                 <button
                   type="button"
                   onClick={() => setOpen(expanded ? null : step.id)}

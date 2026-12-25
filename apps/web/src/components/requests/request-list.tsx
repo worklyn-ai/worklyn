@@ -42,6 +42,11 @@ export function Rows({ items }: { items: RequestSummary[] }) {
                   Part {r.need.part} of {r.need.of}: {r.need.title}
                 </span>
               )}
+              {r.follows && (
+                <span className="block truncate text-xs text-muted-foreground">
+                  Follows R-{r.follows.number}: {r.follows.title}
+                </span>
+              )}
               <span className="block truncate text-xs text-muted-foreground">
                 {r.by?.name ?? 'Former member'} · {r.projectName} · {timeAgo(r.updatedAt)}
               </span>

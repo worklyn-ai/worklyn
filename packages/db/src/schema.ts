@@ -165,6 +165,8 @@ export interface RequestsTable {
   need_id: Generated<string | null>;
   need_title: Generated<string | null>;
   need_part: Generated<number | null>;
+  /** The finished request this fixes or changes (D227). */
+  follows_id: Generated<string | null>;
   created_at: string;
   updated_at: string;
 }
@@ -187,6 +189,9 @@ export interface RequestEventsTable {
   attachments: Generated<string | null>;
   /** 1: only the team reads it, not the client (D224). */
   internal: Generated<number>;
+  /** When whoever wrote it corrected it, or took it back (D225). */
+  edited_at: Generated<string | null>;
+  removed_at: Generated<string | null>;
   created_at: string;
 }
 
@@ -400,6 +405,10 @@ export interface TasksTable {
   automation_id: string | null;
   /** The teammate whose machine and AI account run it (D183); null = the goal's, else whoever asked. */
   assignee_id: Generated<string | null>;
+  /** Outside a goal: the branch it starts from and goes back into (D226); null = the default. */
+  base_branch: Generated<string | null>;
+  /** Earlier work that is in it from the start (D228): that work's branch. */
+  start_branch: Generated<string | null>;
 }
 
 export interface AutomationsTable {
@@ -562,6 +571,10 @@ export interface GoalsTable {
   brief: Generated<string>;
   /** The teammate whose machine and AI account run its tasks (D183); null = whoever asked. */
   assignee_id: Generated<string | null>;
+  /** The branch it starts from and goes back into (D226); null = the project's default. */
+  base_branch: Generated<string | null>;
+  /** Earlier work that is in it from the start (D228): that work's branch. */
+  start_branch: Generated<string | null>;
 }
 
 export interface PlansTable {

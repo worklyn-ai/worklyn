@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Frame, Plus, X } from 'lucide-react';
 import { requestTextSchema, type RequestText } from '@worklyn/shared';
 import { Button } from '@/components/ui/button';
@@ -41,7 +40,6 @@ export function RequestFields({
   /** For an empty form: examples, and a label on the name too. */
   hints?: { title: string; why: string; point: string };
 }) {
-  const [cleared, setCleared] = useState(0);
   const setPoint = (i: number, value: string) =>
     onText({ ...text, doneWhen: text.doneWhen.map((d, j) => (j === i ? value : d)) });
   return editing ? (
@@ -109,21 +107,13 @@ export function RequestFields({
         <span className={label}>Wanted by</span>
         <div className="flex items-center gap-1">
           <DayInput
-            key={cleared}
             aria-label="Wanted by"
             className="w-44"
-            start={text.dueOn}
+            value={text.dueOn}
             onDay={(dueOn) => onText({ ...text, dueOn, due: null })}
           />
           {text.dueOn && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onText({ ...text, dueOn: null });
-                setCleared((n) => n + 1);
-              }}
-            >
+            <Button variant="ghost" size="sm" onClick={() => onText({ ...text, dueOn: null })}>
               No date
             </Button>
           )}

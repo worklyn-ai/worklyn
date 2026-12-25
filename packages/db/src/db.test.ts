@@ -86,6 +86,10 @@ describe.each(configs)('database (%s)', (name, config) => {
       '0055_request_needs',
       '0056_business_messages',
       '0057_clients',
+      '0058_request_edits',
+      '0059_base_branch',
+      '0060_follow_ups',
+      '0061_start_branch',
     ]);
     expect(await migrateToLatest(handle.db)).toEqual([]);
 

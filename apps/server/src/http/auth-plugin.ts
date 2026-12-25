@@ -3,10 +3,16 @@ import fastifyCookie from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { isBuilder, type Me } from '@worklyn/shared';
+import { isBuilder, SEE_AS_HEADER, type Me } from '@worklyn/shared';
 import { resolveAccessToken } from '../services/access-tokens.js';
-import { resolveSession, SESSION_TTL_MS } from '../services/identity.js';
-import { gateAsker, gateRequest, projectsOf, requestProjectsOf } from '../services/access.js';
+import { loadMe, resolveSession, SESSION_TTL_MS } from '../services/identity.js';
+import {
+  gateAsker,
+  gateRequest,
+  projectsOf,
+  requestProjectsOf,
+  SEE_AS_ROUTES,
+} from '../services/access.js';
 import type { Scope } from '../services/context.js';
 import { HttpError } from './errors.js';
 
@@ -18,6 +24,8 @@ declare module 'fastify' {
     /** The projects they can open (D217); null: all. Nobody signed in opens none. */
     projects: string[] | null;
     sessionToken: string | null;
+    /** An owner looks as a client does (D225): `me` is that client, and nothing can change. */
+    looking: boolean;
   }
 }
 
@@ -33,6 +41,7 @@ export async function registerAuth(
   app.decorateRequest('me', null);
   app.decorateRequest('projects', null);
   app.decorateRequest('sessionToken', null);
+  app.decorateRequest('looking', false);
 
   app.addHook('onRequest', async (request) => {
     // CSRF defense: state-changing requests must come from our own origin. Combined with
@@ -60,6 +69,7 @@ export async function registerAuth(
     if (token) {
       request.sessionToken = token;
       request.me = await resolveSession(db, token);
+      if (request.me && request.headers[SEE_AS_HEADER] !== undefined) await lookAs(db, request);
     } else if (accessTokenAllowed(request)) {
       // A personal access token (D146): only for Worklyn's MCP endpoint, and the calls it
       // makes on the person's behalf; never for the rest of the API.
@@ -80,6 +90,10 @@ export async function registerAuth(
   // Someone invited to some projects (D217) can't reach the others, whatever the route does.
   app.addHook('preHandler', async (request) => {
     if (!request.me) return;
+    const method = request.method === 'HEAD' ? 'GET' : request.method;
+    if (request.looking && !SEE_AS_ROUTES.has(`${method} ${request.routeOptions.url ?? ''}`)) {
+      throw new HttpError(403, 'only_looking', 'You are only looking. Nothing was changed.');
+    }
     if (onlyAsks(request)) {
       await gateAsker(db, request.projects, {
         role: request.me.user.role,
@@ -99,6 +113,29 @@ export async function registerAuth(
       userId: request.me.user.id,
     });
   });
+}
+
+/**
+ * From here on this request is the client's, with everything that is closed to them, so what an
+ * owner sees is what the client sees. Only owners, only clients of their own workspace, and only
+ * to read: never a teammate's private chats.
+ */
+async function lookAs(db: Kysely<Database>, request: FastifyRequest): Promise<void> {
+  const owner = request.me!;
+  request.me = null;
+  if (owner.user.role !== 'owner') {
+    throw new HttpError(403, 'owner_only', 'Only workspace owners can do this');
+  }
+  const client = await db
+    .selectFrom('users')
+    .select('id')
+    .where('id', '=', String(request.headers[SEE_AS_HEADER]))
+    .where('organization_id', '=', owner.organization.id)
+    .where('role', '=', 'client')
+    .executeTakeFirst();
+  if (!client) throw new HttpError(404, 'see_as_gone', 'This client is no longer here');
+  request.me = await loadMe(db, client.id);
+  request.looking = true;
 }
 
 /** Asks for work, never sees code: Business people (D218) and clients (D224). */

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Loader2, Paperclip, Send } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Loader2, Send } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { requestKindSchema, requestTextSchema, type RequestKind } from '@worklyn/shared';
 import { z } from 'zod';
-import { ComposerFiles, useComposerFiles } from '@/components/chat/attachments';
+import { AttachButton, ComposerFiles, useComposerFiles } from '@/components/chat/attachments';
 import { readText, RequestFields } from '@/components/requests/request-fields';
 import { KIND } from '@/components/requests/request-status';
 import { Button } from '@/components/ui/button';
@@ -65,7 +65,6 @@ export function ClientNewPage() {
   const send = useSendForm();
   const navigate = useNavigate();
   const attach = useComposerFiles();
-  const input = useRef<HTMLInputElement>(null);
   // Their own: someone else may use this browser after them.
   const me = useMe().data?.user.id;
   const [key] = useState(`request-form:${me}`);
@@ -170,25 +169,7 @@ export function ClientNewPage() {
               )}
               Send
             </Button>
-            <input
-              ref={input}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                if (e.target.files) attach.add(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-muted-foreground"
-              onClick={() => input.current?.click()}
-            >
-              <Paperclip className="size-4" />
-              Add a picture
-            </Button>
+            <AttachButton onAdd={attach.add} label="Add a picture" />
             {missing && (
               <p role="alert" className="text-sm text-destructive">
                 {missing}

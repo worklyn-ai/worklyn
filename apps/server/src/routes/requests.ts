@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   askingSettingsInputSchema,
+  followUpSchema,
   requestActionSchema,
   requestFormSchema,
   sendPartsSchema,
@@ -18,6 +19,7 @@ import {
 import { requireScope } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
+import type { ServerRepos } from '../live/server-repos.js';
 import {
   confirmDraft,
   draftPage,
@@ -30,7 +32,9 @@ import {
   actOnRequest,
   getRequest,
   listRequests,
+  removeRequest,
   requestProjects,
+  sendFollowUp,
   sendForm,
   sendParts,
   sendRequest,
@@ -41,7 +45,12 @@ type IdParams = { Params: { id: string } };
 /** Requests from people who don't build (D218). What each person may do is in the service. */
 export async function requestRoutes(
   app: FastifyInstance,
-  { db, bus, dispatch }: { db: Kysely<Database>; bus: LiveBus; dispatch: () => void },
+  {
+    db,
+    bus,
+    repos,
+    dispatch,
+  }: { db: Kysely<Database>; bus: LiveBus; repos: ServerRepos; dispatch: () => void },
 ) {
   app.get('/api/requests', async (request): Promise<RequestSummary[]> =>
     listRequests(requireScope(request, db)),
@@ -87,6 +96,11 @@ export async function requestRoutes(
     getRequest(requireScope(request, db), request.params.id),
   );
 
+  app.delete<IdParams>('/api/requests/:id', async (request, reply) => {
+    await removeRequest(requireScope(request, db), bus, request.params.id);
+    return reply.code(204).send();
+  });
+
   /** A developer talks it through with the AI before it starts (D220). */
   app.post<IdParams>('/api/requests/:id/discuss', async (request): Promise<Conversation> =>
     discussRequest(requireScope(request, db), request.params.id),
@@ -121,12 +135,25 @@ export async function requestRoutes(
     return reply.code(204).send();
   });
 
+  /** Something to fix or change once it is done (D227). */
+  app.post<IdParams>('/api/requests/:id/follow-ups', async (request, reply): Promise<Request> => {
+    const sent = await sendFollowUp(
+      requireScope(request, db),
+      bus,
+      request.params.id,
+      parse(followUpSchema, request.body),
+    );
+    reply.code(201);
+    return sent;
+  });
+
   app.post<IdParams>('/api/requests/:id/act', async (request): Promise<Request> => {
     const done = await actOnRequest(
       requireScope(request, db),
       bus,
       request.params.id,
       parse(requestActionSchema, request.body),
+      { repos },
     );
     dispatch();
     return done;

@@ -33,7 +33,7 @@ import { skillCommand } from './skill-sessions.js';
 import { ACTIVE_EXECUTION, createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
 import { listSpecialists } from './agents.js';
 import { discussContext } from './request-people.js';
-import { startInChat } from './requests.js';
+import { startInChat, type Make } from './requests.js';
 import { draftsOfChat, dropDrafts, extractDraft, saveDraft } from './request-drafts.js';
 import { assertMayAsk, requestContext, withoutDevNotes } from './request-chat.js';
 
@@ -577,7 +577,7 @@ export async function sendMessage(
     (conv.request_id ? `${await discussContext(scope, conv.request_id)}\n\n` : '') +
     (draft ? `## Current draft\n\n\`\`\`json\n${JSON.stringify(draft)}\n\`\`\`\n\n` : '');
   // Work started in a chat about a request is that request's (D220).
-  const start = <T extends { id: string }>(as: 'goal' | 'task', make: () => Promise<T>) =>
+  const start = <T extends { id: string }>(as: 'goal' | 'task', make: Make<T>) =>
     startInChat(scope, bus, conv.request_id, as, make);
   if (input.mode === 'change' && conv.task_id) {
     // Task chat: the change request becomes the next attempt's feedback.
@@ -608,7 +608,7 @@ export async function sendMessage(
     !skillCommand(input.content)
   ) {
     // Project chat, Manager: a goal; the Manager plans it into tasks and you approve the plan.
-    const goal = await start('goal', () =>
+    const goal = await start('goal', (from) =>
       createGoal(scope, {
         projectId: conv.project_id,
         title: firstLine(input.content || fileNames.join(', '), 100),
@@ -616,6 +616,7 @@ export async function sendMessage(
 
 ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
         attachments: files,
+        ...from,
       }),
     );
     await reply(
@@ -626,7 +627,7 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
     );
   } else if (input.mode === 'change') {
     // Project chat: a new task, with the conversation as context.
-    const task = await start('task', () =>
+    const task = await start('task', (from) =>
       createTask(
         scope,
         {
@@ -638,6 +639,7 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
           title: firstLine(input.content || fileNames.join(', '), 100),
           description:
             `${input.content}${note}\n\n${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
+          ...from,
         },
         { attachments: files },
       ),
@@ -785,12 +787,12 @@ export async function acceptProposal(
       'A request follows one goal or one task. Ask the AI to make this a goal.',
     );
   }
-  const start = <T extends { id: string }>(as: 'goal' | 'task', make: () => Promise<T>) =>
+  const start = <T extends { id: string }>(as: 'goal' | 'task', make: Make<T>) =>
     startInChat(scope, bus, conv.request_id, as, make);
   let result: { goalId: string | null; taskIds: string[] };
   if (proposal.kind === 'goal') {
     // Decided in chat (D183): its plan runs at once, and its brief goes to every task.
-    const goal = await start('goal', () =>
+    const goal = await start('goal', (from) =>
       createGoal(scope, {
         projectId: conv.project_id,
         title: proposal.title,
@@ -798,6 +800,7 @@ export async function acceptProposal(
         brief: proposal.brief,
         plan: options.managerPlans ? null : (proposal.plan ?? null),
         assigneeId: assignee,
+        ...from,
       }),
     );
     await announceAssignment(scope, bus, { what: 'goal', id: goal.id });
@@ -814,12 +817,13 @@ export async function acceptProposal(
       const own = agent ? bySlug.get(agent) : undefined;
       ids.push(
         (
-          await start('task', () =>
+          await start('task', (from) =>
             createTask(scope, {
               projectId: conv.project_id,
               ...t,
               ...(own && { agentId: own.id, role: own.role as typeof t.role }),
               assigneeId: assignee,
+              ...from,
             }),
           )
         ).id,

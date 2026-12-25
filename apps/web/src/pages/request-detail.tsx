@@ -1,13 +1,15 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
+  Bug,
   Check,
   ExternalLink,
   Loader2,
   Lock,
   MessagesSquare,
   MessageSquare,
-  Paperclip,
+  Pencil,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -18,8 +20,14 @@ import type {
   RequestEvent,
   RequestSize,
 } from '@worklyn/shared';
-import { ComposerFiles, MessageAttachments, useComposerFiles } from '@/components/chat/attachments';
+import {
+  AttachButton,
+  ComposerFiles,
+  MessageAttachments,
+  useComposerFiles,
+} from '@/components/chat/attachments';
 import { Markdown } from '@/components/chat/markdown';
+import { FollowUp, Follows, Later } from '@/components/requests/follow-up';
 import { DraftFrame } from '@/components/requests/draft-frame';
 import {
   KindMark,
@@ -28,6 +36,8 @@ import {
   SIZE_LABEL,
 } from '@/components/requests/request-status';
 import { AiLogo } from '@/components/ai/ai-logo';
+import { DeleteRequest, EditRequest } from '@/components/requests/request-edit';
+import { RequestMessage } from '@/components/requests/request-message';
 import { Crew, JoinButton, TeamPicker } from '@/components/requests/request-together';
 import { ClientMark, Due, Person, Progress } from '@/components/requests/request-people';
 import { RelativeTime } from '@/components/tasks/task-status';
@@ -39,11 +49,12 @@ import { ListLoading } from '@/components/ui/loading';
 import { Pick } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { UserAvatar } from '@/components/user-avatar';
 import { errorMessage } from '@/lib/api';
 import { setBusinessView, useBusinessView, useIsClient } from '@/lib/business-view';
 import { readDraft, writeDraft } from '@/lib/drafts';
 import { formatDay, formatMoment } from '@/lib/due';
-import { useConversations } from '@/lib/queries';
+import { useConversations, useMe } from '@/lib/queries';
 import { useActOnRequest, useDiscussRequest, useRequest } from '@/lib/requests';
 import { cn } from '@/lib/utils';
 
@@ -63,13 +74,16 @@ const SAID: Record<RequestEvent['kind'], string> = {
   later: 'set it aside for later',
   declined: 'said not now',
   withdrawn: 'took it back',
-  said: '',
+  said: 'wrote',
   date: 'changed the deadline',
   taken: 'handles it now',
   joined: 'needs this too',
   handed: 'doesn’t need it any more. It goes on for',
   team: 'asked for help from',
 };
+
+/** What happened by itself: nobody's name belongs before it. */
+const BY_ITSELF: RequestEvent['kind'][] = ['finished', 'needs_approval'];
 
 type Act = (action: RequestActionInput, done?: string) => void;
 type Say = 'ask' | 'later' | 'decline' | 'ready' | 'answer' | 'change' | 'say';
@@ -136,82 +150,112 @@ function SayBox({
   const [internal, setInternal] = useState(false);
   const [text, setText] = useState(start);
   const attach = useComposerFiles();
-  const input = useRef<HTMLInputElement>(null);
   const files = WITH_FILES.includes(what);
   const t = SAY[what];
-  return (
+  const talk = what === 'say';
+  const me = useMe().data?.user;
+  const empty = busy || attach.uploading || !text.trim();
+  const box = (
     <form
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-1 flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim() && !attach.uploading) onSend(text.trim(), attach.ready, internal);
+        if (!empty) onSend(text.trim(), attach.ready, internal);
       }}
     >
-      <label htmlFor={`say-${what}`} className="text-sm font-medium">
+      <label htmlFor={`say-${what}`} className={talk ? 'sr-only' : 'text-sm font-medium'}>
         {t.label}
       </label>
-      <Textarea
-        id={`say-${what}`}
-        autoFocus={!!onCancel}
-        rows={3}
-        value={text}
-        placeholder={
-          client
-            ? internal
-              ? 'Only your team reads this'
-              : `${client} reads this too`
-            : t.placeholder
-        }
-        onChange={(e) => setText(e.target.value)}
-        onPaste={(e) => {
-          if (!files || !e.clipboardData.files.length) return;
+      <div
+        className={cn(
+          'rounded-2xl border bg-card transition-colors focus-within:border-foreground/30',
+          internal && 'border-dashed border-warning/60',
+        )}
+        onDragOver={(e) => files && e.preventDefault()}
+        onDrop={(e) => {
+          if (!files || !e.dataTransfer.files.length) return;
           e.preventDefault();
-          attach.add(e.clipboardData.files);
+          attach.add(e.dataTransfer.files);
         }}
-      />
-      {files && <ComposerFiles files={attach.files} onRemove={attach.remove} />}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" type="submit" disabled={busy || attach.uploading || !text.trim()}>
-          {busy && <Loader2 className="size-3.5 animate-spin" />}
-          {t.send}
-        </Button>
-        {onCancel && (
-          <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
-            Cancel
-          </Button>
+      >
+        <Textarea
+          id={`say-${what}`}
+          className={cn(
+            'resize-none border-0 bg-transparent px-4 pt-3 pb-1 dark:bg-transparent',
+            talk ? 'min-h-11' : 'min-h-20',
+          )}
+          autoFocus={!!onCancel}
+          rows={talk ? 1 : 3}
+          value={text}
+          placeholder={
+            client
+              ? internal
+                ? 'Only your team reads this'
+                : `${client} reads this too`
+              : t.placeholder
+          }
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey))
+              e.currentTarget.form?.requestSubmit();
+          }}
+          onPaste={(e) => {
+            if (!files || !e.clipboardData.files.length) return;
+            e.preventDefault();
+            attach.add(e.clipboardData.files);
+          }}
+        />
+        {files && attach.files.length > 0 && (
+          <div className="px-3">
+            <ComposerFiles files={attach.files} onRemove={attach.remove} />
+          </div>
         )}
-        {files && (
-          <>
-            <input
-              ref={input}
-              type="file"
-              multiple
-              hidden
-              onChange={(e) => {
-                if (e.target.files) attach.add(e.target.files);
-                e.target.value = '';
-              }}
-            />
-            <Button
-              size="sm"
-              type="button"
-              variant="ghost"
-              className="text-muted-foreground"
-              onClick={() => input.current?.click()}
-            >
-              <Paperclip className="size-3.5" />
-              Add a picture
-            </Button>
-          </>
-        )}
-        {client && (
-          <label className="ml-auto flex cursor-pointer items-center gap-2 text-sm">
-            <Switch checked={internal} onCheckedChange={setInternal} />
-            Only our team
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+          {files && <AttachButton onAdd={attach.add} />}
+          {client && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+              <Switch checked={internal} onCheckedChange={setInternal} />
+              Only our team
+            </label>
+          )}
+          <span className="ml-auto flex items-center gap-2">
+            {onCancel && (
+              <Button size="sm" type="button" variant="ghost" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
+            {talk ? (
+              <Button
+                size="icon-sm"
+                type="submit"
+                className="rounded-full"
+                aria-label="Send"
+                title="Send (Ctrl+Enter)"
+                disabled={empty}
+              >
+                {busy ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ArrowUp className="size-4" />
+                )}
+              </Button>
+            ) : (
+              <Button size="sm" type="submit" disabled={empty}>
+                {busy && <Loader2 className="size-3.5 animate-spin" />}
+                {t.send}
+              </Button>
+            )}
+          </span>
+        </div>
       </div>
     </form>
+  );
+  if (!talk || !me) return box;
+  return (
+    <div className="flex gap-3">
+      <UserAvatar name={me.name} url={me.avatarUrl} className="mt-1.5 size-8 text-xs" />
+      {box}
+    </div>
   );
 }
 
@@ -381,20 +425,24 @@ function Reports({ r }: { r: Request }) {
 }
 
 function Start({ r, act, busy, say }: PartProps) {
-  const [how, setHow] = useState<How>(r.size === 'S' ? 'task' : 'goal');
   const built = r.dev?.workDone;
-  const change = [...r.events].reverse().find((e) => ['change_asked', 'ready'].includes(e.kind));
+  // Until it is started: after that, what was built for it is what counts.
+  const change = [...r.events]
+    .reverse()
+    .find((e) => ['change_asked', 'ready', 'started'].includes(e.kind));
   const again = r.status === 'building' && change?.kind === 'change_asked';
+  const [how, setHow] = useState<How>(r.size === 'S' || again ? 'task' : 'goal');
   const title =
-    r.status === 'accepted'
-      ? 'Ready to start'
-      : again && !built
-        ? 'Something should change'
-        : 'Built';
+    r.status === 'accepted' ? 'Ready to start' : again ? 'Something should change' : 'Built';
   const startFirst = r.status === 'accepted' || again;
   return (
     <Panel title={title}>
       {again && <p className="text-sm whitespace-pre-wrap">{change.text}</p>}
+      {again && (
+        <p className="text-xs text-muted-foreground">
+          It goes on from what was built, merged or not.
+        </p>
+      )}
       {!startFirst && (
         <p className="text-sm text-muted-foreground">
           Check what is still open. Then put it where {r.by?.name ?? 'they'} can see it, and say
@@ -495,13 +543,18 @@ function YourTurn({ r, business }: { r: Request; business: boolean }) {
     });
   const busy = doIt.isPending;
   const part = { r, act, busy, say: setSaying };
-  // In the Business view an owner sees only what Business people can do.
+  // In the Business view a developer sees only what Business people can do.
   const review = r.can.review && !business;
   const start = (r.can.start || (r.can.ready && r.dev?.workDone)) && !business;
 
   if (saying) {
     return (
       <Panel title={r.title}>
+        {saying === 'ready' && (
+          <p className="text-xs text-muted-foreground">
+            Did you test it, and can {r.by?.name ?? 'they'} open it? Not only on your computer.
+          </p>
+        )}
         <SayBox
           key={saying}
           what={saying}
@@ -523,7 +576,7 @@ function YourTurn({ r, business }: { r: Request; business: boolean }) {
   if (r.can.answer) {
     const question = [...r.events].reverse().find((e) => e.kind === 'asked');
     return (
-      <Panel title={`${question?.by ?? 'A developer'} asks`}>
+      <Panel title={`${question?.by?.name ?? 'A developer'} asks`}>
         <p className="text-sm whitespace-pre-wrap">{question?.text}</p>
         <SayBox
           what="answer"
@@ -560,7 +613,7 @@ function YourTurn({ r, business }: { r: Request; business: boolean }) {
   }
   if (review) return <Review {...part} />;
   if (start) return <Start {...part} />;
-  // An owner in the Business view: the developers' part is one press away.
+  // A developer in the Business view: the developers' part is one press away.
   if (business && (r.can.review || r.can.start || r.can.ready)) {
     return (
       <Panel title="This is for a developer now">
@@ -576,7 +629,8 @@ function YourTurn({ r, business }: { r: Request; business: boolean }) {
 function Withdraw({ r }: { r: Request }) {
   const doIt = useActOnRequest(r.id);
   const [sure, setSure] = useState(false);
-  if (!r.can.withdraw) return null;
+  // Before anyone answered it can just be deleted; with others in it, it goes on for them.
+  if (!r.can.withdraw || (r.can.remove && !r.also)) return null;
   return sure ? (
     <span className="flex items-center gap-2 text-sm">
       {r.also ? `Take it back? It goes on for ${r.others[0]?.name}.` : 'Take it back?'}
@@ -644,13 +698,7 @@ function Deadline({ r }: { r: Request }) {
   if (open) {
     return (
       <>
-        <DayInput
-          autoFocus
-          aria-label="Deadline"
-          className="h-8 w-40"
-          start={r.dueOn}
-          onDay={setDay}
-        />
+        <DayInput autoOpen aria-label="Deadline" className="h-8 w-40" value={day} onDay={setDay} />
         <Button size="sm" disabled={!day || doIt.isPending} onClick={() => save(day)}>
           Save
         </Button>
@@ -869,15 +917,31 @@ function Conversation({ r }: { r: Request }) {
         {events.map((e, i) => (
           <li key={e.id} className="relative flex gap-3 pb-5 text-sm last:pb-0">
             {i < events.length - 1 && (
-              <span className="absolute top-4 bottom-0 left-[3.5px] w-px bg-border" />
+              <span className="absolute top-9 bottom-1 left-[15.5px] w-px bg-border" />
             )}
-            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/40" />
-            <div className="min-w-0 flex-1">
+            {BY_ITSELF.includes(e.kind) ? (
+              <span className="grid size-8 shrink-0 place-items-center">
+                <span className="size-2 rounded-full bg-muted-foreground/40" />
+              </span>
+            ) : (
+              <UserAvatar
+                name={e.by?.name ?? 'Former member'}
+                url={e.by?.avatarUrl}
+                className="size-8 text-xs"
+              />
+            )}
+            <div className="min-w-0 flex-1 pt-1.5">
               <p>
-                {e.by && <span className="font-medium">{e.by} </span>}
-                <span className={cn(e.by && 'text-muted-foreground')}>{SAID[e.kind]}</span>
+                {BY_ITSELF.includes(e.kind) ? (
+                  SAID[e.kind]
+                ) : (
+                  <>
+                    <span className="font-medium">{e.by?.name ?? 'Former member'}</span>
+                    <span className="text-muted-foreground"> {SAID[e.kind]}</span>
+                  </>
+                )}
                 {e.internal && (
-                  <span className="inline-flex items-center gap-1 text-xs text-warning">
+                  <span className="ml-1.5 inline-flex items-center gap-1 text-xs text-warning">
                     <Lock className="size-3" />
                     Only our team
                   </span>
@@ -885,20 +949,12 @@ function Conversation({ r }: { r: Request }) {
                 <span className="text-xs text-muted-foreground">
                   {' · '}
                   <RelativeTime iso={e.createdAt} />
+                  {e.edited && !e.removed && ' · edited'}
                 </span>
               </p>
-              {e.text && (
-                <div
-                  className={cn(
-                    'mt-1 [overflow-wrap:anywhere] [&_p]:my-0 [&_p]:text-sm [&_p]:leading-normal',
-                    e.kind === 'said'
-                      ? cn(
-                          'w-fit max-w-full rounded-xl border bg-card px-3 py-2',
-                          e.internal && 'border-dashed border-warning/50',
-                        )
-                      : 'text-muted-foreground',
-                  )}
-                >
+              {e.kind === 'said' && <RequestMessage requestId={r.id} e={e} />}
+              {e.text && e.kind !== 'said' && (
+                <div className="mt-1 text-muted-foreground [overflow-wrap:anywhere] [&_p]:my-0 [&_p]:text-sm [&_p]:leading-normal">
                   <Markdown text={e.kind === 'date' ? formatDay(e.text) : e.text} />
                 </div>
               )}
@@ -920,6 +976,9 @@ function Conversation({ r }: { r: Request }) {
 export function RequestDetailPage() {
   const { id = '' } = useParams();
   const business = useBusinessView();
+  const [editing, setEditing] = useState(false);
+  /** The finished request something is asked for: opening another one closes the form. */
+  const [fixing, setFixing] = useState<string | null>(null);
   const request = useRequest(id);
   const r = request.data;
   const back = (
@@ -955,6 +1014,7 @@ export function RequestDetailPage() {
         <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{r.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
           <span>{r.projectName}</span>
+          <Follows r={r} />
           {r.conversationId && business && (
             <Link
               to={`/chat/${r.conversationId}`}
@@ -965,7 +1025,30 @@ export function RequestDetailPage() {
             </Link>
           )}
           {business && (r.can.join || r.joined) && <JoinButton r={r} />}
-          <Withdraw r={r} />
+          {r.can.edit && !editing && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="inline-flex items-center gap-1.5 hover:text-foreground"
+            >
+              <Pencil className="size-3.5" />
+              Edit
+            </button>
+          )}
+          {r.can.followUp && fixing !== r.id && (
+            <button
+              type="button"
+              title="Something to fix or change"
+              onClick={() => setFixing(r.id)}
+              className="inline-flex items-center gap-1.5 hover:text-foreground"
+            >
+              <Bug className="size-3.5" />
+              Fix or change
+            </button>
+          )}
+          {/* Not where Edit just was: a second click would land on it. */}
+          {!editing && <Withdraw r={r} />}
+          {!editing && fixing !== r.id && r.can.remove && <DeleteRequest r={r} />}
         </div>
       </header>
 
@@ -976,26 +1059,36 @@ export function RequestDetailPage() {
       <div className={cn('grid items-start gap-8', dev && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
         <div className="flex min-w-0 flex-col gap-8">
           <YourTurn key={r.updatedAt} r={r} business={business} />
-          <section>
-            <h2 className="text-sm font-semibold">Why</h2>
-            <p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{r.why}</p>
-          </section>
-          {!r.can.confirm && (
-            <section>
-              <h2 className="text-sm font-semibold">Done when</h2>
-              <ul className="mt-2 flex flex-col gap-2 text-sm">
-                {r.doneWhen.map((d, i) => (
-                  <li key={i} className="flex gap-2.5">
-                    {r.status === 'done' ? (
-                      <Check className="mt-0.5 size-4 shrink-0 text-success" />
-                    ) : (
-                      <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-ember" />
-                    )}
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{d}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {r.can.followUp && fixing === r.id && (
+            <FollowUp key={r.id} r={r} onClose={() => setFixing(null)} />
+          )}
+          <Later r={r} />
+          {editing && r.can.edit ? (
+            <EditRequest r={r} onDone={() => setEditing(false)} />
+          ) : (
+            <>
+              <section>
+                <h2 className="text-sm font-semibold">Why</h2>
+                <p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{r.why}</p>
+              </section>
+              {!r.can.confirm && (
+                <section>
+                  <h2 className="text-sm font-semibold">Done when</h2>
+                  <ul className="mt-2 flex flex-col gap-2 text-sm">
+                    {r.doneWhen.map((d, i) => (
+                      <li key={i} className="flex gap-2.5">
+                        {r.status === 'done' ? (
+                          <Check className="mt-0.5 size-4 shrink-0 text-success" />
+                        ) : (
+                          <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-ember" />
+                        )}
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{d}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </>
           )}
           {r.need && (
             <section>

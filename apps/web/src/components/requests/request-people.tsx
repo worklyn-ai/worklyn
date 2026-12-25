@@ -59,6 +59,7 @@ export const DOING: Record<RequestDoing, string> = {
   checking: 'A developer checks it',
   stuck: 'A developer looks at a problem',
   preparing: 'Getting it ready to try',
+  change: 'Waiting for a developer to start the change',
 };
 
 export function Progress({ p }: { p: NonNullable<RequestSummary['progress']> }) {

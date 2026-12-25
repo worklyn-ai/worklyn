@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { BRANCH } from '@worklyn/shared';
 import { join } from 'node:path';
 import {
   ensureGoalBranch,
@@ -147,6 +149,111 @@ export class ServerRepos {
     );
   }
 
+  /** The real remote's branches, the newest work first; not the ones Worklyn makes. */
+  async branches(projectId: string): Promise<string[]> {
+    const out = await git(this.repoDir(projectId), [
+      'for-each-ref',
+      '--sort=-committerdate',
+      '--format=%(refname)',
+      'refs/remotes/origin/',
+    ]);
+    return out
+      .split('\n')
+      .map((l) => l.trim().slice('refs/remotes/origin/'.length))
+      .filter((b) => b !== 'HEAD' && !b.startsWith('worklyn/') && BRANCH.test(b));
+  }
+
+  /**
+   * Another branch than the default that work starts from (D226): on the mirror, where workers
+   * read it, and as new as on the real remote. Commits merged here and not pushed yet stay.
+   */
+  async ensureBase(project: ProjectRef, base: string): Promise<void> {
+    const repo = this.repoDir(project.id);
+    const remote = `refs/remotes/origin/${base}`;
+    await withRepoLock(repo, async () => {
+      const has = (ref: string) =>
+        git(repo, ['rev-parse', '--verify', '--quiet', ref]).then(
+          () => true,
+          () => false,
+        );
+      const [here, there] = [await has(`refs/heads/${base}`), await has(remote)];
+      if (!there) {
+        if (here) return;
+        throw new Error(`the branch “${base}” it starts from is no longer in the project`);
+      }
+      if (!here) {
+        await git(repo, ['branch', '--quiet', '--no-track', base, remote]);
+        return;
+      }
+      const behind = await git(repo, [
+        'merge-base',
+        '--is-ancestor',
+        `refs/heads/${base}`,
+        remote,
+      ]).then(
+        () => true,
+        () => false,
+      );
+      if (!behind) return;
+      const on = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '');
+      if (on.trim() === base) await git(repo, ['merge', '--ff-only', '--quiet', remote]);
+      else await git(repo, ['update-ref', `refs/heads/${base}`, remote]);
+    });
+  }
+
+  /**
+   * A new branch from `base` that has the work of `from` in it too (D228), whether that was merged
+   * or not. Made in one step, so nobody starts on it half ready; one that is there stays as it is.
+   */
+  async startWith(project: ProjectRef, branch: string, base: string, from: string): Promise<void> {
+    const repo = this.repoDir(project.id);
+    await withRepoLock(repo, async () => {
+      const shaOf = (ref: string) =>
+        git(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then(
+          (sha) => sha.trim(),
+          () => null,
+        );
+      if (await shaOf(`refs/heads/${branch}`)) return;
+      // Someone may have added to a pull request on the git host.
+      const here = await shaOf(`refs/heads/${from}`);
+      const there = await shaOf(`refs/remotes/origin/${from}`);
+      const isIn = (a: string, b: string) =>
+        git(repo, ['merge-base', '--is-ancestor', a, b]).then(
+          () => true,
+          () => false,
+        );
+      const work = here && there && (await isIn(here, there)) ? there : (here ?? there);
+      const start = await shaOf(`refs/heads/${base}`);
+      // Deleted or merged: what it starts from has it.
+      if (!work || !start || (await isIn(work, start))) return;
+      const dir = join(this.base, 'worktrees', `start-${randomUUID().slice(0, 8)}`);
+      let head = work;
+      try {
+        // Not on a branch: a branch checked out here could not be pushed to by a worker.
+        await git(repo, ['worktree', 'add', '--quiet', '--detach', dir, start]);
+        await git(dir, [
+          '-c',
+          'user.name=Worklyn',
+          '-c',
+          'user.email=worklyn@worklyn.local',
+          'merge',
+          '--quiet',
+          '--no-edit',
+          '-m',
+          `Start with ${from}`,
+          work,
+        ]);
+        head = (await git(dir, ['rev-parse', 'HEAD'])).trim();
+      } catch {
+        // They don't fit together by themselves: it goes on from the earlier work as it is, and
+        // what is new in the base comes in when it is merged, like for any branch.
+      } finally {
+        await git(repo, ['worktree', 'remove', '--force', dir]).catch(() => undefined);
+      }
+      await git(repo, ['branch', '--quiet', '--no-track', branch, head]);
+    });
+  }
+
   /** Create the goal integration branch on the mirror the first time it is needed. */
   async ensureGoalBranch(project: ProjectRef, goalBranch: string): Promise<void> {
     const repo = this.repoDir(project.id);
@@ -180,6 +287,26 @@ export class ServerRepos {
   }
 
   async ship(
+    project: ProjectRef,
+    goalBranch: string,
+    message: string,
+    push: boolean,
+  ): Promise<MergeOutcome> {
+    const repo = this.repoDir(project.id);
+    const before = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '');
+    try {
+      return await this.shipInto(project, goalBranch, message, push);
+    } finally {
+      // The mirror keeps the project's default branch checked out, whatever this went into (D226).
+      if (before.trim() && before.trim() !== project.defaultBranch) {
+        await withRepoLock(repo, () => git(repo, ['checkout', '--quiet', before.trim()])).catch(
+          () => undefined,
+        );
+      }
+    }
+  }
+
+  private async shipInto(
     project: ProjectRef,
     goalBranch: string,
     message: string,

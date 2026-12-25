@@ -24,6 +24,8 @@ import { requireScope, requireOwner } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
+import { projectBranches } from '../services/base-branch.js';
+import type { ProjectBranches } from '@worklyn/shared';
 import { detectHarness, setupProject, startProject } from '../services/project-setup.js';
 import { chatCommands, workflowOptions } from '../services/chat-commands.js';
 import { warmReferences } from '../services/references.js';
@@ -67,6 +69,11 @@ export async function projectRoutes(
     const scope = requireScope(request, db);
     return chatCommands(scope, repos, pluginSkills(scope.orgId), request.params.id);
   });
+
+  /** What new work can start from (D226). */
+  app.get<IdParams>('/api/projects/:id/branches', async (request): Promise<ProjectBranches> =>
+    projectBranches(requireScope(request, db), repos, request.params.id),
+  );
 
   /** What a new or existing project can start with (D177). */
   app.get<{ Querystring: { projectId?: string; harnessFrom?: string } }>(

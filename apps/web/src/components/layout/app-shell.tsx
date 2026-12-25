@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 're
 import { AnimatePresence, motion } from 'motion/react';
 import { useLocation, useOutlet, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { MyAccountsSheet } from '@/components/accounts/my-accounts-sheet';
 import { useMyAccountsOpen } from '@/lib/accounts';
 import { AppSidebar, SidebarNav, type SidebarMenu } from '@/components/layout/app-sidebar';
 import { CommandMenu } from '@/components/layout/command-menu';
@@ -19,8 +18,13 @@ import { useLiveEvents } from '@/hooks/use-live-events';
 import { AgentDirectoryProvider } from '@/lib/agent-directory';
 import { findNavItem } from '@/lib/nav';
 import { useAgents, useApprovals, useInbox, useMe } from '@/lib/queries';
+import { seen } from '@/lib/see-as';
 import { useAlerts } from '@/lib/notify';
 import { welcomePending } from '@/lib/welcome';
+
+const MyAccountsSheet = lazy(async () => ({
+  default: (await import('@/components/accounts/my-accounts-sheet')).MyAccountsSheet,
+}));
 
 /** The film for a first look around; its drawings load only then. */
 const WelcomeTour = lazy(async () => ({
@@ -93,9 +97,10 @@ export function ShellFrame({
             <div className="hidden sm:block md:hidden">
               <StatusPill status={status} />
             </div>
-            <ViewToggle />
+            {/* On a phone it is in the menu, where there is room. */}
+            <ViewToggle className="hidden sm:flex" />
             {extra}
-            <InboxBell />
+            {!seen && <InboxBell />}
             <ThemeToggle />
           </div>
         </header>
@@ -141,6 +146,9 @@ export function AppShell() {
   const [welcome] = useState(welcomePending);
   // Your accounts (D113): opens from the profile menu, a prompt, or after signing in.
   const [accountsOpen, setAccountsOpen] = useMyAccountsOpen();
+  // Loaded when first opened; it stays after that, so it can slide out.
+  const [accountsUsed, setAccountsUsed] = useState(false);
+  if (accountsOpen && !accountsUsed) setAccountsUsed(true);
   const [params, setParams] = useSearchParams();
   const signedIn = params.get('account');
   useEffect(() => {
@@ -173,7 +181,11 @@ export function AppShell() {
           </Suspense>
         )}
       </ShellFrame>
-      <MyAccountsSheet open={accountsOpen} onOpenChange={setAccountsOpen} />
+      {accountsUsed && (
+        <Suspense fallback={null}>
+          <MyAccountsSheet open={accountsOpen} onOpenChange={setAccountsOpen} />
+        </Suspense>
+      )}
     </AgentDirectoryProvider>
   );
 }

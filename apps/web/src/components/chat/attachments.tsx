@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Loader2, TriangleAlert, X } from 'lucide-react';
+import { FileText, ImagePlus, Loader2, TriangleAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ATTACHMENT_MAX_BYTES, type Attachment } from '@worklyn/shared';
+import { Button } from '@/components/ui/button';
 import { useUploadAttachment } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
@@ -82,6 +83,37 @@ export function useComposerFiles() {
   const ready = files.flatMap((f) => (f.attachment ? [f.attachment.id] : []));
   const uploading = files.some((f) => f.status === 'uploading');
   return { files, add, remove, clear, ready, uploading };
+}
+
+/** Pick files for a message; with `label`, a button with words. */
+export function AttachButton({ onAdd, label }: { onAdd: (files: File[]) => void; label?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files?.length) onAdd([...e.target.files]);
+          e.target.value = '';
+        }}
+      />
+      <Button
+        type="button"
+        variant={label ? 'outline' : 'ghost'}
+        size={label ? 'default' : 'icon-sm'}
+        aria-label={label ?? 'Add a picture or file'}
+        title="Add a picture or file. You can also paste or drop it"
+        className={label ? undefined : 'rounded-full text-muted-foreground hover:text-foreground'}
+        onClick={() => input.current?.click()}
+      >
+        <ImagePlus className="size-4" />
+        {label}
+      </Button>
+    </>
+  );
 }
 
 export function ComposerFiles({

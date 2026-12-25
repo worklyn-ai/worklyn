@@ -4,6 +4,7 @@ import type {
   AskingSettingsInput,
   Conversation,
   DraftListItem,
+  FollowUpInput,
   Request,
   RequestActionInput,
   RequestFormInput,
@@ -87,6 +88,34 @@ export function useActOnRequest(id: string) {
       void qc.invalidateQueries({ queryKey: ['requests', 'list'] });
     },
     // Someone else decided first: show what it is now.
+    onError: () => void qc.invalidateQueries({ queryKey: ['requests'] }),
+  });
+}
+
+/** Something to fix or change once it is done (D227). */
+export function useFollowUp(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: FollowUpInput) =>
+      api<Request>('POST', `/api/requests/${id}/follow-ups`, input),
+    onSuccess: (r) => {
+      qc.setQueryData(['requests', 'detail', r.id], r);
+      void qc.invalidateQueries({ queryKey: ['requests', 'detail', id] });
+      void qc.invalidateQueries({ queryKey: ['requests', 'list'] });
+    },
+  });
+}
+
+/** For good (D225). */
+export function useDeleteRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>('DELETE', `/api/requests/${id}`),
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: ['requests', 'detail', id] });
+      void qc.invalidateQueries({ queryKey: ['requests', 'list'] });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
     onError: () => void qc.invalidateQueries({ queryKey: ['requests'] }),
   });
 }

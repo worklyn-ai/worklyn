@@ -43,6 +43,17 @@ export function dueState(
   return { tone: n <= 3 ? 'soon' : 'calm', text: `${n} days left` };
 }
 
+export function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return dayOf(new Date(y, m - 1, d + n));
+}
+
+/** The same day in another month, or that month's last: 31 January, then 28 February. */
+export function addMonths(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return dayOf(new Date(y, m - 1 + n, Math.min(d, new Date(y, m + n, 0).getDate())));
+}
+
 /** The weeks of a month, Monday first, each day as 2027-01-15. */
 export function monthDays(year: number, month: number): string[] {
   const start = new Date(year, month, 1);

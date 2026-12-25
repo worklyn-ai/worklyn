@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { AGENT_ROLE_LABELS, taskInputSchema, type AgentRole } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { Field } from '@/components/forms/field';
+import { StartFrom } from '@/components/forms/start-from';
 import { SubmitButton } from '@/components/forms/submit-button';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -83,6 +84,9 @@ function RunTaskForm({
   // A project from a link counts only if this person can see it (D149).
   const known = projects.data?.some((p) => p.id === values.projectId);
   const selectedProject = (known && values.projectId) || projects.data?.[0]?.id || '';
+  // Chosen for one project; another project starts from its own default again.
+  const [from, setFrom] = useState({ projectId: '', branch: '' });
+  const baseBranch = from.projectId === selectedProject ? from.branch : '';
   const directory = useAgentDirectory();
   const label = useAgentLabel();
   const choices = [
@@ -108,6 +112,7 @@ function RunTaskForm({
       projectId: selectedProject,
       ...(agentId && { agentId }),
       ...(planFirst && { planFirst: true }),
+      ...(baseBranch && { baseBranch }),
     };
     const result = validate(taskInputSchema, input);
     if (!result.ok) return setErrors(result.errors);
@@ -215,6 +220,15 @@ function RunTaskForm({
               rows={8}
             />
           </Field>
+          <StartFrom
+            projectId={selectedProject}
+            value={baseBranch}
+            error={errors.baseBranch}
+            onChange={(branch) => {
+              setFrom({ projectId: selectedProject, branch });
+              setErrors((e) => ({ ...e, baseBranch: '' }));
+            }}
+          />
           {/* Plan first (D155). */}
           <label className="flex cursor-pointer items-start gap-2 text-sm">
             <Checkbox

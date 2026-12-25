@@ -208,6 +208,7 @@ export async function loadTasks(
       description: r.description,
       status: taskStatusSchema.parse(r.status),
       branch: r.branch,
+      baseBranch: r.base_branch,
       goalId: r.goal_id,
       kind: r.kind,
       key: r.task_key,
@@ -377,6 +378,10 @@ export async function createTask(
     planFirst?: boolean | undefined;
     /** Who runs it (D183): a teammate's machine and AI account; null = who asks. */
     assigneeId?: string | null | undefined;
+    /** Checked before (D226); null = the project's default. */
+    baseBranch?: string | null | undefined;
+    /** Earlier work it goes on with (D228): that work's branch. */
+    startBranch?: string | null | undefined;
   },
   options: {
     kind?: 'work' | 'chat' | 'check';
@@ -447,6 +452,8 @@ export async function createTask(
         attachments: options.attachments?.length ? JSON.stringify(options.attachments) : null,
         automation_id: options.automationId ?? null,
         assignee_id: input.assigneeId ?? null,
+        base_branch: input.baseBranch ?? null,
+        start_branch: input.startBranch ?? null,
       })
       .execute();
     await trx

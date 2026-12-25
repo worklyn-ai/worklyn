@@ -54,13 +54,13 @@ export async function acceptTask(
   const goal = await getGoal(scope, task.goalId);
   const project = await db
     .selectFrom('projects')
-    .select(['id', 'repo_url', 'default_branch'])
+    .select(['id', 'repo_url'])
     .where('id', '=', task.projectId)
     .executeTakeFirstOrThrow();
 
   // Merges happen on the server mirror, where every worker pushed its branch (D47).
   const result = await repos.mergeTask(
-    { id: project.id, repoUrl: project.repo_url, defaultBranch: project.default_branch },
+    { id: project.id, repoUrl: project.repo_url, defaultBranch: goal.defaultBranch },
     goal.branch,
     task.branch,
     `Merge "${task.title}" (${task.key ?? task.id})`,

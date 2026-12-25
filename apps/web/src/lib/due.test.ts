@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { daysUntil, dueState, monthDays } from './due';
+import { addDays, addMonths, daysUntil, dueState, monthDays } from './due';
 
 describe('deadlines', () => {
+  it('moves by days and months across their ends', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2027-03-01', -1)).toBe('2027-02-28');
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28');
+    expect(addMonths('2026-12-15', 1)).toBe('2027-01-15');
+    expect(addMonths('2027-01-15', -1)).toBe('2026-12-15');
+  });
+
   const at = (dueOn: string | null, status: 'building' | 'done' = 'building') =>
     dueState({ dueOn, status }, '2027-01-15');
 

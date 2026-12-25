@@ -1,22 +1,20 @@
 import { useNavigate } from 'react-router';
+import { isBuilder } from '@worklyn/shared';
 import { setBusinessView, useBusinessView } from '@/lib/business-view';
-import { useIsOwner } from '@/lib/queries';
+import { useMe } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 
-/** Owners look at Worklyn as developers or as Business people do (D218). */
-export function ViewToggle() {
+/** Owners and members (D225) build as developers, or ask as Business people do (D218). */
+export function ViewToggle({ className }: { className?: string }) {
   const business = useBusinessView();
   const navigate = useNavigate();
-  if (!useIsOwner()) return null;
+  const role = useMe().data?.user.role;
+  if (!role || !isBuilder(role)) return null;
   return (
     <div
       role="radiogroup"
       aria-label="View"
-      // On a phone only in the Business view, where the bar has room: the way back.
-      className={cn(
-        'h-9 shrink-0 items-center rounded-full border p-0.5 text-xs sm:flex',
-        business ? 'flex' : 'hidden',
-      )}
+      className={cn('flex h-9 shrink-0 items-center rounded-full border p-0.5 text-xs', className)}
     >
       {['Developer', 'Business'].map((label, i) => {
         const on = business === (i === 1);
@@ -32,7 +30,7 @@ export function ViewToggle() {
               void navigate(i === 1 ? '/home' : '/chat');
             }}
             className={cn(
-              'h-full rounded-full px-3 transition-colors',
+              'h-full flex-1 rounded-full px-3 transition-colors',
               on ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground',
             )}
           >

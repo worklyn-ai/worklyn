@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { signInSchema } from './protocol.js';
+import { BRANCH } from './git.js';
 import { projectScriptsSchema } from './scripts.js';
 import {
   AGENT_TOOL,
@@ -337,11 +338,6 @@ export type PushPolicy = z.infer<typeof pushPolicySchema>;
 /** https://, ssh://, git@host:path or file:// remotes. */
 const GIT_URL =
   /^(https?:\/\/\S+|ssh:\/\/\S+|git@[\w.-]+:\S+|file:\/\/\S+|[A-Za-z]:[\\/].*|\\\\.+|\/.+)$/;
-/**
- * Conservative subset of git's ref-name rules. Also never starts a part with "-" (it would
- * read as an option to git) or ".".
- */
-const BRANCH = /^(?![-./]|.*\/[-.]|.*\.lock$|.*\/$|.*\.\.|.*\/\/|.*@\{)[A-Za-z0-9._/-]{1,200}$/;
 
 /** MCP server names as they appear in the repo's .mcp.json. */
 const MCP_SERVER = /^[A-Za-z0-9_-]{1,64}$/;
@@ -748,3 +744,12 @@ export const accessTokenSchema = z.object({
 export type AccessToken = z.infer<typeof accessTokenSchema>;
 export const accessTokenInputSchema = z.object({ name: z.string().trim().min(1).max(60) });
 export type CreatedAccessToken = AccessToken & { token: string };
+
+/** What work can start from (D226), the newest first. */
+export interface ProjectBranches {
+  defaultBranch: string;
+  branches: string[];
+}
+
+/** An owner looks at Worklyn as this client does (D225): the client's user id. Only reads. */
+export const SEE_AS_HEADER = 'x-worklyn-see-as';

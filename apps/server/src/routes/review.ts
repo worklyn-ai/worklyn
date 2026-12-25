@@ -260,7 +260,7 @@ export async function reviewRoutes(
     }
     const push = goal.pushPolicy === 'auto' || requested;
     const result = await repos.ship(
-      await projectRef(db, goal.projectId),
+      await projectRef(db, goal.projectId, goal.baseBranch),
       goal.branch,
       `Merge goal "${goal.title}" (${goal.branch})`,
       push,
@@ -340,7 +340,10 @@ export async function reviewRoutes(
         throw new HttpError(409, 'invalid_state', 'Merge every task into the goal branch first');
       }
       const branch = which === 'goal' ? goal.branch : goal.defaultBranch;
-      const result = await repos.push(await projectRef(db, goal.projectId), branch);
+      const result = await repos.push(
+        await projectRef(db, goal.projectId, goal.baseBranch),
+        branch,
+      );
       if (!result.ok) throw new HttpError(502, 'push_failed', result.error ?? 'The push failed');
       const now = nowIso();
       await db

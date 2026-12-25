@@ -88,9 +88,9 @@ export async function liveRoutes(
         return event.userId === me ? event : null;
       case 'request.updated': {
         const project = await projectOf(db, 'request', event.requestId);
-        return project && opens(asks, project) && (await seesRequest(db, me, event.requestId))
-          ? event
-          : null;
+        // Deleted by now: only its id is told, so lists refresh.
+        if (!project) return event;
+        return opens(asks, project) && (await seesRequest(db, me, event.requestId)) ? event : null;
       }
       case 'chat.updated': {
         const chat = await db

@@ -264,6 +264,11 @@ export function GoalDetailPage() {
           >
             <GitBranch className="h-3.5 w-3.5" />
             {g.branch}
+            {g.baseBranch && (
+              <>
+                <span className="font-sans">from</span> {g.baseBranch}
+              </>
+            )}
           </span>
           {g.autoMerge && (
             <span
