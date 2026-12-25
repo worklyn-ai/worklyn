@@ -263,9 +263,10 @@ describe('Flow sync (one-way, reconciler)', () => {
     expect(flowTasks[0]!.workers).toEqual([{ workerId: 'me' }]);
 
     // The first task reaches review → Flow shows "feedback" plus a result comment.
+    // Flow has the task a moment before Worklyn saves its id, so wait for both.
     const goal = await waitFor(
       () => getGoal(created.id),
-      (g) => g.tasks.some((t) => t.status === 'review'),
+      (g) => g.tasks.some((t) => t.key === 'api' && t.status === 'review' && t.flow?.taskId),
     );
     const api1 = goal.tasks.find((t) => t.key === 'api')!;
     expect(api1.flow?.taskId).toBeTruthy();
