@@ -51,19 +51,33 @@ WORKLYN_DESKTOP_DIR=/c/temp/app WORKLYN_DATA_DIR=/c/temp/data WORKLYN_PORT=5790 
 
 (Git Bash. In PowerShell, set them first with `$env:WORKLYN_PORT = '5790'` and so on.)
 
+## More than one workspace
+
+The name at the top of the side menu opens the list: the Worklyn on this computer, your teams', and
+Join another workspace. Your own goes on while you look at a team's.
+
+**Your computer can work for a team too.** An owner adds it on the Workers page and sends you its
+link. Open it, or paste it under Join my team, and say yes. Their tasks then run here while the app
+is open, with your files and AI accounts, so say yes only to people you trust. Stop it from the same
+list or from the icon near the clock.
+
+`worklyn://` links ("Open in the Worklyn app") work once the app is installed with its installer.
+
 ## Where things are
 
-| Folder                | What                                                        |
-| --------------------- | ----------------------------------------------------------- |
-| `src/main.js`         | The windows, the menu, the icon near the clock, the rights  |
-| `src/server.js`       | Finds or starts the Worklyn on this computer                |
-| `src/preload.cjs`     | The few things a page may ask the app                       |
-| `src/start/`          | The opening and the first question                          |
-| `src/terminal/`       | The terminal: its own page, and the process with the shells |
-| `../web/src/desktop/` | The app's screens: tabs, side by side, menu, search         |
-| `scripts/desktop.mjs` | Puts it all together (in the repository's `scripts` folder) |
-| `installer/`          | What the installer does; `scripts/installer.mjs` makes it   |
+| Folder                | What                                                         |
+| --------------------- | ------------------------------------------------------------ |
+| `src/main.js`         | The windows, the menu, the icon near the clock, the rights   |
+| `src/server.js`       | Finds or starts the Worklyn on this computer                 |
+| `src/places.js`       | The workspaces it knows, and the list to switch between them |
+| `src/worker.js`       | This computer working for a team                             |
+| `src/preload.cjs`     | The few things a page may ask the app                        |
+| `src/start/`          | The opening and the first question                           |
+| `src/terminal/`       | The terminal: its own page, and the process with the shells  |
+| `../web/src/desktop/` | The app's screens: tabs, side by side, menu, search          |
+| `scripts/desktop.mjs` | Puts it all together (in the repository's `scripts` folder)  |
+| `installer/`          | What the installer does; `scripts/installer.mjs` makes it    |
 
-Why it is built this way: D231 to D234 in `docs/decisions/decision-log.md`.
+Why it is built this way: D231 to D236 in `docs/decisions/decision-log.md`.
 
 Not done yet: signing, automatic updates, Mac.

@@ -504,7 +504,7 @@ export function useServerInfo() {
   });
 }
 
-const LOCAL_ORIGIN = /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/;
+export const LOCAL_ORIGIN = /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/;
 
 /**
  * The address other machines should use: the page's own address, unless it is localhost, in

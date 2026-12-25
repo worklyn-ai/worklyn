@@ -90,6 +90,11 @@ button:disabled {
 .cards strong {
   font-weight: 600;
 }
+.cards :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
 .cards span {
   color: var(--quiet);
   font-size: 13px;

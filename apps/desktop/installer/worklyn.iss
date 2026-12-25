@@ -53,6 +53,12 @@ Source: "{#From}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs creat
 Name: "{userprograms}\Worklyn"; Filename: "{app}\Worklyn.exe"; AppUserModelID: "team.worklyn.desktop"
 Name: "{userdesktop}\Worklyn"; Filename: "{app}\Worklyn.exe"; AppUserModelID: "team.worklyn.desktop"; Tasks: desktopicon
 
+[Registry]
+; "Open in the Worklyn app", on invite and worker links (D236).
+Root: HKCU; Subkey: "Software\Classes\worklyn"; ValueType: string; ValueData: "URL:Worklyn"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\worklyn"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\worklyn\shell\open\command"; ValueType: string; ValueData: """{app}\Worklyn.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\Worklyn.exe"; Description: "{cm:LaunchProgram,Worklyn}"; Flags: nowait postinstall skipifsilent
 

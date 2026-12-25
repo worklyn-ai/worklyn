@@ -47,7 +47,7 @@ export async function runningHere() {
 }
 
 /** The person's own Node when it can run the server; else the one inside the app. */
-function findNode() {
+export function findNode() {
   return new Promise((resolve) => {
     execFile(
       'node',
@@ -59,6 +59,30 @@ function findNode() {
         else resolve({ path: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } });
       },
     );
+  });
+}
+
+/** A log to write to; started over when it is big. */
+export function openLog(file) {
+  mkdirSync(dirname(file), { recursive: true });
+  let big = false;
+  try {
+    big = statSync(file).size > 5_000_000;
+  } catch {
+    // The first start.
+  }
+  return openSync(file, big ? 'w' : 'a');
+}
+
+/** Letting go makes it finish its writes and stop; forced only when it hangs. */
+export function letGo(child) {
+  return new Promise((resolve) => {
+    const force = setTimeout(() => child.kill(), 15_000);
+    child.once('exit', () => {
+      clearTimeout(force);
+      resolve();
+    });
+    if (child.connected) child.disconnect();
   });
 }
 
@@ -80,14 +104,7 @@ export class OwnServer {
     this.#stopping = false;
     const node = await findNode();
     if (this.#stopping || this.#child) return;
-    mkdirSync(dirname(this.logFile), { recursive: true });
-    let big = false;
-    try {
-      big = statSync(this.logFile).size > 5_000_000;
-    } catch {
-      // The first start.
-    }
-    const log = openSync(this.logFile, big ? 'w' : 'a');
+    const log = openLog(this.logFile);
     const child = spawn(
       node.path,
       [this.entry, 'start', '--no-open', '--supervised', '--host', team ? '0.0.0.0' : '127.0.0.1'],
@@ -121,18 +138,8 @@ export class OwnServer {
     });
   }
 
-  /** Letting go makes it finish its writes and stop; forced only when it hangs. */
   stop() {
     this.#stopping = true;
-    const child = this.#child;
-    if (!child) return Promise.resolve();
-    return new Promise((resolve) => {
-      const force = setTimeout(() => child.kill(), 15_000);
-      child.once('exit', () => {
-        clearTimeout(force);
-        resolve();
-      });
-      if (child.connected) child.disconnect();
-    });
+    return this.#child ? letGo(this.#child) : Promise.resolve();
   }
 }

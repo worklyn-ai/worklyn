@@ -8,7 +8,12 @@ const address = query.get('address') ?? '';
 
 const SAY = {
   choose: ['Welcome to Worklyn', 'Where is your Worklyn?'],
-  team: ['Join my team', 'Ask the person who set it up for the address.'],
+  switch: ['Switch workspace', ''],
+  lent: [
+    'This computer helps your team now',
+    'Their tasks run here while Worklyn is open. Stop any time from the icon near the clock.',
+  ],
+  team: ['Join my team', 'Ask the person who set it up for a link or the address.'],
   starting: ['', ''],
   offline: ["Can't reach your team's Worklyn", `${address} doesn't answer. I keep trying.`],
   stopped: ['Worklyn has stopped', 'Start it again to go on.'],
@@ -20,19 +25,44 @@ function show(name) {
   $('title').textContent = title;
   $('text').textContent = text;
   document.body.dataset.state = name;
-  $('choose').hidden = name !== 'choose';
+  $('choose').hidden = !['choose', 'switch'].includes(name);
   $('team').hidden = name !== 'team';
-  $('actions').hidden = !['offline', 'stopped', 'failed'].includes(name);
+  $('actions').hidden = !['offline', 'stopped', 'failed', 'lent'].includes(name);
+  $('own-too').hidden = name !== 'lent';
+  $('again').hidden = $('other').hidden = name === 'lent';
   $('log').hidden = name !== 'failed';
   if (name === 'team') $('address').focus();
 }
 
+/** The places this app knows, each a card. Names come from other servers: text only. */
+async function choose() {
+  const { own, teams } = await window.start.teams();
+  if (own !== null) {
+    $('here').querySelector('strong').textContent = own || 'My Worklyn';
+    $('own').textContent = 'On this computer.';
+  }
+  for (const card of document.querySelectorAll('.team')) card.remove();
+  for (const { address, name, host } of teams) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'team';
+    const title = document.createElement('strong');
+    title.textContent = name ?? host;
+    const at = document.createElement('span');
+    at.textContent = name ? host : 'Your team';
+    card.append(title, at);
+    card.onclick = () => window.start.go(address);
+    $('join').before(card);
+  }
+  show(own !== null || teams.length ? 'switch' : 'choose');
+}
+
 $('here').onclick = () => window.start.here();
 $('join').onclick = () => {
-  $('address').value = address;
   show('team');
 };
-$('back').onclick = () => show('choose');
+$('back').onclick = () => void choose();
+$('own-too').onclick = () => window.start.here();
 $('again').onclick = () => window.start.again();
 $('other').onclick = () => window.start.choose();
 $('log').onclick = () => window.start.log();
@@ -53,4 +83,5 @@ window.leave = () => {
   return new Promise((done) => setTimeout(done, 180));
 };
 
-show(state);
+if (state === 'choose') void choose();
+else show(state);

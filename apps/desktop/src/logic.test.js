@@ -5,6 +5,7 @@ import {
   goodNode,
   isOwn,
   isPlace,
+  linkIn,
   outsideOf,
   parseAddress,
 } from './logic.js';
@@ -24,6 +25,30 @@ describe('the team address', () => {
     expect(parseAddress('http://office-pc:5690/invite/ab_C-1')?.path).toBe('/invite/ab_C-1');
     for (const bad of ['', 'two words', 'file:///C:/x', 'javascript://x', 'http://a:b@c.example'])
       expect(parseAddress(bad)).toBeNull();
+  });
+});
+
+describe('links from outside', () => {
+  const token = `wkr_${'a'.repeat(43)}`;
+  it('takes a whole worker link, and nothing half', () => {
+    expect(parseAddress(`http://office-pc:5690/worker#${token}`)).toEqual({
+      origin: 'http://office-pc:5690',
+      path: null,
+      worker: token,
+    });
+    for (const bad of ['', '#', '#wkr_short', `#${token}!`, `?${token}`])
+      expect(parseAddress(`http://office-pc:5690/worker${bad}`)).toBeNull();
+  });
+
+  it('reads what Windows starts the app with', () => {
+    const link = (to) => `worklyn://open?link=${encodeURIComponent(to)}`;
+    expect(linkIn(['Worklyn.exe', link('http://a:1/invite/ab-1')])).toEqual({
+      origin: 'http://a:1',
+      path: '/invite/ab-1',
+    });
+    expect(linkIn(['Worklyn.exe', link(`http://a:1/worker#${token}`)])?.worker).toBe(token);
+    for (const bad of [[], ['--quit'], ['worklyn://open'], [link('file:///C:/x')]])
+      expect(linkIn(bad)).toBeNull();
   });
 });
 

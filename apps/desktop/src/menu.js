@@ -38,7 +38,7 @@ export function menuOf(on, is) {
         press('Close tab', 'Ctrl+W', 'closeTab'),
         line,
         item('Settings', null, on.settings, is.connected),
-        item('Use another Worklyn…', null, on.choose),
+        item('Switch workspace…', null, on.choose),
         line,
         item('Quit Worklyn', null, on.quit),
       ],

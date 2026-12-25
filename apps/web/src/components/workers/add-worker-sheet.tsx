@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Check, Copy, KeyRound, Server, TriangleAlert } from 'lucide-react';
+import { Check, Copy, KeyRound, MonitorCheck, Server, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { engineNames, isBuilder, workerInputSchema, type EnrolledWorker } from '@worklyn/shared';
 import { Field } from '@/components/forms/field';
@@ -17,10 +17,18 @@ import {
 } from '@/components/ui/sheet';
 import { errorMessage } from '@/lib/api';
 import { serverFieldErrors, validate } from '@/lib/form';
-import { useCreateWorker, useServerInfo, useShareableOrigin, useMe, useTeam } from '@/lib/queries';
+import {
+  LOCAL_ORIGIN,
+  useCreateWorker,
+  useServerInfo,
+  useShareableOrigin,
+  useMe,
+  useTeam,
+} from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { Pick } from '@/components/ui/select';
 import { copyText } from '@/lib/clipboard';
+import { appWindow } from '@/lib/app-window';
 
 type Shell = 'bash' | 'powershell';
 
@@ -49,7 +57,10 @@ function commandFor(shell: Shell, server: string, token: string) {
     : `$env:WORKLYN_WORKER_TOKEN="${token}"; npx worklyn worker --server ${server}`;
 }
 
-function CopyBlock({ text }: { text: string }) {
+/** For the Windows app (D236). The credential is after the #, so browsers never send it. */
+const workerLink = (server: string, token: string) => `${server}/worker#${token}`;
+
+function CopyBlock({ text, label = 'Copy command' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -71,7 +82,7 @@ function CopyBlock({ text }: { text: string }) {
         variant="ghost"
         className="absolute right-1.5 top-1.5 h-8 w-8"
         onClick={() => void copy()}
-        aria-label="Copy command"
+        aria-label={label}
       >
         {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
       </Button>
@@ -89,13 +100,21 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
     ? installCommandFor(shell, origin, enrolled.token)
     : commandFor(shell, origin, enrolled.token);
 
+  const { data: me } = useMe();
+  // In the app, on someone's own computer, looking at another computer's Worklyn.
+  const canLend = !!appWindow?.lend && !LOCAL_ORIGIN.test(window.location.origin);
+  const forMe = enrolled.worker.owner?.id === me?.user.id;
+  const lendThis = async () => {
+    if (!(await appWindow?.lend?.(enrolled.token))) return;
+    toast.success('This computer works for this workspace now');
+    onClose();
+  };
+
   return (
     <>
       <SheetHeader className="border-b">
         <SheetTitle>Connect “{enrolled.worker.name}”</SheetTitle>
-        <SheetDescription>
-          Run this on the machine. It needs Node 22.16+, git and a coding AI: {engineNames()}.
-        </SheetDescription>
+        <SheetDescription>The machine needs git and a coding AI: {engineNames()}.</SheetDescription>
       </SheetHeader>
       <div className="panel-body flex flex-1 flex-col gap-5 overflow-y-auto p-4">
         <motion.div
@@ -105,11 +124,28 @@ function Enrolled({ enrolled, onClose }: { enrolled: EnrolledWorker; onClose: ()
         >
           <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
           <p>
-            This credential is shown <strong>only once</strong>. Anyone with it can run tasks as
-            this worker; revoke it from the Workers page if it leaks.
+            This link is shown <strong>only once</strong>. Anyone with it can run tasks as this
+            worker; revoke it from the Workers page if it leaks.
           </p>
         </motion.div>
 
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">With the Worklyn app (Windows)</h3>
+          {canLend && forMe && (
+            <Button className="w-fit" onClick={() => void lendThis()}>
+              <MonitorCheck className="h-4 w-4" />
+              Use this computer
+            </Button>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {forMe
+              ? 'On another computer of yours: open this link, or paste it in the app under Join my team.'
+              : 'Send them this link. They open it, or paste it in the app under Join my team, and say yes.'}
+          </p>
+          <CopyBlock text={workerLink(origin, enrolled.token)} label="Copy worker link" />
+        </section>
+
+        <h3 className="-mb-2 text-sm font-semibold">Or in a terminal (needs Node 22.16+)</h3>
         <div
           className="flex w-fit gap-1 rounded-lg border bg-background/40 p-1"
           role="radiogroup"

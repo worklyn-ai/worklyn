@@ -90,6 +90,10 @@ export const SharePage = page(
   () => import('@/pages/share'),
   (m) => m.SharePage,
 );
+export const WorkerLinkPage = page(
+  () => import('@/pages/worker-link'),
+  (m) => m.WorkerLinkPage,
+);
 const ComingSoonPage = page(
   () => import('@/pages/coming-soon'),
   (m) => m.ComingSoonPage,
