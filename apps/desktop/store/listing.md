@@ -10,13 +10,19 @@ Worklyn is a team of AI agents that builds software with you, on your own comput
 
 Say what you want in plain words. A Manager turns it into a plan, and nothing starts before you approve it. Agents for design, backend, frontend and testing then work side by side, each in its own git branch. You see every change, try it, and accept it or ask for something else. Nothing goes into your project without your yes.
 
-- Your computer, your code: projects and history stay on it.
-- Use the AI accounts you already have, and mix them.
-- Watch every step live, or do something else and come back to approve.
-- Invite colleagues and clients, each with their own access.
-- Switch between your own Worklyn and your teams'.
-- A terminal, tabs and pages side by side.
-- Free and open source, under the Apache License 2.0.
+Free and open source, under the Apache License 2.0.
+
+## Product features
+
+One line each, without bullets of our own:
+
+- Projects and history stay on your computer
+- Use the AI accounts you already have, and mix them
+- Approve the plan before work starts, and every change before it goes in
+- Watch every step live, or come back later to approve
+- Invite colleagues and clients, each with their own access
+- Switch between your own Worklyn and your teams'
+- A terminal, tabs and pages side by side
 
 ## Short description
 
@@ -33,6 +39,16 @@ ai agents, coding, developer tools, software team, git, code review, automation
 - Website: https://www.worklyn.team
 - Support: https://github.com/worklyn-ai/worklyn/issues
 - Live generative AI: yes. People report bad content under Help, Report a problem.
+
+- Personal information: yes, it stores the name and email address people type in, on their own computer.
+
+## Picture captions
+
+1. See what an agent did, try it, and accept it or ask for changes.
+2. A goal becomes a plan of small tasks, and ships when you say so.
+3. A Manager, an Architect, developers and a tester, ready to work.
+4. Chat, agents and tasks side by side.
+5. Invite your team and clients. You choose what each can open.
 
 ## Why it needs runFullTrust
 
