@@ -46,6 +46,17 @@ the old one. Uninstalling keeps your data: `%USERPROFILE%\.worklyn` (projects, t
 
 The installer is not signed yet, so Windows SmartScreen warns when someone downloads it.
 
+## Make the Microsoft Store package
+
+Needs `makeappx.exe` and `makepri.exe` from the Windows SDK. After the two build commands above:
+
+```sh
+node scripts/store.mjs
+```
+
+It makes `release\desktop\Worklyn-Store-<version>.msix`, not signed: Microsoft signs it in the Store.
+What the Store page says is in `store/listing.md`.
+
 ## Try it without touching your own Worklyn
 
 Give the app its own folders and port:

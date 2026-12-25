@@ -1,6 +1,6 @@
 // The Worklyn desktop app (D232): a window, an icon near the clock and Quick ask, around the
 // screens the server delivers. Pages get no rights on this computer beyond preload.cjs.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -44,7 +44,9 @@ const BAR = 44;
 const DRAW_MS = 1_900;
 
 if (process.env.WORKLYN_DESKTOP_DIR) app.setPath('userData', process.env.WORKLYN_DESKTOP_DIR);
-app.setAppUserModelId('team.worklyn.desktop');
+/** Installed from the Microsoft Store (D237): Windows gives it its name, and updates it. */
+const STORE = process.windowsStore === true;
+if (!STORE) app.setAppUserModelId('team.worklyn.desktop');
 app.enableSandbox();
 /** The installer asks an open Worklyn to quit; with none open there is nothing to do. */
 const LEAVE = '--quit';
@@ -100,6 +102,16 @@ let setupHash = '';
 let drawn = Promise.resolve();
 
 const logFile = join(app.getPath('userData'), 'logs', 'server.log');
+/** From the Store, Windows keeps the app's files elsewhere: show where they really are. */
+function showLog() {
+  let file = logFile;
+  try {
+    file = realpathSync.native(logFile);
+  } catch {
+    // Nothing written yet.
+  }
+  shell.showItemInFolder(file);
+}
 const ENTRY = join(here, '..', 'server', 'worklyn.js');
 const own = new OwnServer({
   entry: ENTRY,
@@ -639,7 +651,7 @@ function menuNow() {
       reload: () => win.webContents.reload(),
       terminal: toggleTerminal,
       site: (address) => void shell.openExternal(address),
-      log: () => shell.showItemInFolder(logFile),
+      log: () => showLog(),
       about: () => void about(),
     },
     { connected, builds, desk: connected && new URL(url).pathname === '/desktop' },
@@ -754,7 +766,7 @@ function buildTray() {
     tray.setToolTip('Worklyn');
     tray.on('click', reveal);
   }
-  const login = app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  const login = !STORE && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Worklyn', click: reveal },
@@ -764,13 +776,19 @@ function buildTray() {
         ...(quickKeys && { accelerator: QUICK_KEYS, registerAccelerator: false }),
       },
       { type: 'separator' },
-      {
-        label: 'Start with the computer',
-        type: 'checkbox',
-        checked: login,
-        click: (item) =>
-          app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
-      },
+      STORE
+        ? {
+            // An app from the Store is turned on in Windows' own list.
+            label: 'Start with the computer…',
+            click: () => void shell.openExternal('ms-settings:startupapps'),
+          }
+        : {
+            label: 'Start with the computer',
+            type: 'checkbox',
+            checked: login,
+            click: (item) =>
+              app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
+          },
       ...(settings.own
         ? [
             {
@@ -824,7 +842,7 @@ onStart('team', async (typed) => {
 });
 onStart('again', () => void begin());
 onStart('choose', () => showStart('choose'));
-onStart('log', () => shell.showItemInFolder(logFile));
+onStart('log', () => showLog());
 
 ipcMain.on('page:look', (event, dark, system) => {
   if (!fromPage(event) || event.sender !== win?.webContents) return;

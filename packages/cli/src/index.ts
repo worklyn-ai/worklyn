@@ -144,7 +144,7 @@ program
       const log = createLogger('server');
       // Started by the desktop app (D232): what is printed goes to a log file, so no banner, and
       // above all not the one-time setup link in it.
-      const forDesktop = process.env.WORKLYN_DESKTOP === '1';
+      const forDesktop = Boolean(process.env.WORKLYN_DESKTOP);
       // Start again by itself after a crash (D94), unless WORKLYN_SUPERVISE=false.
       if (!opts.supervised && process.env.WORKLYN_SUPERVISE !== 'false') {
         superviseServer(process.argv.slice(2), log);
