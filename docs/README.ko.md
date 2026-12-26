@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.worklyn.team/#demo"><b>데모 체험하기</b></a> (브라우저에서 바로 실행)
+  <a href="https://www.worklyn.team"><b>데모 체험하기</b></a> (브라우저에서 바로 실행)
   · <a href="https://www.worklyn.team">웹사이트</a>
   · <a href="https://www.worklyn.team/docs/getting-started">문서</a>
   · <a href="https://www.worklyn.team/changelog">변경 내역</a>
@@ -48,7 +48,7 @@ npx worklyn@latest        # http://127.0.0.1:5690에서 최신 Worklyn 실행
     <td width="50%"><img src="images/review.png" alt="작업의 변경 사항을 줄 단위로 검토하는 화면"><br><b>줄 단위로 검토</b><br>원하는 줄에 댓글을 달고 수정을 요청할 수 있습니다.</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="images/telegram-approval.png" alt="앱의 승인 화면과 텔레그램에 표시된 같은 승인 요청"><br><b>어디서나 승인</b><br>앱이나 텔레그램에서 버튼 한 번으로 같은 요청을 승인할 수 있습니다.</td>
+    <td colspan="2"><img src="images/telegram-approval.png" alt="결정을 기다리는 목표 네 개가 있는 승인 화면"><br><b>어디서나 승인</b><br>앱이나 텔레그램에서 버튼 한 번으로 같은 요청을 승인할 수 있습니다.</td>
   </tr>
 </table>
 
