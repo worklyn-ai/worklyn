@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/worklyn"><img src="https://img.shields.io/npm/v/worklyn" alt="npm"></a>
+  <a href="https://hub.docker.com/r/hunsocheat/worklyn"><img src="https://img.shields.io/docker/v/hunsocheat/worklyn?sort=semver&label=docker" alt="Docker"></a>
   <a href="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml"><img src="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
   <a href="https://github.com/worklyn-ai/worklyn/stargazers"><img src="https://img.shields.io/github/stars/worklyn-ai/worklyn?style=social" alt="GitHub stars"></a>
@@ -29,6 +30,14 @@
 ```bash
 npx worklyn@latest        # starts the newest Worklyn on http://127.0.0.1:5690
 ```
+
+or with Docker ([then add your AI](#install)):
+
+```bash
+docker run -d --name worklyn -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
+```
+
+or as an app: [download for Windows or Linux](https://github.com/worklyn-ai/worklyn/releases/latest).
 
 Give a goal, and an AI manager plans it. Specialist agents build it across your own machines, an AI reviewer and a security check go over it, and **nothing merges or ships until a person says yes**: in the app, or with one tap on Telegram.
 
@@ -66,17 +75,11 @@ Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first ti
 
 **On Windows, without a terminal:** download `Worklyn-Setup-<version>.exe` from the [latest release](https://github.com/worklyn-ai/worklyn/releases/latest). It is not signed yet, so Windows warns first ([more](apps/desktop/README.md)).
 
-**On Linux** (from 0.4.5, 64-bit Intel/AMD): from the same page, download the `.deb` for Ubuntu, Debian or Mint and install it with `sudo apt install ./Worklyn-<version>-linux-x64.deb`. On other systems, make the `.AppImage` executable and open it. Both are signed; to check one: `gh attestation verify <file> -R worklyn-ai/worklyn`.
+**On Linux** (64-bit Intel/AMD): from the same page, download the `.deb` for Ubuntu, Debian or Mint and install it with `sudo apt install ./Worklyn-<version>-linux-x64.deb`. On other systems, make the `.AppImage` executable and open it. Both are signed; to check one: `gh attestation verify <file> -R worklyn-ai/worklyn`.
 
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [OpenCode](https://opencode.ai) (see [Coding AIs](#coding-ais)).
 
 **Docker** (no Node or git needed on your computer):
-
-> The ready-made image comes with the next release, 0.4.5. Until then, build it once first (a few minutes), and the commands below work the same:
->
-> ```bash
-> docker build -t ghcr.io/worklyn-ai/worklyn https://github.com/worklyn-ai/worklyn.git
-> ```
 
 ```bash
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
