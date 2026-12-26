@@ -22,10 +22,10 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return b.pre && !a.pre;
 }
 
-export type InstallKind = 'npx' | 'global' | 'source' | 'app' | 'store' | 'docker';
+export type InstallKind = 'npx' | 'global' | 'source' | 'app' | 'store' | 'linux' | 'docker';
 
 /**
- * How this Worklyn was started: by the Windows app or in our Docker image, which say so in the
+ * How this Worklyn was started: by the desktop app or in our Docker image, which say so in the
  * environment, else from the path of the script that runs it.
  */
 export function installKind(
@@ -33,6 +33,7 @@ export function installKind(
   env: Record<string, string | undefined> = {},
 ): InstallKind {
   if (env.WORKLYN_DESKTOP === 'store') return 'store';
+  if (env.WORKLYN_DESKTOP === 'linux') return 'linux';
   if (env.WORKLYN_DESKTOP) return 'app';
   if (env.WORKLYN_DOCKER) return 'docker';
   const parts = script.split(/[\\/]/);
@@ -48,6 +49,8 @@ export function installKind(
 export function updateSteps(kind: InstallKind): string {
   if (kind === 'app')
     return 'download the newest Windows installer from github.com/worklyn-ai/worklyn/releases and open it';
+  if (kind === 'linux')
+    return 'download the newest .deb or AppImage from github.com/worklyn-ai/worklyn/releases and open it';
   if (kind === 'store') return 'the Microsoft Store updates it, or open the Store and get updates';
   if (kind === 'docker')
     return 'pull the newest image, then remove the container and start it again with the same volume (docker compose pull, then docker compose up -d)';

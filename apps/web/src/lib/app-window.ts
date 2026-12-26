@@ -37,10 +37,11 @@ interface AppWindow {
 
 export const appWindow = (globalThis as { worklynWindow?: AppWindow }).worklynWindow ?? null;
 
-/** Hands a link to the Windows app (D236), which asks the person before it does anything. */
+/** Hands a link to the desktop app (D236), which asks the person before it does anything. */
 export const inAppLink = (link: string) => `worklyn://open?link=${encodeURIComponent(link)}`;
-/** Whether "Open in the Worklyn app" makes sense here: a browser on Windows. */
-export const mayHaveApp = !appWindow && /Windows/.test(globalThis.navigator?.userAgent ?? '');
+/** Whether "Open in the Worklyn app" makes sense here: a browser on Windows or Linux. */
+export const mayHaveApp =
+  !appWindow && /Windows|X11;.*Linux/.test(globalThis.navigator?.userAgent ?? '');
 
 /** The desktop's screens, opened at this place. */
 export const deskAt = (path: string) =>

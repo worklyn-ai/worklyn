@@ -14,9 +14,11 @@ const PAGE_URL = pathToFileURL(PAGE).href;
 /** What stays of Worklyn above it, in pixels. */
 const ABOVE = 220;
 
+const WINDOWS = process.platform === 'win32';
 const wt = join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps', 'wt.exe');
 /** Windows keeps it as a kind of link, which only counts as there when it isn't followed. */
 const hasWt = () => {
+  if (!WINDOWS) return false;
   try {
     return !!lstatSync(wt);
   } catch {
@@ -31,7 +33,7 @@ const list = (dir) => {
   }
 };
 const link = (scheme, folder) =>
-  `${scheme}://file/${encodeURI(folder.replaceAll('\\', '/')).replace(/[?#]/g, encodeURIComponent)}`;
+  `${scheme}://file/${encodeURI(folder.replaceAll('\\', '/').replace(/^\//, '')).replace(/[?#]/g, encodeURIComponent)}`;
 /** Starts a program on its own: it stays when Worklyn quits. */
 const launch = (file, args, cwd) =>
   spawn(file, args, { cwd, env: envFor(process.env), detached: true, stdio: 'ignore' })
@@ -44,7 +46,7 @@ const PLACES = [
   { id: 'cursor', name: 'Cursor' },
   { id: 'idea', name: 'IntelliJ IDEA', has: () => !!jetbrains('idea', process.env, list) },
   { id: 'webstorm', name: 'WebStorm', has: () => !!jetbrains('webstorm', process.env, list) },
-  { id: 'folder', name: 'File Explorer', has: () => true },
+  { id: 'folder', name: WINDOWS ? 'File Explorer' : 'Files', has: () => true },
 ];
 
 export class TerminalPanel {
@@ -243,7 +245,8 @@ export class TerminalPanel {
         places: PLACES.filter((p) =>
           p.has ? p.has() : app.getApplicationNameForProtocol(`${p.id}://`) !== '',
         ).map(({ id, name }) => ({ id, name })),
-        build: Number(release().split('.')[2]) || 0,
+        // Windows only: how its terminal behaves depends on this.
+        build: WINDOWS ? Number(release().split('.')[2]) || 0 : 0,
       };
     });
     on('open', (shell) => this.start({ shell }));

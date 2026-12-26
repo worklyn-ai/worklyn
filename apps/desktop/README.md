@@ -1,4 +1,4 @@
-# Worklyn for Windows
+# Worklyn for Windows and Linux
 
 The Worklyn app: a window around the screens your own server delivers at `/desktop`, with a
 terminal, Quick ask over any program (Ctrl Shift Space), and an icon near the clock.
@@ -8,6 +8,15 @@ terminal, Quick ask over any program (Ctrl Shift Space), and an icon near the cl
 Download `Worklyn-Setup-<version>.exe` from the
 [latest release](https://github.com/worklyn-ai/worklyn/releases/latest) and open it. It is not
 signed yet, so Windows warns first: More info, then Run anyway. Its SHA-256 is beside it.
+
+**Linux** (64-bit Intel/AMD): download the `.deb` (Ubuntu 22.04, Debian 12, Mint 21 or later) from the
+same page, then `sudo apt install ./Worklyn-<version>-linux-x64.deb`. For other systems there is an
+`.AppImage`: make it executable and open it. Ubuntu 24.04 and later don't let an AppImage use the
+app's sandbox, so use the `.deb` there. Check that a file is ours:
+
+```sh
+gh attestation verify Worklyn-<version>-linux-x64.deb -R worklyn-ai/worklyn
+```
 
 ## Build and open it
 
@@ -29,6 +38,19 @@ You need Windows, Node.js 24 and pnpm.
 
 After a change, close the app (Quit, from the icon near the clock) and run the last two commands
 again. A change in `apps/web` shows once the server you are connected to has the new build.
+
+## Make the Linux packages
+
+On Linux (`.github/workflows/linux-app.yml` does the same): unpack `electron-v45.8.2-linux-x64.zip`, then
+
+```sh
+pnpm install && pnpm build && node scripts/release.mjs
+(cd apps/desktop/node_modules/node-pty && npx node-gyp rebuild)
+node scripts/desktop.mjs ~/electron/45.8.2
+node scripts/linux.mjs                # the .deb; for the AppImage too, add a folder with
+                                      # `appimagetool` and `runtime` from github.com/AppImage
+sh apps/desktop/linux/test.sh release/desktop/linux/Worklyn/worklyn-desktop
+```
 
 ## Make the installer
 
@@ -82,19 +104,21 @@ list or from the icon near the clock.
 
 ## Where things are
 
-| Folder                | What                                                         |
-| --------------------- | ------------------------------------------------------------ |
-| `src/main.js`         | The windows, the menu, the icon near the clock, the rights   |
-| `src/server.js`       | Finds or starts the Worklyn on this computer                 |
-| `src/places.js`       | The workspaces it knows, and the list to switch between them |
-| `src/worker.js`       | This computer working for a team                             |
-| `src/preload.cjs`     | The few things a page may ask the app                        |
-| `src/start/`          | The opening and the first question                           |
-| `src/terminal/`       | The terminal: its own page, and the process with the shells  |
-| `../web/src/desktop/` | The app's screens: tabs, side by side, menu, search          |
-| `scripts/desktop.mjs` | Puts it all together (in the repository's `scripts` folder)  |
-| `installer/`          | What the installer does; `scripts/installer.mjs` makes it    |
+| Folder                | What                                                           |
+| --------------------- | -------------------------------------------------------------- |
+| `src/main.js`         | The windows, the menu, the icon near the clock, the rights     |
+| `src/server.js`       | Finds or starts the Worklyn on this computer                   |
+| `src/places.js`       | The workspaces it knows, and the list to switch between them   |
+| `src/worker.js`       | This computer working for a team                               |
+| `src/preload.cjs`     | The few things a page may ask the app                          |
+| `src/start/`          | The opening and the first question                             |
+| `src/terminal/`       | The terminal: its own page, and the process with the shells    |
+| `../web/src/desktop/` | The app's screens: tabs, side by side, menu, search            |
+| `scripts/desktop.mjs` | Puts it all together (in the repository's `scripts` folder)    |
+| `src/linux.js`        | What Linux does differently                                    |
+| `linux/`              | The menu entry, the AppImage's start, and a test that opens it |
+| `installer/`          | What the installer does; `scripts/installer.mjs` makes it      |
 
-Why it is built this way: D231 to D236 in `docs/decisions/decision-log.md`.
+Why it is built this way: D231 to D239 in `docs/decisions/decision-log.md`.
 
-Not done yet: signing, automatic updates, Mac.
+Not done yet: signing on Windows, automatic updates, Mac.

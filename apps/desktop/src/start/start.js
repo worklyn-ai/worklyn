@@ -11,7 +11,7 @@ const SAY = {
   switch: ['Switch workspace', ''],
   lent: [
     'This computer helps your team now',
-    'Their tasks run here while Worklyn is open. Stop any time from the icon near the clock.',
+    'Their tasks run here while Worklyn is open. You can stop it any time under Workspaces.',
   ],
   team: ['Join my team', 'Ask the person who set it up for a link or the address.'],
   starting: ['', ''],

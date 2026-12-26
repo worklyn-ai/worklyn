@@ -2,7 +2,7 @@ import { AppWindow } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { inAppLink, mayHaveApp } from '@/lib/app-window';
 
-/** On an invite or worker link in a browser: the same link, in the Windows app (D236). */
+/** On an invite or worker link in a browser: the same link, in the desktop app (D236). */
 export function OpenInApp({ link, main = false }: { link: string; main?: boolean }) {
   if (!mayHaveApp) return null;
   return (
