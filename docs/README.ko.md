@@ -66,7 +66,7 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 
 <http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), [OpenCode](https://opencode.ai) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
 
-**Docker로 실행** (자세한 내용은 영문 README의 [설치](../README.md#install) 섹션을 참고하세요.)
+**Docker로 실행** (자세한 내용은 영문 README의 [설치](../README.md#install) 섹션을 참고하세요.) 미리 빌드된 이미지는 다음 릴리스(0.4.5)부터 제공됩니다. 그전에는 먼저 `docker build -t ghcr.io/worklyn-ai/worklyn https://github.com/worklyn-ai/worklyn.git` 명령으로 한 번 빌드하세요.
 
 ```bash
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn

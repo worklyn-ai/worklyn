@@ -70,6 +70,12 @@ Then open http://127.0.0.1:5690, create your workspace, add a project, and give 
 
 **Docker** (no Node or git needed on your computer):
 
+> The ready-made image comes with the next release, 0.4.5. Until then, build it once first (a few minutes), and the commands below work the same:
+>
+> ```bash
+> docker build -t ghcr.io/worklyn-ai/worklyn https://github.com/worklyn-ai/worklyn.git
+> ```
+
 ```bash
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 docker logs worklyn                       # open the newest Setup link it prints, to create your workspace
