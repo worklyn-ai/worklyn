@@ -68,8 +68,8 @@ jobs:
           fi
 
   # The Docker images (D238), for Intel/AMD and ARM: `latest` runs agents too, `server` doesn't.
-  # Always to GitHub's registry; to Docker Hub as well once the repository has the variable
-  # DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN.
+  # Always to GitHub's registry; to Docker Hub as well once the repository has the secrets
+  # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
   docker:
     needs: publish
     runs-on: ubuntu-latest
@@ -77,7 +77,7 @@ jobs:
       contents: read
       packages: write
     env:
-      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@v4
       # Tested before anything is pushed.

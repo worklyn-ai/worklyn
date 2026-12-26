@@ -317,7 +317,7 @@ Releases are published to npm by GitHub Actions ([`.github/workflows/release.yml
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, creates a GitHub release with notes and the package attached, and pushes the Docker images to `ghcr.io/worklyn-ai/worklyn` (and to Docker Hub, when the repository has the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN`).
+The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, creates a GitHub release with notes and the package attached, and pushes the Docker images to `ghcr.io/worklyn-ai/worklyn` (and to Docker Hub, when the repository has the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`).
 
 ## License
 
