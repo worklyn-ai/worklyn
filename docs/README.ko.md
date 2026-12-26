@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/worklyn"><img src="https://img.shields.io/npm/v/worklyn" alt="npm"></a>
+  <a href="https://hub.docker.com/r/hunsocheat/worklyn"><img src="https://img.shields.io/docker/v/hunsocheat/worklyn?sort=semver&label=docker" alt="Docker"></a>
   <a href="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml"><img src="https://github.com/worklyn-ai/worklyn/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="라이선스 Apache-2.0"></a>
   <a href="https://github.com/worklyn-ai/worklyn/stargazers"><img src="https://img.shields.io/github/stars/worklyn-ai/worklyn?style=social" alt="GitHub 스타"></a>
@@ -28,6 +29,12 @@
 
 ```bash
 npx worklyn@latest        # http://127.0.0.1:5690에서 최신 Worklyn 실행
+```
+
+Docker로 실행하거나, [Windows 또는 Linux용 앱을 내려받을](https://github.com/worklyn-ai/worklyn/releases/latest) 수도 있습니다.
+
+```bash
+docker run -d --name worklyn -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 ```
 
 목표를 입력하면 AI 매니저가 작업 계획을 세웁니다. 분야별 에이전트는 직접 관리하는 여러 컴퓨터에서 작업하고, AI 리뷰어와 보안 검사 단계에서 변경 사항을 점검합니다. **병합과 배포는 사람이 승인한 뒤에만 진행됩니다.** 앱이나 텔레그램에서 버튼을 한 번 눌러 승인할 수 있습니다.
@@ -66,7 +73,7 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 
 <http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), [OpenCode](https://opencode.ai) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
 
-**Docker로 실행** (자세한 내용은 영문 README의 [설치](../README.md#install) 섹션을 참고하세요.) 미리 빌드된 이미지는 다음 릴리스(0.4.5)부터 제공됩니다. 그전에는 먼저 `docker build -t ghcr.io/worklyn-ai/worklyn https://github.com/worklyn-ai/worklyn.git` 명령으로 한 번 빌드하세요.
+**Docker로 실행** (자세한 내용은 영문 README의 [설치](../README.md#install) 섹션을 참고하세요.)
 
 ```bash
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
