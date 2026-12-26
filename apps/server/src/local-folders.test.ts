@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreatedInvite, FolderListing } from '@worklyn/shared';
 import { createTestApp, sessionCookie, setupOwnerSession, type TestApp } from './test-utils.js';
 
@@ -46,6 +46,18 @@ describe('folder browser for local projects (D79)', () => {
     expect(listing.parent).toBeTruthy();
     expect(((await list(owner, repo)).json() as FolderListing).isGitRepo).toBe(true);
     expect((await list(owner, join(root, 'nope'))).statusCode).toBe(400);
+  });
+
+  it('starts in the projects folder of the volume in our Docker image (D238)', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'worklyn-docker-'));
+    vi.stubEnv('WORKLYN_DOCKER', '1');
+    vi.stubEnv('WORKLYN_DATA_DIR', data);
+    try {
+      const top = (await list(owner)).json() as FolderListing;
+      expect(top.folders[0]?.path).toBe(join(data, 'projects'));
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('is for owners only', async () => {

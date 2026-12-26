@@ -47,7 +47,9 @@ export async function authRoutes(
       throw new HttpError(
         403,
         'setup_token_required',
-        'Open the setup link shown in the terminal where Worklyn is running.',
+        process.env.WORKLYN_DOCKER
+          ? 'Open the newest Setup link: run "docker logs worklyn" to see it. Each restart makes a new one.'
+          : 'Open the newest setup link shown in the terminal where Worklyn is running. Each restart makes a new one.',
       );
     }
     const input = parse(setupInputSchema, request.body);
