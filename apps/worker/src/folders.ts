@@ -24,8 +24,22 @@ export function isGitRepo(folder: string): boolean {
   );
 }
 
-/** Where browsing starts: the home folder and, on Windows, each drive. */
+/**
+ * Where browsing starts: the home folder and, on Windows, each drive. In our Docker image (D238),
+ * the projects folder in the volume (anything outside it is gone after an update) and the
+ * folders shared from the computer, if any.
+ */
 function topLevel(): FolderListing['folders'] {
+  if (process.env.WORKLYN_DOCKER && process.env.WORKLYN_DATA_DIR) {
+    const projects = join(process.env.WORKLYN_DATA_DIR, 'projects');
+    return [
+      { name: `Projects (${projects})`, path: projects, isGitRepo: false },
+      ...(existsSync('/projects')
+        ? [{ name: 'Shared from your computer (/projects)', path: '/projects', isGitRepo: false }]
+        : []),
+      { name: '/', path: '/', isGitRepo: false },
+    ];
+  }
   const home = homedir();
   const out = [{ name: `Home (${home})`, path: home, isGitRepo: false }];
   if (process.platform === 'win32') {

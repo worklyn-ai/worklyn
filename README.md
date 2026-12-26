@@ -68,20 +68,20 @@ Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first ti
 
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [OpenCode](https://opencode.ai) (see [Coding AIs](#coding-ais)).
 
-**Docker** (server only; agents run on workers):
+**Docker** (no Node or git needed on your computer):
 
 ```bash
-docker build -t worklyn .
-docker run -p 5690:5690 -v worklyn-data:/data worklyn
+docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
+docker logs worklyn                       # open the newest Setup link it prints, to create your workspace
+docker exec -it worklyn add-ai claude     # or codex, gemini, opencode, copilot: installs it, then you sign in
+docker restart worklyn                    # agents can use it now
 ```
 
-**Docker Compose** (server only, same as above): a [`docker-compose.yml`](docker-compose.yml) at the repo root builds the image, publishes port 5690 and keeps data in a named volume, so it survives restarts:
-
-```bash
-docker compose up --build
-```
-
-It also includes a commented-out PostgreSQL variant if you would rather not use the built-in database.
+- **Your data, the coding AIs and their sign-ins** are in the `worklyn-data` volume. To update, run `docker pull ghcr.io/worklyn-ai/worklyn` and `docker rm -f worklyn`, then the first command again.
+- **Agents work inside the container**, on projects you add with a git URL or start fresh (in `/data/projects`, part of the volume). They can't see your computer's files. To give them a folder, share it with `-v /path/to/my-app:/projects/my-app` and choose it under **Folder on this PC**.
+- **On a server or for a team**, publish the port on your network with `-p 5690:5690` and set `-e WORKLYN_PUBLIC_URL=<the address people open>`. Anyone who can reach it sees the sign-in page, so put [HTTPS](#https-and-remote-access) in front.
+- **Without agents:** `ghcr.io/worklyn-ai/worklyn:server` is smaller and runs only the server; agents run on the computers you add on the Workers page.
+- **Docker Compose:** the same with [`docker-compose.yml`](docker-compose.yml) and `docker compose up -d`, with PostgreSQL if you want it.
 
 `pnpm build` builds everything and the npm package (output in `release/worklyn/`), including the worker package teammates install from your server. Releases are published to npm from GitHub (see [Releasing](#releasing)).
 
@@ -317,7 +317,7 @@ Releases are published to npm by GitHub Actions ([`.github/workflows/release.yml
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, and creates a GitHub release with notes and the package attached.
+The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, creates a GitHub release with notes and the package attached, and pushes the Docker images to `ghcr.io/worklyn-ai/worklyn` (and to Docker Hub, when the repository has the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN`).
 
 ## License
 

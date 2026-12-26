@@ -1,23 +1,32 @@
-# Worklyn server with Docker Compose.
+# Worklyn with Docker Compose.
 #
-#   docker compose up --build
+#   docker compose up -d
+#   docker compose logs worklyn                    # the one-time Setup link
+#   docker compose exec worklyn add-ai claude      # add a coding AI and sign in to it
+#   docker compose restart worklyn
 #
-# Then open http://127.0.0.1:5690. Data lives in the named volume below, so it
-# survives `docker compose down` followed by `docker compose up`.
-# As with the plain Docker image, this runs the server only; agents run on
-# worker machines connected with `npx worklyn worker`.
+# Everything (your data, the coding AIs and their sign-ins) lives in the named volume below,
+# so it survives an update: docker compose pull, then docker compose up -d.
+# For a server without agents, use the tag `server`: agents then run on other machines.
 
 services:
   worklyn:
+    image: ghcr.io/worklyn-ai/worklyn:latest
+    container_name: worklyn
+    # From a clone, `docker compose up -d --build` builds this copy instead.
     build: .
     ports:
-      - '5690:5690'
+      # Only this computer can open it. Use '5690:5690' to share it on your network, and set
+      # WORKLYN_PUBLIC_URL below to the address people use.
+      - '127.0.0.1:5690:5690'
     volumes:
       - worklyn-data:/data
     restart: unless-stopped
-    # To use PostgreSQL instead of the built-in SQLite database, uncomment
-    # the environment block and the db service below (and its volume).
     # environment:
+    #   WORKLYN_PUBLIC_URL: http://192.168.1.20:5690
+    #
+    #   To use PostgreSQL instead of the built-in SQLite database, uncomment these two and
+    #   the db service below (and its volume).
     #   WORKLYN_DB_TYPE: postgres
     #   WORKLYN_DB_URL: postgres://worklyn:worklyn@db:5432/worklyn
     # depends_on:

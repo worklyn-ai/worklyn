@@ -23,6 +23,30 @@ export const FIRST_STEPS: FirstStep[] = [
   { title: 'Review and ship', detail: 'nothing merges or ships without you' },
 ];
 
+/** In our Docker image (D238) the AI is added with a command, and folders have to be shared. */
+export const DOCKER_FIRST_STEPS: FirstStep[] = FIRST_STEPS.map((step) =>
+  step.title === 'Sign in a coding AI'
+    ? {
+        ...step,
+        detail: 'docker exec -it worklyn add-ai claude, then docker restart worklyn',
+      }
+    : step.title === 'Add a project'
+      ? { ...step, detail: 'a git URL, or start fresh' }
+      : step,
+);
+
+/** The steps for how this Worklyn runs: a server without agents has its AIs on other machines. */
+export const firstSteps = (docker: boolean, runsAgents: boolean): FirstStep[] =>
+  docker && runsAgents
+    ? DOCKER_FIRST_STEPS
+    : docker
+      ? FIRST_STEPS.map((step) =>
+          step.title === 'Sign in a coding AI'
+            ? { title: 'Add a computer', detail: 'on the Workers page: agents run there' }
+            : step,
+        )
+      : FIRST_STEPS;
+
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,10 +63,13 @@ export function canAnimate(
   return Boolean(out.isTTY) && !env.CI && !env.NO_COLOR && !off;
 }
 
-export async function playFirstSteps(out: NodeJS.WriteStream = process.stdout): Promise<void> {
+export async function playFirstSteps(
+  out: NodeJS.WriteStream = process.stdout,
+  steps: FirstStep[] = FIRST_STEPS,
+): Promise<void> {
   const title = `  ${paint('bold', 'Your first five minutes')}`;
   if (!canAnimate(out)) {
-    out.write(`${title}\n${FIRST_STEPS.map((s, i) => stepLine(i, s, '-')).join('\n')}\n\n`);
+    out.write(`${title}\n${steps.map((s, i) => stepLine(i, s, '-')).join('\n')}\n\n`);
     return;
   }
   out.write('\x1b[?25l');
@@ -50,7 +77,7 @@ export async function playFirstSteps(out: NodeJS.WriteStream = process.stdout): 
   process.once('exit', show);
   try {
     out.write(`${title}\n`);
-    for (const [i, step] of FIRST_STEPS.entries()) {
+    for (const [i, step] of steps.entries()) {
       // Written out behind a spinner, then checked.
       const text = `${step.title}  ${step.detail}`;
       const frames = 14;

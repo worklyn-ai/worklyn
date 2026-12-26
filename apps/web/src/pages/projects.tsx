@@ -76,7 +76,8 @@ function initials(name: string) {
 export function repoLabel(url: string) {
   // Local folder projects (D67): show the folder.
   if (url.startsWith('file:///')) {
-    return decodeURIComponent(url.slice('file:///'.length)).replace(/\//g, '\\');
+    const path = decodeURIComponent(url.slice('file:///'.length));
+    return /^[a-z]:/i.test(path) ? path.replace(/\//g, '\\') : `/${path}`;
   }
   const scp = url.match(/^git@([^:]+):(.+?)(\.git)?$/);
   if (scp) return `${scp[1]}/${scp[2]}`;

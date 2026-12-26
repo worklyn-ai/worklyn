@@ -15,7 +15,7 @@ import {
   type Logger,
 } from '@worklyn/shared/log';
 import { printBanner, type BannerRow } from './banner.js';
-import { playFirstSteps } from './first-run.js';
+import { firstSteps, playFirstSteps } from './first-run.js';
 import { playIntro } from './intro.js';
 import { updateNotice } from './update-notice.js';
 import {
@@ -145,6 +145,8 @@ program
       // Started by the desktop app (D232): what is printed goes to a log file, so no banner, and
       // above all not the one-time setup link in it.
       const forDesktop = Boolean(process.env.WORKLYN_DESKTOP);
+      // In our Docker image (D238): its own addresses mean nothing outside the container.
+      const inDocker = Boolean(process.env.WORKLYN_DOCKER);
       // Start again by itself after a crash (D94), unless WORKLYN_SUPERVISE=false.
       if (!opts.supervised && process.env.WORKLYN_SUPERVISE !== 'false') {
         superviseServer(process.argv.slice(2), log);
@@ -185,17 +187,24 @@ program
 
       await intro;
       const level = parseLogLevel(process.env.WORKLYN_LOG_LEVEL);
-      const teammates: BannerRow = server.networkUrls.length
-        ? { label: 'Teammates', value: server.networkUrls.join('  '), kind: 'url' }
-        : {
+      const teammates: BannerRow = inDocker
+        ? {
             label: 'Teammates',
-            value: 'only this PC can open it',
+            value: 'can open it when its port is published on your network',
             kind: 'muted',
-            hint: [
-              'To share on your network, start with WORKLYN_HOST=0.0.0.0',
-              '(PowerShell: $env:WORKLYN_HOST="0.0.0.0"; worklyn)',
-            ],
-          };
+            hint: ['Set WORKLYN_PUBLIC_URL to the address they use'],
+          }
+        : server.networkUrls.length
+          ? { label: 'Teammates', value: server.networkUrls.join('  '), kind: 'url' }
+          : {
+              label: 'Teammates',
+              value: 'only this PC can open it',
+              kind: 'muted',
+              hint: [
+                'To share on your network, start with WORKLYN_HOST=0.0.0.0',
+                '(PowerShell: $env:WORKLYN_HOST="0.0.0.0"; worklyn)',
+              ],
+            };
       const setup: BannerRow[] = server.setupUrl
         ? [
             {
@@ -227,7 +236,7 @@ program
 
       // The very first start: the first five minutes, step by step (D190), then the logs.
       if (server.setupUrl && !forDesktop) {
-        await playFirstSteps();
+        await playFirstSteps(process.stdout, firstSteps(inDocker, config.localWorker));
         process.stdout.write(logTableHeader());
       }
 
@@ -237,7 +246,7 @@ program
           'Teammates can reach this server, but it has no worker package to install from. Stop Worklyn, run "pnpm build" (it makes the package), and start it again.',
         );
       }
-      if (server.networkUrls.length && config.localWorker) {
+      if (server.networkUrls.length && config.localWorker && !inDocker) {
         log.warn(
           'Teammates can reach this server, and its built-in worker runs their tasks on this PC with your files and accounts. Only share it with people you trust, or start with WORKLYN_LOCAL_WORKER=false.',
         );

@@ -34,7 +34,12 @@ describe('is a newer Worklyn out? (D188)', () => {
     const inApp = 'C:\\Programs\\Worklyn\\resources\\app\\server\\worklyn.js';
     expect(installKind(inApp, { WORKLYN_DESKTOP: '1' })).toBe('app');
     expect(installKind(inApp, { WORKLYN_DESKTOP: 'store' })).toBe('store');
-    for (const kind of ['app', 'store'] as const)
+    // In our Docker image, npm would only change a container that is thrown away (D238).
+    expect(
+      installKind('/usr/local/lib/node_modules/worklyn/dist/index.js', { WORKLYN_DOCKER: '1' }),
+    ).toBe('docker');
+    expect(updateSteps('docker')).toContain('docker compose pull');
+    for (const kind of ['app', 'store', 'docker'] as const)
       expect(updateSteps(kind)).not.toMatch(/npm|npx|git pull|pnpm/);
   });
 });

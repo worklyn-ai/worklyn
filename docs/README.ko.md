@@ -66,11 +66,13 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 
 <http://127.0.0.1:5690>을 열고 워크스페이스를 만든 뒤 프로젝트를 추가하고 팀이 달성할 목표를 입력하세요. Node.js 22.16 이상과 Git이 필요합니다. 에이전트를 실행하는 모든 컴퓨터에서 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli), [OpenCode](https://opencode.ai) 중 하나에 로그인해야 합니다. 자세한 내용은 영문 README의 [코딩 AI 도구](../README.md#coding-ais) 섹션을 참고하세요.
 
-**Docker로 실행** (서버만 컨테이너에서 실행하며, 에이전트는 워커에서 실행합니다.)
+**Docker로 실행** (자세한 내용은 영문 README의 [설치](../README.md#install) 섹션을 참고하세요.)
 
 ```bash
-docker build -t worklyn .
-docker run -p 5690:5690 -v worklyn-data:/data worklyn
+docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
+docker logs worklyn                       # 처음 한 번만 쓰는 Setup 링크 확인
+docker exec -it worklyn add-ai claude     # 코딩 AI 설치 및 로그인
+docker restart worklyn
 ```
 
 `pnpm build`는 전체 프로젝트를 빌드하고 `release/worklyn/`에 npm 패키지를 생성합니다. 팀원이 서버에서 받아 설치할 워커 패키지도 포함됩니다. 릴리스는 GitHub에서 npm으로 게시합니다. 자세한 내용은 영문 README의 [릴리스 절차](../README.md#releasing)를 참고하세요.

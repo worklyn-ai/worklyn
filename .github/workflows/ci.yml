@@ -90,9 +90,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t worklyn:ci .
-      - name: Run the container and check health
-        run: |
-          docker run -d --name worklyn -p 5690:5690 worklyn:ci
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5690/api/health && break; sleep 1; done
-          curl -sf http://127.0.0.1:5690/api/health | grep -q '"status":"ok"'
-          docker logs worklyn
+      - run: docker build -t worklyn:ci-server --target server .
+      - run: sh docker/test.sh worklyn:ci agents
+      - run: sh docker/test.sh worklyn:ci-server server
