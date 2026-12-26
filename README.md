@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://www.worklyn.team"><img src="docs/images/hero.png" alt="Worklyn: your AI kitchen. AI agents plan, build and review the work on your own machines; nothing ships without your yes." width="860"></a>
+  <a href="https://www.worklyn.team"><img src="docs/images/hero.png" alt="Worklyn. You’re the boss: AI agents plan, build and test your software; nothing ships until you say yes." width="860"></a>
 </p>
 
 <h1 align="center">Worklyn</h1>
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.worklyn.team/#demo"><b>Try the live demo</b></a> (in your browser, nothing to install)
+  <a href="https://www.worklyn.team"><b>Try the demo</b></a> (in your browser, nothing to install)
   · <a href="https://www.worklyn.team">Website</a>
   · <a href="https://www.worklyn.team/docs/getting-started">Docs</a>
   · <a href="https://www.worklyn.team/changelog">Changelog</a>
@@ -44,11 +44,11 @@ A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around i
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/plan.png" alt="A task's proposed plan, waiting for approval"><br><b>Approve the plan</b>: nothing changes until you say yes.</td>
+    <td width="50%"><img src="docs/images/plan.png" alt="A plan with three tasks from the Manager, waiting for approval"><br><b>Approve the plan</b>: nothing changes until you say yes.</td>
     <td width="50%"><img src="docs/images/review.png" alt="Reviewing a task's changes line by line"><br><b>Review line by line</b>: comment on any line and send it back.</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/telegram-approval.png" alt="The Approvals page and the same approval on Telegram"><br><b>Approve anywhere</b>: the same decision in the app or with one tap on Telegram.</td>
+    <td colspan="2"><img src="docs/images/telegram-approval.png" alt="The Approvals page: four finished goals wait for a decision"><br><b>Approve anywhere</b>: the same decision in the app or with one tap on Telegram.</td>
   </tr>
 </table>
 
