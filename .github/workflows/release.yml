@@ -118,3 +118,12 @@ jobs:
           push server $server
           push agents $agents
           echo "### Docker images: $names" >> "$GITHUB_STEP_SUMMARY"
+
+  # The Linux app (D239), added to the GitHub release.
+  linux:
+    needs: publish
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/linux-app.yml

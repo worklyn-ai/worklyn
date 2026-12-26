@@ -12,6 +12,7 @@ import {
   Menu,
   nativeTheme,
   Notification,
+  powerMonitor,
   safeStorage,
   screen,
   session,
@@ -32,9 +33,11 @@ import { cleanName, hostOf, nameIn, placesFrom, placesMenu, withLend, withTeam }
 import { TerminalPanel } from './terminal/panel.js';
 import { hasDesk, healthOf, OwnServer, runningHere } from './server.js';
 import { LentWorker } from './worker.js';
+import { openAtLogin, opensAtLogin, shellPath } from './linux.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const ICON = join(here, '..', 'assets', 'worklyn.ico');
+const LINUX = process.platform === 'linux';
+const ICON = join(here, '..', 'assets', LINUX ? 'worklyn.png' : 'worklyn.ico');
 const START = join(here, 'start', 'index.html');
 const PRELOAD = join(here, 'preload.cjs');
 const QUICK_KEYS = 'Control+Shift+Space';
@@ -56,7 +59,7 @@ const FILE = join(app.getPath('userData'), 'settings.json');
 /**
  * What it shows is mode ('here', 'team' or null) and address (the team's). own: this computer has
  * a Worklyn, which goes on while a team's is shown; team: teammates may open it. teams and lends:
- * see places.js; the credentials in lends are encrypted by Windows for this person.
+ * see places.js; the credentials in lends are encrypted for this person by the system.
  */
 let settings = { mode: null, address: null, team: false, bounds: null, max: false, dark: true };
 try {
@@ -329,7 +332,23 @@ async function lend({ origin: address, worker: token }) {
     cancelId: 1,
     noLink: true,
   });
-  if (response !== 0 || !safeStorage.isEncryptionAvailable()) return false;
+  if (response !== 0) return false;
+  // Without a keyring, Linux would only scramble it, with a key everyone knows.
+  if (
+    !safeStorage.isEncryptionAvailable() ||
+    (LINUX && safeStorage.getSelectedStorageBackend() === 'basic_text')
+  ) {
+    await dialog.showMessageBox(win, {
+      type: 'info',
+      title: 'Worklyn',
+      message: 'This computer has no place to keep the link safe.',
+      detail: LINUX
+        ? 'Install a keyring (GNOME Keyring or KWallet), sign in to the computer again, and open the link once more.'
+        : 'Windows could not encrypt it. Restart the computer and try again.',
+      buttons: ['OK'],
+    });
+    return false;
+  }
   await workers.get(address)?.stop();
   workers.delete(address);
   const kept = safeStorage.encryptString(token).toString('base64');
@@ -584,11 +603,19 @@ function openWindow(show) {
     win.hide();
     if (settings.told) return;
     save({ told: true });
-    tray?.displayBalloon({
-      iconType: 'none',
-      title: 'Worklyn is still here',
-      content: 'Find it near the clock. Right-click it to quit.',
-    });
+    const title = 'Worklyn is still here';
+    // Not every Linux desktop shows icons near the clock.
+    if (LINUX)
+      new Notification({
+        title,
+        body: 'Open it again from your apps. To quit it, choose File, Quit Worklyn.',
+      }).show();
+    else
+      tray?.displayBalloon({
+        iconType: 'none',
+        title,
+        content: 'Find it near the clock. Right-click it to quit.',
+      });
   });
   win.on('closed', () => (win = null));
   terminal = new TerminalPanel({ win, settings: () => settings, save, onCover });
@@ -766,7 +793,9 @@ function buildTray() {
     tray.setToolTip('Worklyn');
     tray.on('click', reveal);
   }
-  const login = !STORE && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  const login = LINUX
+    ? opensAtLogin()
+    : !STORE && app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Worklyn', click: reveal },
@@ -787,7 +816,9 @@ function buildTray() {
             type: 'checkbox',
             checked: login,
             click: (item) =>
-              app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
+              LINUX
+                ? openAtLogin(item.checked, process.env.APPIMAGE || process.execPath)
+                : app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }),
           },
       ...(settings.own
         ? [
@@ -942,7 +973,7 @@ app.on('before-quit', (event) => {
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   menusLook(settings.dark, settings.system);
   const allowed = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen']);
@@ -958,6 +989,15 @@ void app.whenReady().then(() => {
   openWindow(seen);
   if (seen && settings.mode) {
     drawn = new Promise((r) => win.once('show', () => setTimeout(r, DRAW_MS)));
+  }
+  if (LINUX) {
+    // Shutting down: finish without a question.
+    powerMonitor.on('shutdown', () => {
+      agreed = true;
+      app.quit();
+    });
+    // Before anything looks for Node, git or a coding AI.
+    process.env.PATH = (await shellPath()) ?? process.env.PATH;
   }
   void begin();
   for (const l of settings.lends) if (l.on) startWorker(l);

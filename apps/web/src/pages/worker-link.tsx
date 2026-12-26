@@ -49,7 +49,7 @@ export function WorkerLinkPage() {
           Copy the link
         </Button>
         <p className="text-xs text-muted-foreground">
-          Or paste it in the Worklyn app for Windows: Join my team. On a Mac or Linux, ask for the
+          Or paste it in the Worklyn app for Windows or Linux: Join my team. On a Mac, ask for the
           terminal command instead.
         </p>
       </div>

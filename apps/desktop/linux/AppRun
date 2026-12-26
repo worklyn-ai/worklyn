@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts Worklyn from its AppImage. Pages run in a sandbox, which needs a right that some systems
+# (Ubuntu 24.04 and later) give only to installed programs. We don't turn the sandbox off.
+here=$(dirname "$(readlink -f "$0")")
+if [ "$(id -u)" != 0 ] && ! unshare -Ur true 2>/dev/null; then
+  say="This system doesn't let an AppImage run Worklyn's sandbox. Install the .deb instead: https://github.com/worklyn-ai/worklyn/releases/latest"
+  echo "$say" >&2
+  zenity --error --title=Worklyn --text="$say" 2>/dev/null ||
+    kdialog --title Worklyn --error "$say" 2>/dev/null ||
+    notify-send Worklyn "$say" 2>/dev/null
+  exit 1
+fi
+exec "$here/worklyn-desktop" "$@"

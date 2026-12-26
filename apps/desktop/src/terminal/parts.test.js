@@ -4,8 +4,8 @@ import { envFor, heightFor, jetbrains, localFolder, shellsOf } from './parts.js'
 const folder = () => ({ isDirectory: () => true });
 
 it('opens folders of this computer only, never a network address', () => {
-  expect(localFolder('C:/work/app', folder)).toBe('C:\\work\\app');
-  expect(localFolder('C:', folder)).toBe('C:\\');
+  expect(localFolder('C:/work/app', folder, 'win32')).toBe('C:\\work\\app');
+  expect(localFolder('C:', folder, 'win32')).toBe('C:\\');
   const asked = [];
   const stat = (p) => (asked.push(p), folder());
   for (const bad of [
@@ -22,28 +22,32 @@ it('opens folders of this computer only, never a network address', () => {
     null,
     {},
   ])
-    expect(localFolder(bad, stat)).toBeNull();
+    expect(localFolder(bad, stat, 'win32')).toBeNull();
   // Not even looked at: that alone would send this person's sign-in.
   expect(asked).toEqual([]);
 });
 
 it('is no folder when it is a file or is gone', () => {
-  expect(localFolder('C:\\a.txt', () => ({ isDirectory: () => false }))).toBeNull();
+  expect(localFolder('C:\\a.txt', () => ({ isDirectory: () => false }), 'win32')).toBeNull();
   expect(
-    localFolder('C:\\gone', () => {
-      throw new Error('ENOENT');
-    }),
+    localFolder(
+      'C:\\gone',
+      () => {
+        throw new Error('ENOENT');
+      },
+      'win32',
+    ),
   ).toBeNull();
 });
 
 it('offers the shells that are there', () => {
   const env = { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files' };
-  expect(shellsOf(env, (f) => !f.includes('pwsh')).map((s) => s.id)).toEqual([
+  expect(shellsOf(env, (f) => !f.includes('pwsh'), 'win32').map((s) => s.id)).toEqual([
     'powershell',
     'cmd',
     'bash',
   ]);
-  expect(shellsOf(env, () => false)).toEqual([]);
+  expect(shellsOf(env, () => false, 'win32')).toEqual([]);
 });
 
 it("keeps the person's settings, not the app's own", () => {
@@ -72,4 +76,13 @@ it('finds the newest IntelliJ, and none when there is none', () => {
     'C:\\PF\\JetBrains\\IntelliJ IDEA 2026.1\\bin\\idea64.exe',
   );
   expect(jetbrains('webstorm', env, list)).toBeNull();
+});
+
+it('knows folders and shells on Linux', () => {
+  expect(localFolder('/home/a/../b/app', folder, 'linux')).toBe('/home/b/app');
+  for (const bad of ['//server/share', 'work', '~/work', 'C:\\work', '/a\nb', ''])
+    expect(localFolder(bad, folder, 'linux')).toBeNull();
+  const ids = (env, there) => shellsOf(env, there, 'linux').map((s) => s.id);
+  expect(ids({ SHELL: '/usr/bin/zsh' }, () => true)).toEqual(['zsh', 'bash', 'fish']);
+  expect(ids({ SHELL: 'evil' }, (f) => f === '/bin/sh')).toEqual(['sh']);
 });

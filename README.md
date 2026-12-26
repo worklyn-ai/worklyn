@@ -66,6 +66,8 @@ Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first ti
 
 **On Windows, without a terminal:** download `Worklyn-Setup-<version>.exe` from the [latest release](https://github.com/worklyn-ai/worklyn/releases/latest). It is not signed yet, so Windows warns first ([more](apps/desktop/README.md)).
 
+**On Linux** (from 0.4.5, 64-bit Intel/AMD): from the same page, download the `.deb` for Ubuntu, Debian or Mint and install it with `sudo apt install ./Worklyn-<version>-linux-x64.deb`. On other systems, make the `.AppImage` executable and open it. Both are signed; to check one: `gh attestation verify <file> -R worklyn-ai/worklyn`.
+
 Then open http://127.0.0.1:5690, create your workspace, add a project, and give your team a goal. Requires Node 22.16+, git, and a coding AI signed in on every machine that runs agents: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://github.com/google-gemini/gemini-cli), [Antigravity CLI](https://antigravity.google/docs/cli), [GitHub Copilot CLI](https://docs.github.com/copilot/how-tos/copilot-cli) or [OpenCode](https://opencode.ai) (see [Coding AIs](#coding-ais)).
 
 **Docker** (no Node or git needed on your computer):
@@ -323,7 +325,7 @@ Releases are published to npm by GitHub Actions ([`.github/workflows/release.yml
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, creates a GitHub release with notes and the package attached, and pushes the Docker images to `ghcr.io/worklyn-ai/worklyn` (and to Docker Hub, when the repository has the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`).
+The workflow checks the tag matches the version, runs the checks and tests, publishes `worklyn` to npm, creates a GitHub release with notes and the package attached, adds the signed Linux app to it, and pushes the Docker images to `ghcr.io/worklyn-ai/worklyn` (and to Docker Hub, when the repository has the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`).
 
 ## License
 

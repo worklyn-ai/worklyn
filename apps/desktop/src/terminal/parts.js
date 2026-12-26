@@ -1,16 +1,24 @@
 // What the terminal may start, and where (D233). No Electron here, so it can be tested.
 import { existsSync, statSync } from 'node:fs';
-import { win32 } from 'node:path';
+import { basename, posix, win32 } from 'node:path';
 
 /**
  * A folder on this computer, or null. A page of Worklyn may name one, so network addresses are
  * refused: only looking at one could hand this person's Windows sign-in to another computer.
  */
-export function localFolder(path, stat = statSync) {
+export function localFolder(path, stat = statSync, platform = process.platform) {
   if (typeof path !== 'string' || path.length > 400) return null;
+  if (platform !== 'win32') {
+    // eslint-disable-next-line no-control-regex
+    if (!/^\/(?!\/)/.test(path) || /[\0-\x1f]/.test(path)) return null;
+    return existing(posix.normalize(path), stat);
+  }
   // eslint-disable-next-line no-control-regex
   if (!/^[a-z]:([\\/]|$)/i.test(path) || /[\0-\x1f"<>|?*]/.test(path)) return null;
-  const folder = win32.normalize(path.length === 2 ? `${path}\\` : path);
+  return existing(win32.normalize(path.length === 2 ? `${path}\\` : path), stat);
+}
+
+function existing(folder, stat) {
   try {
     return stat(folder).isDirectory() ? folder : null;
   } catch {
@@ -19,7 +27,19 @@ export function localFolder(path, stat = statSync) {
 }
 
 /** The shells this computer has, best first. */
-export function shellsOf(env, there = existsSync) {
+export function shellsOf(env, there = existsSync, platform = process.platform) {
+  if (platform !== 'win32') {
+    const files = [env.SHELL, '/bin/bash', '/bin/zsh', '/usr/bin/fish', '/bin/sh'];
+    const found = new Map();
+    for (const file of files) {
+      if (!file || !posix.isAbsolute(file) || !there(file)) continue;
+      const id = basename(file);
+      // sh is only for a computer with nothing better.
+      if (!found.has(id) && (id !== 'sh' || !found.size))
+        found.set(id, { id, name: id[0].toUpperCase() + id.slice(1), file, args: [] });
+    }
+    return [...found.values()];
+  }
   const at = (base, ...rest) => (base ? win32.join(base, ...rest) : null);
   const system = at(env.SystemRoot ?? 'C:\\Windows', 'System32');
   const bash = [
@@ -60,7 +80,8 @@ export function jetbrains(tool, env, list) {
 
 /** This person's own settings, without what is only for the app itself. */
 export function envFor(env) {
-  const own = /^(WORKLYN_DESKTOP|ELECTRON_|CHROME_CRASHPAD)/i;
+  const own =
+    /^(WORKLYN_DESKTOP|ELECTRON_|CHROME_CRASHPAD|CHROME_DESKTOP$|APPIMAGE$|APPDIR$|ARGV0$)/i;
   return {
     ...Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && !own.test(k))),
     TERM_PROGRAM: 'Worklyn',

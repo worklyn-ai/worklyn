@@ -107,13 +107,13 @@ term.onOpened(({ id, name, folder }) => {
     allowProposedApi: false,
     cursorBlink: true,
     cursorStyle: 'bar',
-    fontFamily: "'Cascadia Mono', Consolas, monospace",
+    fontFamily: "'Cascadia Mono', Consolas, 'Ubuntu Mono', 'DejaVu Sans Mono', monospace",
     fontSize: 13,
     lineHeight: 1.2,
     minimumContrastRatio: 4.5,
     scrollback: 10_000,
     theme: theme(),
-    windowsPty: { backend: 'conpty', buildNumber: info.build },
+    ...(info.build && { windowsPty: { backend: 'conpty', buildNumber: info.build } }),
     // A link a program shows: only web addresses open, in the browser.
     linkHandler: { activate: (_event, url) => term.link(url) },
   });

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Worklyn
+GenericName=AI software team
+Comment=Agents plan, build and test; you approve every step
+Exec=worklyn-desktop %U
+Icon=worklyn
+Terminal=false
+Categories=Development;ProjectManagement;
+Keywords=AI;agents;code;git;tasks;
+MimeType=x-scheme-handler/worklyn;
+StartupWMClass=worklyn
