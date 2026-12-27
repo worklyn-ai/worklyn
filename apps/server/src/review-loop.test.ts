@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
-import type { Approval, ExecutionEvent, Goal, Task } from '@worklyn/shared';
+import type { Approval, ExecutionEvent, Goal, ShipCheck, Task } from '@worklyn/shared';
 import { buildApp } from './app.js';
 import type { PullRequestRequest } from './services/pull-requests.js';
 import { LocalWorker } from './live/local-worker.js';
@@ -159,6 +159,70 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
       .trim();
     expect(remoteMain).toBe(shipped.delivery.shipSha);
     expect(await api<Approval[]>('GET', '/api/approvals')).toEqual([]);
+  });
+
+  it('finds a conflict with main before merging, and an agent settles it (D249)', async () => {
+    const goal = await completedGoal('ask');
+    const check = () => api<ShipCheck>('GET', `/api/goals/${goal.id}/ship-check`);
+    expect(await check()).toMatchObject({ state: 'clean', files: [] });
+
+    // Someone else changes the same file on main meanwhile.
+    const work = mkdtempSync(join(tmpdir(), 'worklyn-other-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: work, stdio: 'pipe' }).toString().trim();
+    git('clone', '--quiet', remote.dir, '.');
+    writeFileSync(join(work, 'hello.txt'), 'Their own hello\n');
+    git('add', '-A');
+    git('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'theirs');
+    git('push', '--quiet', 'origin', 'main');
+    const theirs = git('rev-parse', 'HEAD');
+
+    // Merging refuses, says where, and changes nothing.
+    const refused = await request('POST', `/api/goals/${goal.id}/ship`, { push: true });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain('hello.txt');
+    expect(await check()).toMatchObject({ state: 'conflict', files: ['hello.txt'], behind: 1 });
+    git('fetch', '--quiet');
+    expect(git('rev-parse', 'origin/main')).toBe(theirs);
+    expect((await getGoal(goal.id)).status).toBe('completed');
+
+    const handed = await api<Goal>('POST', `/api/goals/${goal.id}/resolve`);
+    expect(handed.status).toBe('running');
+    expect(handed.tasks.at(-1)).toMatchObject({ key: 'sync-1', title: 'Bring in main' });
+    // A second press starts nothing more.
+    expect((await request('POST', `/api/goals/${goal.id}/resolve`)).statusCode).toBe(409);
+
+    const settled = await waitFor(
+      () => getGoal(goal.id),
+      (g) => byKey(g, 'sync-1').status === 'review',
+    );
+    await api('POST', `/api/tasks/${byKey(settled, 'sync-1').id}/accept`);
+    expect(await check()).toMatchObject({ state: 'clean', behind: 0 });
+
+    const shipped = await api<Goal>('POST', `/api/goals/${goal.id}/ship`, { push: true });
+    expect(shipped).toMatchObject({ status: 'shipped', delivery: { pushedRef: 'main' } });
+    git('fetch', '--quiet');
+    // Their commit is still in main's history: nothing was pushed over it.
+    expect(git('merge-base', '--is-ancestor', theirs, 'origin/main')).toBe('');
+    expect(git('rev-parse', 'origin/main')).toBe(shipped.delivery.shipSha);
+  });
+
+  it('pushes after both sides moved, without losing either (D249)', async () => {
+    const goal = await completedGoal('ask');
+    await api('POST', `/api/goals/${goal.id}/ship`, { push: false });
+    const work = mkdtempSync(join(tmpdir(), 'worklyn-other-'));
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: work, stdio: 'pipe' }).toString().trim();
+    git('clone', '--quiet', remote.dir, '.');
+    writeFileSync(join(work, 'other.txt'), 'x\n');
+    git('add', '-A');
+    git('-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'theirs');
+    git('push', '--quiet', 'origin', 'main');
+
+    const pushed = await api<Goal>('POST', `/api/goals/${goal.id}/push`, { ref: 'default' });
+    expect(pushed.delivery.pushedRef).toBe('main');
+    git('pull', '--quiet');
+    expect(git('ls-files').split('\n')).toEqual(expect.arrayContaining(['hello.txt', 'other.txt']));
   });
 
   it('reworks a result with reviewer feedback on the same branch', async () => {

@@ -9,6 +9,7 @@ import {
   tryInputSchema,
   type Approval,
   type Goal,
+  type ShipCheck,
   type Task,
   type TryResult,
 } from '@worklyn/shared';
@@ -18,6 +19,7 @@ import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { audit, nowIso, type Scope } from '../services/context.js';
 import { getGoal, type GoalEffects } from '../services/goals.js';
+import { resolveGoalConflicts } from '../services/goal-edits.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { localFolderOf } from '../services/local-repos.js';
 import { saveMyFolder } from '../services/my-folder.js';
@@ -207,12 +209,26 @@ export async function reviewRoutes(
       );
     }
     const files = await attachToTask(scope, task.id, attachmentIds);
+    // A conflict is still there on the next run, so the other side comes along again (D249).
+    let syncBranch: string | null = null;
+    if (task.status === 'merge_conflict' && task.goalId) {
+      syncBranch = (await getGoal(scope, task.goalId)).branch;
+    } else if (task.status === 'failed') {
+      const last = await db
+        .selectFrom('executions')
+        .select('sync_branch')
+        .where('task_id', '=', task.id)
+        .orderBy('attempt', 'desc')
+        .executeTakeFirst();
+      syncBranch = last?.sync_branch ?? null;
+    }
     // Your clone learns from this, and its verdict is compared (D185).
     await recordHumanVerdict(scope, task.id, 'changes', comment);
     // Notes queued while it ran (D148) go along, after the comment.
     const notes = await takeWaitingNotes(db, task.id);
     await queueAttempt(scope, task.id, {
       feedback: `${comment}${files}${notes ? `\n\n${notes}` : ''}`,
+      syncBranch,
       // Changes to a proposed plan give a new plan (D155).
       planOnly: !!task.latestExecution?.planOnly && task.status === 'review',
     });
@@ -238,6 +254,35 @@ export async function reviewRoutes(
     if (task.goalId) fx.publish(scope.orgId, task.goalId);
     fx.dispatch();
     return getTask(scope, task.id);
+  });
+
+  /** Does the goal still fit the branch it goes into? Looks only, changes nothing (D249). */
+  app.get<IdParams>('/api/goals/:id/ship-check', async (request): Promise<ShipCheck> => {
+    const scope = requireScope(request, db);
+    const goal = await getGoal(scope, request.params.id);
+    if (goal.status !== 'completed') return { state: 'unknown', files: [], behind: 0 };
+    return repos.shipCheck(
+      await projectRef(db, goal.projectId, goal.baseBranch),
+      goal.branch,
+      20_000,
+    );
+  });
+
+  /** An agent settles the conflicts on the goal's own branch (D249). */
+  app.post<IdParams>('/api/goals/:id/resolve', async (request): Promise<Goal> => {
+    const scope = requireScope(request, db);
+    const goal = await getGoal(scope, request.params.id);
+    if (goal.status !== 'completed') {
+      throw new HttpError(409, 'invalid_state', 'This goal is not waiting to be merged');
+    }
+    const check = await repos.shipCheck(
+      await projectRef(db, goal.projectId, goal.baseBranch),
+      goal.branch,
+    );
+    if (check.state === 'clean') {
+      throw new HttpError(409, 'no_conflict', 'There is no conflict any more: merge it now');
+    }
+    return resolveGoalConflicts(scope, fx, goal.id, check.files);
   });
 
   /**
@@ -271,7 +316,7 @@ export async function reviewRoutes(
         throw new HttpError(
           409,
           'merge_conflict',
-          `${goal.defaultBranch} changed since this goal started; conflicts in: ${result.conflicts.join(', ')}. Push the goal branch and merge it in a pull request instead.`,
+          `${goal.defaultBranch} changed in the same places as this goal: ${result.conflicts.join(', ')}. Nothing was merged. Let an agent settle it first.`,
         );
       }
       throw new HttpError(502, 'ship_failed', result.error ?? 'The final merge failed');
@@ -369,6 +414,7 @@ export async function reviewRoutes(
         'goals.status',
         'goals.updated_at',
         'goals.created_by',
+        'goals.project_id',
         'projects.name as project_name',
       ])
       .where('goals.organization_id', '=', scope.orgId)
@@ -388,6 +434,7 @@ export async function reviewRoutes(
         'tasks.role',
         'tasks.goal_id',
         'tasks.updated_at',
+        'tasks.project_id',
         'projects.name as project_name',
         'goals.title as goal_title',
         'tasks.created_by',
@@ -406,6 +453,7 @@ export async function reviewRoutes(
         kind: g.status === 'awaiting_approval' ? 'plan' : 'ship',
         id: `goal:${g.id}`,
         title: g.title,
+        projectId: g.project_id,
         projectName: g.project_name,
         goalId: g.id,
         goalTitle: g.title,
@@ -418,6 +466,7 @@ export async function reviewRoutes(
         kind: t.status === 'review' ? 'review' : 'conflict',
         id: `task:${t.id}`,
         title: t.title,
+        projectId: t.project_id,
         projectName: t.project_name,
         goalId: t.goal_id,
         goalTitle: t.goal_title,

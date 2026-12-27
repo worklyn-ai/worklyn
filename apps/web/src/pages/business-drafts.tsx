@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { CheckCircle2, Frame, SquarePen } from 'lucide-react';
 import { Link } from 'react-router';
 import type { DraftListItem } from '@worklyn/shared';
@@ -108,7 +109,7 @@ export function BusinessDraftsPage() {
                         !d.request && 'pr-20',
                       )}
                     >
-                      {d.projectName} ·{' '}
+                      <ProjectName id={d.projectId} name={d.projectName} /> ·{' '}
                       {d.request ? `Sent with R-${d.request.number}` : 'Not sent yet'}
                     </span>
                   </span>

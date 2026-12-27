@@ -389,8 +389,17 @@ export const requestActionSchema = z.discriminatedUnion('do', [
 export type RequestAction = z.infer<typeof requestActionSchema>;
 export type RequestActionInput = z.input<typeof requestActionSchema>;
 
+/** The request a goal or task was started for, on its page (D249). */
+export interface WorkRequest {
+  id: string;
+  number: number;
+  title: string;
+  draft: RequestDraftView | null;
+}
+
 /** One chat's drafts, by its newest (D220). */
 export interface DraftListItem extends RequestDraftView {
+  projectId: string;
   projectName: string;
   conversationId: string;
   createdAt: string;

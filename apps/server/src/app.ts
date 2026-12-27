@@ -412,6 +412,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   await app.register(projectRoutes, {
     db,
+    dataDir,
     repos,
     bus,
     dispatch: () => void hub.dispatch(),

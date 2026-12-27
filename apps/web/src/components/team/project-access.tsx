@@ -1,5 +1,6 @@
+import { ProjectMark } from '@/components/projects/project-mark';
 import { useState } from 'react';
-import { FolderGit2, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import type { TeamMember } from '@worklyn/shared';
@@ -90,7 +91,7 @@ export function ProjectChoice({
                     disabled={disabled}
                     onCheckedChange={(on) => toggle(p.id, on === true)}
                   />
-                  <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  <ProjectMark id={p.id} name={p.name} />
                   <span className="min-w-0 truncate">{p.name}</span>
                 </label>
               </li>

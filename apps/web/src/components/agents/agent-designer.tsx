@@ -1,3 +1,4 @@
+import { ProjectMark, projectOption } from '@/components/projects/project-mark';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { FolderGit2, Loader2, PencilLine, MessageSquareText } from 'lucide-react';
@@ -188,12 +189,12 @@ export function AgentDesigner({
                 aria-label="Project the AI reads"
                 value={project.id}
                 onChange={setProjectId}
-                options={list.map((p) => ({ value: p.id, label: `Reads ${p.name}` }))}
+                options={list.map((p) => projectOption(p, 'Reads '))}
                 className="h-7 w-auto rounded-full text-xs"
               />
             ) : (
               <span className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs text-muted-foreground">
-                <FolderGit2 className="size-3.5" aria-hidden />
+                <ProjectMark id={project.id} name={project.name} />
                 Reads {project.name}
               </span>
             )}

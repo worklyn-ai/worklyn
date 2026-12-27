@@ -1,3 +1,4 @@
+import { ProjectName, projectOption } from '@/components/projects/project-mark';
 import { useState, type ReactNode } from 'react';
 import { MessageSquarePlus, MessagesSquare, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -82,7 +83,7 @@ export function ChatPage({ welcome }: { welcome?: ReactNode } = {}) {
               current ? (
                 <>
                   <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
-                    {current.projectName}
+                    <ProjectName id={current.projectId} name={current.projectName} />
                   </span>
                   {current.requestId && (
                     <Link
@@ -100,7 +101,7 @@ export function ChatPage({ welcome }: { welcome?: ReactNode } = {}) {
                   aria-label="Project"
                   value={chosenProject}
                   onChange={setProjectId}
-                  options={projectList.map((p) => ({ value: p.id, label: p.name }))}
+                  options={projectList.map((p) => projectOption(p))}
                   className="h-8 rounded-full text-xs"
                 />
               )

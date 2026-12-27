@@ -184,6 +184,7 @@ export async function createProject(scope: Scope, data: ProjectData): Promise<Pr
     brand: brandJson(data.brand),
     study: null,
     study_at: null,
+    logo_id: null,
     created_at: now,
     updated_at: now,
   };

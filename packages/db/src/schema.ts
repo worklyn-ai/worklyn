@@ -291,6 +291,8 @@ export interface ProjectsTable {
   /** What the AI wrote down after reading the whole project (D248), and when. */
   study: string | null;
   study_at: string | null;
+  /** Its logo's file id (D249); null = initials. */
+  logo_id: string | null;
   created_at: string;
   updated_at: string;
 }

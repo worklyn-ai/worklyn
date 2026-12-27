@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import type { RequestSummary } from '@worklyn/shared';
@@ -54,7 +55,8 @@ export function Rows({ items }: { items: RequestSummary[] }) {
                   </span>
                 )}
                 <span className="block truncate text-xs text-muted-foreground">
-                  {r.by?.name ?? 'Former member'} · {r.projectName} · {timeAgo(r.updatedAt)}
+                  {r.by?.name ?? 'Former member'} ·{' '}
+                  <ProjectName id={r.projectId} name={r.projectName} /> · {timeAgo(r.updatedAt)}
                 </span>
                 {(r.dueOn || r.due) && (
                   <span className="mt-1 flex text-xs text-muted-foreground md:hidden">

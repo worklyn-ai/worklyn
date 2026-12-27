@@ -1,8 +1,9 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   agentRoleSchema,
+  avatarUploadSchema,
   projectAgentInputSchema,
   projectInputSchema,
   projectSetupSchema,
@@ -37,6 +38,14 @@ import { addReferenceProject } from '../services/folder-snapshots.js';
 import { audit } from '../services/context.js';
 import { projectKnowledge, startStudy } from '../services/project-knowledge.js';
 import { saveStudy } from '../services/project-study.js';
+import { removePicture } from '../services/profile.js';
+import {
+  foundLogos,
+  projectLogos,
+  readFoundLogo,
+  readProjectLogo,
+  setProjectLogo,
+} from '../services/project-logo.js';
 import { inspectRepo, listFolders } from '../services/local-repos.js';
 import {
   assignProjectAgent,
@@ -62,11 +71,13 @@ export async function projectRoutes(
     bus,
     dispatch,
     pluginSkills,
+    dataDir,
   }: {
     db: Kysely<Database>;
     repos: ServerRepos;
     bus: LiveBus;
     dispatch: () => void;
+    dataDir: string;
     /** What the workspace's online machines' plugins offer (D175). */
     pluginSkills: (orgId: string) => { skills: PluginSkill[]; installed: Set<string> };
   },
@@ -232,8 +243,69 @@ export async function projectRoutes(
     return reply.code(204).send();
   });
 
+  /* ---------- Its logo (D249) ---------- */
+
+  app.get('/api/project-logos', async (request): Promise<Record<string, string>> =>
+    projectLogos(requireScope(request, db)),
+  );
+
+  // Pictures are shown, never run: nothing in them may load or start anything.
+  const picture = (reply: FastifyReply, type: string) =>
+    reply
+      .header('content-type', type)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+
+  app.get<IdParams>('/api/project-logos/:id', async (request, reply) => {
+    const { bytes, type } = await readProjectLogo(
+      requireScope(request, db),
+      dataDir,
+      request.params.id,
+    );
+    return picture(reply, type)
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .send(bytes);
+  });
+
+  app.put<IdParams>(
+    '/api/projects/:id/logo',
+    { bodyLimit: 1024 * 1024 },
+    async (request, reply) => {
+      const scope = requireOwner(request, db);
+      const { image } = parse(avatarUploadSchema, request.body);
+      await setProjectLogo(scope, dataDir, request.params.id, image);
+      return reply.code(204).send();
+    },
+  );
+
+  app.delete<IdParams>('/api/projects/:id/logo', async (request, reply) => {
+    await setProjectLogo(requireOwner(request, db), dataDir, request.params.id, null);
+    return reply.code(204).send();
+  });
+
+  /** Pictures in its own files that look like a logo. */
+  app.get<IdParams>('/api/projects/:id/found-logos', async (request): Promise<string[]> =>
+    foundLogos(requireOwner(request, db), repos, request.params.id),
+  );
+
+  app.get<IdParams & { Querystring: { path?: string } }>(
+    '/api/projects/:id/found-logo',
+    async (request, reply) => {
+      const { bytes, type } = await readFoundLogo(
+        requireOwner(request, db),
+        repos,
+        request.params.id,
+        String(request.query.path ?? ''),
+      );
+      return picture(reply, type).header('cache-control', 'private, no-cache').send(bytes);
+    },
+  );
+
   app.delete<IdParams>('/api/projects/:id', async (request, reply) => {
-    await deleteProject(requireOwner(request, db), request.params.id);
+    const scope = requireOwner(request, db);
+    const logo = (await projectLogos(scope))[request.params.id];
+    await deleteProject(scope, request.params.id);
+    if (logo) await removePicture(dataDir, logo.split('/').pop()!);
     return reply.code(204).send();
   });
 }

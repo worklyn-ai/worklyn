@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { PencilLine } from 'lucide-react';
@@ -151,7 +152,8 @@ export function AgentProfile({ agent, onEdit }: { agent: Agent; onEdit: () => vo
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{t.title}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {t.projectName} · <RelativeTime iso={t.updatedAt} />
+                        <ProjectName id={t.projectId} name={t.projectName} /> ·{' '}
+                        <RelativeTime iso={t.updatedAt} />
                       </span>
                     </span>
                     <TaskStatusBadge status={t.status} className="shrink-0" />

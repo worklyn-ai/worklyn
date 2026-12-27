@@ -1,3 +1,4 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useState, type FormEvent } from 'react';
 import { Target } from 'lucide-react';
 import { useNavigate } from 'react-router';
@@ -118,7 +119,7 @@ function NewGoalForm({ onClose }: { onClose: () => void }) {
               id="projectId"
               value={projectId}
               onChange={(v) => set('projectId', v)}
-              options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              options={(projects.data ?? []).map((p) => projectOption(p))}
               placeholder="Choose a project"
               className="w-full"
             />

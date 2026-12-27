@@ -1,3 +1,4 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, MessageSquarePlus, SquarePen } from 'lucide-react';
@@ -171,7 +172,7 @@ export function RequestsPage({ only = 'all' }: { only?: keyof typeof TEXT }) {
                 className="w-40"
                 options={[
                   { value: '', label: 'All projects' },
-                  ...projects.map(([value, label]) => ({ value, label })),
+                  ...projects.map(([id, name]) => projectOption({ id, name })),
                 ]}
               />
             )}

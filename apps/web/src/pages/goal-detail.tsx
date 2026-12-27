@@ -1,14 +1,8 @@
+import { WorkRequestLinks } from '@/components/requests/work-request';
+import { ProjectMark } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { ShareButton } from '@/components/share-button';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  FolderGit2,
-  GitBranch,
-  GitMerge,
-  Loader2,
-  RefreshCw,
-} from 'lucide-react';
+import { AlertTriangle, ArrowLeft, GitBranch, GitMerge, Loader2, RefreshCw } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
 import type { Goal, Task } from '@worklyn/shared';
@@ -255,9 +249,10 @@ export function GoalDetailPage() {
         </p>
         <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
-            <FolderGit2 className="h-3.5 w-3.5" />
+            <ProjectMark id={g.projectId} name={g.projectName} />
             {g.projectName}
           </span>
+          <WorkRequestLinks goalId={g.id} />
           <span
             className="inline-flex items-center gap-1.5 font-mono"
             title="Named after who started it. It keeps this name when someone else continues the work."

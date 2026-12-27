@@ -669,7 +669,7 @@ export function LiveWorkflow({
                   ) : (
                     <GitMerge className="size-3.5" />
                   )}
-                  {t.status === 'merge_conflict' ? 'Retry merge' : 'Accept & merge'}
+                  {t.status === 'merge_conflict' ? 'Let the agent settle it' : 'Accept & merge'}
                 </Button>
               )
             }
@@ -1199,7 +1199,7 @@ function StartedTaskPanel({
             ) : (
               <GitMerge className="size-3.5" />
             )}
-            {task.status === 'merge_conflict' ? 'Retry merge' : 'Accept & merge'}
+            {task.status === 'merge_conflict' ? 'Let the agent settle it' : 'Accept & merge'}
           </Button>
         )}
         <Button variant="ghost" size="sm" asChild>

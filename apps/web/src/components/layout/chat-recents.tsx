@@ -71,7 +71,7 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
               setEditing(false);
             }
           }}
-          className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-foreground/25"
+          className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-foreground/30"
         />
       </div>
     );

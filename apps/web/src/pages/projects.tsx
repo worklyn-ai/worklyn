@@ -15,6 +15,7 @@ import {
   BookOpen,
   ChevronDown,
   HardDrive,
+  ImageIcon,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -25,6 +26,8 @@ import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { HarnessAgentsSheet } from '@/components/projects/harness-agents-sheet';
 import { ProjectSheet } from '@/components/projects/project-sheet';
 import { ProjectSetupSheet } from '@/components/projects/project-setup-sheet';
+import { ProjectLogoDialog } from '@/components/projects/project-logo-dialog';
+import { ProjectMark } from '@/components/projects/project-mark';
 import { RunTaskSheet } from '@/components/tasks/run-task-sheet';
 import {
   AlertDialog,
@@ -48,30 +51,6 @@ import { errorMessage } from '@/lib/api';
 import { useDeleteProject, useIsOwner, useProjects, useUpdateProject } from '@/lib/queries';
 import { CardsLoading } from '@/components/ui/loading';
 import { Pager, usePages } from '@/components/ui/pager';
-
-/** Monogram accents (ring + letter color), picked by name. */
-const TONES = [
-  'ring-stone-400/60 text-stone-600 dark:text-stone-300',
-  'ring-sky-400/60 text-sky-600 dark:text-sky-300',
-  'ring-emerald-400/60 text-emerald-600 dark:text-emerald-300',
-  'ring-orange-400/60 text-orange-600 dark:text-orange-300',
-  'ring-amber-400/60 text-amber-600 dark:text-amber-300',
-];
-
-function toneFor(name: string) {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return TONES[h % TONES.length];
-}
-
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join('');
-}
 
 /** "github.com/acme/web" from https or scp-style URLs. */
 export function repoLabel(url: string) {
@@ -100,6 +79,7 @@ function ProjectCard({
   onAgents,
   onSetup,
   onReferenceOnly,
+  onLogo,
   canManage,
 }: {
   project: Project;
@@ -111,6 +91,7 @@ function ProjectCard({
   onSetup: () => void;
   /** Keep it only for other projects to read (D164). */
   onReferenceOnly: () => void;
+  onLogo: () => void;
   /** Owners manage projects; members only run work. */
   canManage: boolean;
 }) {
@@ -118,11 +99,16 @@ function ProjectCard({
   return (
     <SpotlightCard className="group flex h-full flex-col p-5">
       <div className="flex items-start gap-3">
-        <span
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1 ring-inset ${toneFor(project.name)}`}
+        <button
+          type="button"
+          disabled={!canManage}
+          onClick={onLogo}
+          title={canManage ? 'Change the logo' : undefined}
+          aria-label={`Logo of ${project.name}`}
+          className="rounded-[26%] outline-none transition-opacity enabled:hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {initials(project.name)}
-        </span>
+          <ProjectMark id={project.id} name={project.name} className="size-10 text-sm" />
+        </button>
         <div className="min-w-0 flex-1">
           <button
             type="button"
@@ -156,6 +142,10 @@ function ProjectCard({
                 <DropdownMenuItem onSelect={onEdit}>
                   <Pencil />
                   Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onLogo}>
+                  <ImageIcon />
+                  Logo
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onSetup}>
                   <SlidersHorizontal />
@@ -283,7 +273,7 @@ function ReferenceProjects({
                 const readers = work.filter((w) => w.references.includes(p.id));
                 return (
                   <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <ProjectMark id={p.id} name={p.name} className="size-7 text-[10px]" />
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
@@ -374,6 +364,7 @@ export function ProjectsPage() {
   const remove = useDeleteProject();
   // ?new=1 opens New project at once: the welcome walk-through ends here (D190).
   const [params, setParams] = useSearchParams();
+  const [logoFor, setLogoFor] = useState<Project | null>(null);
   const [sheetOpen, setSheetOpen] = useState(() => params.get('new') === '1');
   const [editing, setEditing] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
@@ -460,6 +451,7 @@ export function ProjectsPage() {
                 <ProjectCard
                   project={p}
                   onEdit={() => openEdit(p)}
+                  onLogo={() => setLogoFor(p)}
                   onDelete={() => setDeleting(p)}
                   onAgents={() => setAgentsFor(p)}
                   onSetup={() => setSetupFor(p)}
@@ -474,6 +466,7 @@ export function ProjectsPage() {
       )}
 
       <Pager {...paged.pager} />
+      <ProjectLogoDialog project={logoFor} onClose={() => setLogoFor(null)} />
 
       {refs.length > 0 && (
         <ReferenceProjects

@@ -1,3 +1,4 @@
+import { ProjectName, projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, Target, Plus } from 'lucide-react';
@@ -112,7 +113,7 @@ export function GoalsPage() {
               onChange={pickProject}
               options={[
                 { value: '', label: 'All projects' },
-                ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+                ...(projects.data ?? []).map((p) => projectOption(p)),
               ]}
               aria-label="Project"
               className={projectId ? 'w-44 border-primary/50' : 'w-44'}
@@ -170,7 +171,7 @@ export function GoalsPage() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{g.title}</div>
                 <div className="truncate text-xs text-muted-foreground">
-                  {g.projectName} · {timeAgo(g.updatedAt)}
+                  <ProjectName id={g.projectId} name={g.projectName} /> · {timeAgo(g.updatedAt)}
                 </div>
               </div>
               {members.length > 1 && (
@@ -210,7 +211,8 @@ export function GoalsPage() {
                       <GoalStatusBadge status={g.status} />
                       <div className="mt-2 truncate text-base font-semibold">{g.title}</div>
                       <div className="text-xs text-muted-foreground">
-                        {g.projectName} · {timeAgo(g.updatedAt)}
+                        <ProjectName id={g.projectId} name={g.projectName} /> ·{' '}
+                        {timeAgo(g.updatedAt)}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">

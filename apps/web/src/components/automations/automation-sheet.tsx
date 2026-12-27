@@ -1,3 +1,4 @@
+import { ProjectMark, projectOption } from '@/components/projects/project-mark';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -551,7 +552,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
         aria-label="Project"
         value={projectId}
         onChange={(v) => set('projectId', v)}
-        options={list.map((p) => ({ value: p.id, label: designing ? `Reads ${p.name}` : p.name }))}
+        options={list.map((p) => projectOption(p, designing ? 'Reads ' : ''))}
         className={designing ? 'h-7 w-auto rounded-full text-xs' : undefined}
       />
     ) : list[0] ? (
@@ -561,7 +562,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
           designing ? 'h-7 rounded-full px-2.5 text-xs' : 'h-9 rounded-md px-3 text-sm',
         )}
       >
-        <FolderGit2 className="size-3.5" aria-hidden />
+        <ProjectMark id={list[0].id} name={list[0].name} />
         {designing ? `Reads ${list[0].name}` : list[0].name}
       </span>
     ) : null;
@@ -659,7 +660,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
                   />
                   {editing ? (
                     <span className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm text-muted-foreground">
-                      <FolderGit2 className="size-3.5" aria-hidden />
+                      <ProjectMark id={editing.projectId} name={editing.projectName} />
                       {editing.projectName}
                     </span>
                   ) : (

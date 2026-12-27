@@ -1,3 +1,4 @@
+import { ProjectMark } from '@/components/projects/project-mark';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowUpRight,
@@ -36,7 +37,6 @@ import {
 } from '@worklyn/shared';
 import { AiPicker } from '@/components/ai/ai-picker';
 import { FlowCanvas, type FlowEdge, type FlowNode } from '@/components/flow/flow-canvas';
-import { LogoMark } from '@/components/layout/logo';
 import { AddReference } from '@/components/projects/add-reference';
 import { HarnessAgentsSheet } from '@/components/projects/harness-agents-sheet';
 import { Button } from '@/components/ui/button';
@@ -147,9 +147,7 @@ function ProjectCard({ project, running }: { project: Project; running: boolean 
           running ? 'border-primary/50' : 'border-primary/25',
         )}
       >
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-foreground/[0.05] ring-1 ring-border">
-          <LogoMark size={42} draw={false} />
-        </span>
+        <ProjectMark id={project.id} name={project.name} className="size-14 text-lg" />
         <p className="max-w-full truncate text-sm font-semibold" title={project.name}>
           {project.name}
         </p>

@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -196,7 +197,7 @@ export function ApprovalsPage() {
                         {a.title}
                       </Link>
                       <div className="truncate text-xs text-muted-foreground">
-                        {a.projectName}
+                        <ProjectName id={a.projectId} name={a.projectName} />
                         {a.goalTitle && a.taskId && ` · ${a.goalTitle}`} · waiting{' '}
                         {timeAgo(a.since).replace(' ago', '')}
                       </div>

@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import {
   ArrowLeft,
@@ -1084,7 +1085,7 @@ export function RequestDetailPage() {
         </div>
         <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{r.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-          <span>{r.projectName}</span>
+          <ProjectName id={r.projectId} name={r.projectName} />
           <Follows r={r} />
           {r.conversationId && business && (
             <Link

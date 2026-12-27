@@ -1133,7 +1133,7 @@ export function ChatPanel({
             setDragging(false);
           }}
           className={cn(
-            'relative mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/20',
+            'relative mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/30',
             dragging && 'border-primary/50 bg-primary/5',
           )}
         >

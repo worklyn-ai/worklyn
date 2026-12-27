@@ -34,6 +34,8 @@ import {
 import { cn } from '@/lib/utils';
 import { repoLabel } from './projects';
 import { DetailLoading, Shimmer } from '@/components/ui/loading';
+import { ProjectLogoDialog } from '@/components/projects/project-logo-dialog';
+import { ProjectMark } from '@/components/projects/project-mark';
 import { KnowledgePanel, UnreadProject } from '@/components/projects/knowledge-panel';
 
 /** One project: how it works (map) and what the team knows about it (memory), D70. */
@@ -46,6 +48,7 @@ export function ProjectDetailPage() {
   const memories = useMemories(id);
   const [tab, setTab] = useState<'map' | 'look' | 'memory' | 'people'>('map');
   const [running, setRunning] = useState(false);
+  const [logo, setLogo] = useState(false);
   const project = projects.data?.find((p) => p.id === id);
   const readers = (projects.data ?? []).filter((p) => p.references.includes(id));
   const isOwner = useIsOwner();
@@ -64,6 +67,10 @@ export function ProjectDetailPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <ProjectLogoDialog
+        project={logo && project ? project : null}
+        onClose={() => setLogo(false)}
+      />
       <Link
         to="/projects"
         className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -74,7 +81,21 @@ export function ProjectDetailPage() {
 
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-3xl font-semibold tracking-tight">{project?.name ?? '…'}</h1>
+          <div className="flex items-center gap-3">
+            {project && (
+              <button
+                type="button"
+                disabled={!isOwner}
+                onClick={() => setLogo(true)}
+                title={isOwner ? 'Change the logo' : undefined}
+                aria-label="Project logo"
+                className="rounded-[26%] outline-none transition-opacity enabled:hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ProjectMark id={project.id} name={project.name} className="size-11 text-base" />
+              </button>
+            )}
+            <h1 className="text-3xl font-semibold tracking-tight">{project?.name ?? '…'}</h1>
+          </div>
           {project && (
             <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span className="truncate font-mono text-xs">{repoLabel(project.repoUrl)}</span>

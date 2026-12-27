@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ChevronsUpDown, KeyRound, LogOut, Moon, Star, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { isBuilder } from '@worklyn/shared';
-import { ProfileSheet } from '@/components/accounts/profile-sheet';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,6 +16,11 @@ import { errorMessage } from '@/lib/api';
 import { useLogout, useMe } from '@/lib/queries';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+
+/** With its photo cropper: only for who opens it. */
+const ProfileSheet = lazy(async () => ({
+  default: (await import('@/components/accounts/profile-sheet')).ProfileSheet,
+}));
 
 /** Worklyn's source. A quiet "star it" link in this menu, never a prompt (D173). */
 const REPO_URL = 'https://github.com/worklyn-ai/worklyn';
@@ -109,7 +113,11 @@ export function UserMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ProfileSheet open={profileOpen} onOpenChange={setProfileOpen} />
+      {profileOpen && (
+        <Suspense fallback={null}>
+          <ProfileSheet open={profileOpen} onOpenChange={setProfileOpen} />
+        </Suspense>
+      )}
     </>
   );
 }

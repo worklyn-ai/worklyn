@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { adoptOwnLogo } from '@/lib/logo';
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -252,8 +254,16 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
     if (Object.keys(errs).length === 0) setStep('agents');
   };
 
+  const qc = useQueryClient();
   const done = (r: ProjectSetupResult) => {
     const first = r.tasks[0];
+    // Its own logo, when its files have one (D249); it can be changed any time.
+    if (source !== 'fresh') {
+      void adoptOwnLogo(r.project.id).then(
+        () => qc.invalidateQueries({ queryKey: ['project-logos'] }),
+        () => undefined,
+      );
+    }
     toast.success(`Project "${r.project.name}" is ready`, {
       description: first
         ? `${r.tasks.length === 1 ? 'Its task has' : `${r.tasks.length} tasks have`} started: ${first.title}`

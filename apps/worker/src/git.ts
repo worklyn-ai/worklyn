@@ -579,6 +579,59 @@ export async function filesWithConflictMarkers(
 }
 
 /**
+ * Which files would conflict if `from` were merged into `into`, without touching a branch or a
+ * file (D249). Null when git can't tell (before 2.38).
+ */
+export function previewMerge(repo: string, into: string, from: string): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', into, from],
+      {
+        cwd: repo,
+        timeout: 60_000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+        env: gitEnv([]),
+      },
+      (err, stdout) => {
+        if (!err) return resolve([]);
+        // Exit code 1 is a conflict: the tree's id, then the files.
+        if (err.code !== 1) return resolve(null);
+        const files = [...new Set(stdout.split('\0').slice(1).filter(Boolean))];
+        resolve(files.length ? files : null);
+      },
+    );
+  });
+}
+
+/**
+ * Bring the checked-out branch up to the remote's (D249). When both moved (goals merged here
+ * without pushing, and commits on the remote), the remote's are merged in, so a push works
+ * again; if those conflict, it stays as it was.
+ */
+async function catchUp(repo: string, branch: string): Promise<void> {
+  const remote = `origin/${branch}`;
+  try {
+    await git(repo, ['merge', '--ff-only', '--quiet', remote]);
+  } catch {
+    try {
+      await git(repo, [
+        ...WORKLYN_IDENTITY,
+        'merge',
+        '--no-ff',
+        '--quiet',
+        '-m',
+        `Merge ${remote}`,
+        remote,
+      ]);
+    } catch {
+      await git(repo, ['merge', '--abort']).catch(() => undefined);
+    }
+  }
+}
+
+/**
  * Final delivery (D29): merge the goal branch into the default branch in the repository
  * cache, then optionally push it. Conflicts abort cleanly and are reported.
  */
@@ -593,9 +646,7 @@ export async function shipGoal(opts: {
   // Bring in remote changes when possible, but keep earlier goals that were shipped without
   // pushing (policy "never").
   await git(repo, ['checkout', '--quiet', defaultBranch]);
-  await git(repo, ['merge', '--ff-only', '--quiet', `origin/${defaultBranch}`]).catch(
-    () => undefined,
-  );
+  await catchUp(repo, defaultBranch);
   try {
     await git(repo, [
       ...WORKLYN_IDENTITY,
@@ -635,6 +686,12 @@ export async function shipGoal(opts: {
 /** Push one branch to origin (e.g. the goal branch, to open a pull request). */
 export async function pushBranch(repo: string, branch: string): Promise<MergeOutcome> {
   try {
+    // The branch checked out here is one people push to as well: take theirs in first (D249).
+    const current = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '');
+    if (current.trim() === branch) {
+      await git(repo, ['fetch', '--quiet', 'origin']);
+      await catchUp(repo, branch);
+    }
     await git(
       repo,
       ['push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`],

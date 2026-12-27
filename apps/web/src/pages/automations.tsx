@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
@@ -283,7 +284,9 @@ function AutomationCard({ automation: a, onOpen }: ItemProps) {
         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
           {describeTrigger(a.schedule, a.event)} · {does}
         </p>
-        <p className="mt-1 truncate text-xs text-muted-foreground">{a.projectName}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">
+          <ProjectName id={a.projectId} name={a.projectName} />
+        </p>
         {a.pausedReason && (
           <p className="mt-2 text-xs font-medium text-amber-700 dark:text-warning">
             {a.pausedReason}
@@ -308,7 +311,8 @@ function AutomationRow({ automation: a, onOpen }: ItemProps) {
       <div className="min-w-48 flex-1">
         <OpenButton name={a.name} onOpen={onOpen} />
         <p className="truncate text-xs text-muted-foreground">
-          {a.projectName} · {describeTrigger(a.schedule, a.event)} · {does}
+          <ProjectName id={a.projectId} name={a.projectName} /> ·{' '}
+          {describeTrigger(a.schedule, a.event)} · {does}
         </p>
         {a.pausedReason && (
           <p className="mt-1 text-xs font-medium text-amber-700 dark:text-warning">

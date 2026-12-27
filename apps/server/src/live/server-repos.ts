@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { BRANCH } from '@worklyn/shared';
+import { BRANCH, type ShipCheck } from '@worklyn/shared';
 import { join } from 'node:path';
 import {
   ensureGoalBranch,
   git,
   prepareRepo,
+  previewMerge,
   runMerge,
   runPush,
   runShip,
@@ -284,6 +285,40 @@ export class ServerRepos {
     message: string,
   ): Promise<MergeOutcome> {
     return runMerge({ project, goalBranch, taskBranch, message }, { dataDir: this.base });
+  }
+
+  /**
+   * Whether the goal still merges cleanly into the branch it goes to (D249). It only looks:
+   * nothing is merged. The copy here of the branch it goes to is brought up to date.
+   */
+  async shipCheck(project: ProjectRef, goalBranch: string, maxAgeMs = 0): Promise<ShipCheck> {
+    try {
+      const repo = this.repoDir(project.id);
+      // Another branch than the project's default (D226) is not the one checked out here.
+      const head = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '');
+      const checkedOut = head.trim() || project.defaultBranch;
+      await this.prepare({ ...project, defaultBranch: checkedOut }, { maxAgeMs });
+      if (checkedOut !== project.defaultBranch) {
+        const b = project.defaultBranch;
+        // Forward only; refused, and fine, when goals were merged here without pushing.
+        await git(repo, [
+          'fetch',
+          '--quiet',
+          '.',
+          `refs/remotes/origin/${b}:refs/heads/${b}`,
+        ]).catch(() => undefined);
+      }
+      const into = `refs/heads/${project.defaultBranch}`;
+      const from = `refs/heads/${goalBranch}`;
+      const [files, behind] = await Promise.all([
+        previewMerge(repo, into, from),
+        git(repo, ['rev-list', '--count', `${from}..${into}`]),
+      ]);
+      const state = files === null ? 'unknown' : files.length ? 'conflict' : 'clean';
+      return { state, files: files ?? [], behind: Number(behind) || 0 };
+    } catch {
+      return { state: 'unknown', files: [], behind: 0 };
+    }
   }
 
   async ship(

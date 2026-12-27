@@ -1,3 +1,4 @@
+import { ProjectName, projectOption } from '@/components/projects/project-mark';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, ListChecks, Loader2, Play, Search, Users } from 'lucide-react';
@@ -82,7 +83,7 @@ export function TasksPage() {
   const nothingAtAll = !filtered && filter.key === 'all' && tasks.data?.total === 0;
   const projectOptions = [
     { value: '', label: 'All projects' },
-    ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+    ...(projects.data ?? []).map((p) => projectOption(p)),
   ];
   const personLabel = (text: string, name: string, url: string | null) => (
     <span className="flex items-center gap-2">
@@ -266,7 +267,8 @@ export function TasksPage() {
                           <AgentName role={t.role} agentId={t.agentId} />
                         </div>
                         <div className="truncate">
-                          {t.projectName} · <RelativeTime iso={t.updatedAt} />
+                          <ProjectName id={t.projectId} name={t.projectName} /> ·{' '}
+                          <RelativeTime iso={t.updatedAt} />
                         </div>
                       </div>
                       <AssignedPair askedBy={t.askedBy} assigneeId={t.assigneeId} />
@@ -292,7 +294,8 @@ export function TasksPage() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{t.title}</div>
                     <div className="truncate text-xs text-muted-foreground">
-                      <AgentName role={t.role} agentId={t.agentId} /> · {t.projectName} ·{' '}
+                      <AgentName role={t.role} agentId={t.agentId} /> ·{' '}
+                      <ProjectName id={t.projectId} name={t.projectName} /> ·{' '}
                       <RelativeTime iso={t.updatedAt} />
                     </div>
                   </div>

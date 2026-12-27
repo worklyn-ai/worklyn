@@ -690,7 +690,12 @@ export async function insertGoalTask(
   goal: Pick<Goal, 'id' | 'projectId'>,
   t: PlanTask,
   specialist: Specialist | undefined,
-  { ready, now, attachments = [] }: { ready: boolean; now: string; attachments?: string[] },
+  {
+    ready,
+    now,
+    attachments = [],
+    syncBranch,
+  }: { ready: boolean; now: string; attachments?: string[]; syncBranch?: string },
 ): Promise<string> {
   const id = newId();
   // Named after who runs the goal's work now (D213), as its machines are picked (D183). Files
@@ -743,7 +748,7 @@ export async function insertGoalTask(
   if (ready)
     await trx
       .insertInto('executions')
-      .values(newExecution(scope.orgId, id, 1))
+      .values(newExecution(scope.orgId, id, 1, { ...(syncBranch && { syncBranch }) }))
       .execute();
   return id;
 }

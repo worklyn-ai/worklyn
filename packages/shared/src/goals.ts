@@ -186,6 +186,15 @@ export const goalSchema = z.object({
 });
 export type Goal = z.infer<typeof goalSchema>;
 
+/** Whether a finished goal still fits the branch it goes into (D249). */
+export interface ShipCheck {
+  state: 'clean' | 'conflict' | 'unknown';
+  /** Files both sides changed in the same place. */
+  files: string[];
+  /** Commits the branch got since the goal last had it. */
+  behind: number;
+}
+
 export interface GoalPage {
   items: Goal[];
   total: number;
@@ -241,6 +250,7 @@ export const approvalSchema = z.object({
   kind: z.enum(['plan', 'review', 'conflict', 'ship']),
   id: z.string(),
   title: z.string(),
+  projectId: z.string(),
   projectName: z.string(),
   goalId: z.string().nullable(),
   goalTitle: z.string().nullable(),

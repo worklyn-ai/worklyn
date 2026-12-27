@@ -1,3 +1,4 @@
+import { ProjectName, projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { MessageSquarePlus } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -69,7 +70,7 @@ export function RequestChatPage() {
           toolbarStart={
             current || list.length < 2 ? (
               <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">
-                {name}
+                {name && <ProjectName id={projectId} name={name} />}
               </span>
             ) : (
               <Pick
@@ -77,7 +78,7 @@ export function RequestChatPage() {
                 aria-label="Project"
                 value={projectId}
                 onChange={setPicked}
-                options={list.map((p) => ({ value: p.id, label: p.name }))}
+                options={list.map((p) => projectOption(p))}
                 className="h-8 rounded-full text-xs"
               />
             )

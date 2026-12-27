@@ -142,6 +142,60 @@ export async function addGoalTask(
   return getGoal(scope, goalId);
 }
 
+/**
+ * The branch a finished goal goes into changed in the same places (D249): an agent brings that
+ * branch into the goal and settles it there. The branch itself is not touched, and the result
+ * is reviewed like any task before the goal can be merged.
+ */
+export async function resolveGoalConflicts(
+  scope: Scope,
+  fx: GoalEffects,
+  goalId: string,
+  files: string[],
+): Promise<Goal> {
+  const goal = await getGoal(scope, goalId);
+  const into = goal.defaultBranch;
+  const taken = new Set(goal.tasks.map((t) => t.key));
+  let n = 1;
+  while (taken.has(`sync-${n}`)) n += 1;
+  // Whoever wrote the goal's code settles it.
+  const wrote = goal.tasks.findLast((t) => t.role === 'frontend' || t.role === 'backend');
+  const task: PlanTask = {
+    key: `sync-${n}`,
+    title: `Bring in ${into}`.slice(0, 120),
+    role: wrote?.role === 'frontend' ? 'frontend' : 'backend',
+    description: [
+      `${into} changed while this goal was being built, in the same places as this goal. It is merged into your branch: settle the conflicts so the goal keeps what it built and ${into} keeps what it got.`,
+      files.length && `Files that conflict:\n${files.map((f) => `- ${f}`).join('\n')}`,
+      "Change nothing else. When both sides can't be kept, keep the one that is safest and say so in your result.",
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 8000),
+    acceptanceCriteria: ['No conflict is left', 'What both sides built still works'],
+    dependsOn: [],
+  };
+  const now = nowIso();
+  await scope.db.transaction().execute(async (trx) => {
+    // Only one press counts: the goal leaves "completed" in the same step.
+    const res = await trx
+      .updateTable('goals')
+      .set({ status: 'running', updated_at: now })
+      .where('id', '=', goalId)
+      .where('organization_id', '=', scope.orgId)
+      .where('status', '=', 'completed')
+      .executeTakeFirst();
+    if (Number(res.numUpdatedRows) !== 1) {
+      throw new HttpError(409, 'invalid_state', 'This goal is not waiting to be merged');
+    }
+    await insertGoalTask(trx, scope, goal, task, undefined, { ready: true, now, syncBranch: into });
+  });
+  await audit(scope, 'goal.conflicts_handed_over', { type: 'goal', id: goalId }, { into, files });
+  fx.publish(scope.orgId, goalId);
+  fx.dispatch();
+  return getGoal(scope, goalId);
+}
+
 export async function updateGoalTask(
   scope: Scope,
   fx: GoalEffects,

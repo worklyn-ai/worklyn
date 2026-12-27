@@ -94,6 +94,8 @@ import type {
   ProjectBranches,
   ProjectSource,
   ChatChanges,
+  ShipCheck,
+  WorkRequest,
 } from '@worklyn/shared';
 import { isBuilder } from '@worklyn/shared';
 import { clearDrafts } from '@/lib/drafts';
@@ -707,6 +709,33 @@ export function useUpdateProject() {
 /* ---------- What Worklyn knows about a project (D248) ---------- */
 
 /** Starts with "projects", so saving the project refreshes it; an answer in its chat does too. */
+/** Logos of the projects you can open (D249): one small answer, shared by every place. */
+export function useProjectLogos() {
+  return useQuery({
+    queryKey: ['project-logos'],
+    queryFn: () => api<Record<string, string>>('GET', '/api/project-logos'),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSetProjectLogo(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (image: string | null) =>
+      image
+        ? api('PUT', `/api/projects/${projectId}/logo`, { image })
+        : api('DELETE', `/api/projects/${projectId}/logo`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['project-logos'] }),
+  });
+}
+
+export function useFoundLogos(projectId: string) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'found-logos'],
+    queryFn: () => api<string[]>('GET', `/api/projects/${projectId}/found-logos`),
+  });
+}
+
 export function useProjectKnowledge(projectId: string) {
   return useQuery({
     queryKey: ['projects', projectId, 'knowledge'],
@@ -1308,6 +1337,30 @@ export function useReworkTask() {
     mutationFn: ({ id, ...input }: { id: string } & ReworkInput) =>
       api<Task>('POST', `/api/tasks/${id}/rework`, input),
     onSuccess: invalidate,
+  });
+}
+
+/** Whether a finished goal still merges cleanly (D249). */
+export function useShipCheck(goalId: string, enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...goalKeys.detail(goalId), 'ship-check'],
+    queryFn: () => api<ShipCheck>('GET', `/api/goals/${goalId}/ship-check`),
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export const useResolveConflicts = () =>
+  useGoalMutation((id: string) => api<Goal>('POST', `/api/goals/${id}/resolve`));
+
+/** The request this work was started for, with its agreed draft (D249). */
+export function useWorkRequest(work: { taskId?: string; goalId?: string }) {
+  const query = new URLSearchParams(work).toString();
+  return useQuery({
+    queryKey: ['requests', 'work', query],
+    queryFn: () => api<{ request: WorkRequest | null }>('GET', `/api/work-request?${query}`),
+    staleTime: 60_000,
   });
 }
 

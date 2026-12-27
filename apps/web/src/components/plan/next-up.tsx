@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { motion } from 'motion/react';
 import { Link } from 'react-router';
 import type { RequestSummary } from '@worklyn/shared';
@@ -96,7 +97,7 @@ export function NextUp({ items, today }: { items: RequestSummary[]; today: strin
                   <UserAvatar name={who.name} url={who.avatarUrl} className="size-5 text-[9px]" />
                 )}
                 <span className="truncate">
-                  {shortDay(r.dueOn!)} · {r.projectName}
+                  {shortDay(r.dueOn!)} · <ProjectName id={r.projectId} name={r.projectName} />
                 </span>
                 <ClientMark r={r} />
                 <span className="ml-auto shrink-0 whitespace-nowrap">
