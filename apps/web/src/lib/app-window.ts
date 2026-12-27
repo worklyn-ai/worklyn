@@ -24,6 +24,10 @@ interface AppWindow {
   workspaces?: (x: number, y: number) => void;
   /** Let this Worklyn's work run on this computer. The app asks the person; true when they agree. */
   lend?: (token: string) => Promise<boolean>;
+  /** Whether the Worklyn on screen is the one on this computer, so its passwords can be reset (D250). */
+  canReset?: () => Promise<boolean>;
+  /** Asks the person, then opens the page to choose a new password; else says what went wrong. */
+  reset?: (email: string) => Promise<string | null>;
   /** File, Edit, View and Help, as they are now. */
   menu: () => Promise<AppMenu[]>;
   choose: (id: string) => void;

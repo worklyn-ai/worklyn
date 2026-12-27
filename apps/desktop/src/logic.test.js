@@ -11,6 +11,7 @@ import {
   outsideOf,
   parseAddress,
   quitQuestion,
+  resetProblem,
 } from './logic.js';
 
 describe('the team address', () => {
@@ -126,4 +127,15 @@ it('names the server in About only when that says something new (D245)', () => {
     'Connected to team.example (0.4.5)',
   );
   expect(aboutServer('0.4.6', null, null, false)).toBe('');
+});
+
+describe('a forgotten password (D250)', () => {
+  it('has a link only when it is whole, and else says what to do', () => {
+    const made = (token) => resetProblem({ kind: 'made', reset: { token } });
+    expect(made(`rst_${'a'.repeat(43)}`)).toBeNull();
+    expect(made('rst_x&evil=1')).toContain('did not work');
+    expect(resetProblem({ kind: 'who', owners: ['a@example.com'] })).toContain('a@example.com');
+    expect(resetProblem({ kind: 'old_data' })).toContain('older');
+    expect(resetProblem(null)).toContain('did not work');
+  });
 });

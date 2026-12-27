@@ -112,6 +112,29 @@ export const passwordChangeSchema = z
   });
 export type PasswordChange = z.input<typeof passwordChangeSchema>;
 
+/* ---------- A forgotten password (D250) ---------- */
+
+/** An owner makes a link for a teammate, with their own password. */
+export const passwordResetInputSchema = z.object({
+  password: z.string().min(1, 'Required').max(200),
+});
+/** Returned once; the token goes after the # of a link. */
+export interface CreatedPasswordReset {
+  token: string;
+  expiresAt: string;
+}
+const resetTokenSchema = z.string().regex(/^rst_[\w-]{20,100}$/, 'This link is not complete');
+export const passwordResetTokenSchema = z.object({ token: resetTokenSchema });
+export interface PasswordResetPreview {
+  name: string;
+  email: string;
+  organizationName: string;
+}
+export const passwordResetUseSchema = z.object({
+  token: resetTokenSchema,
+  password: passwordSchema,
+});
+
 /* ---------- Local projects (D67) ---------- */
 
 export const repoInspectInputSchema = z.object({ repoUrl: z.string().trim().min(1).max(1000) });

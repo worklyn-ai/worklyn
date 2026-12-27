@@ -2,7 +2,16 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { loginInputSchema, setupInputSchema, type Me, type SetupStatus } from '@worklyn/shared';
+import {
+  loginInputSchema,
+  passwordResetTokenSchema,
+  passwordResetUseSchema,
+  setupInputSchema,
+  type Me,
+  type PasswordResetPreview,
+  type SetupStatus,
+} from '@worklyn/shared';
+import type { LiveBus } from '../live/bus.js';
 import {
   clearSessionCookie,
   LoginLimiter,
@@ -18,15 +27,18 @@ import {
   resolveSession,
   setupOwner,
 } from '../services/identity.js';
+import { previewReset, applyReset } from '../services/password-resets.js';
 
 export async function authRoutes(
   app: FastifyInstance,
   {
     db,
+    bus,
     onSetupComplete,
     setupToken,
   }: {
     db: Kysely<Database>;
+    bus: LiveBus;
     onSetupComplete?: () => Promise<void> | undefined;
     /**
      * When set, creating the first account needs this one-time token (from the setup link the
@@ -84,6 +96,36 @@ export async function authRoutes(
     if (request.sessionToken) await deleteSession(db, request.sessionToken);
     clearSessionCookie(reply);
     return reply.code(204).send();
+  });
+
+  /* A forgotten password (D250): whoever has the link. It comes in the body, never the address. */
+  const byLink = new LoginLimiter(20);
+  const tried = async <T>(ip: string, act: () => Promise<T>): Promise<T> => {
+    byLink.check(ip);
+    try {
+      return await act();
+    } catch (err) {
+      if (err instanceof HttpError && err.code === 'reset_invalid') byLink.fail(ip);
+      throw err;
+    }
+  };
+
+  app.post(
+    '/api/password-resets/preview',
+    async (request, reply): Promise<PasswordResetPreview> => {
+      const { token } = parse(passwordResetTokenSchema, request.body);
+      reply.header('cache-control', 'no-store');
+      return tried(request.ip, () => previewReset(db, token));
+    },
+  );
+
+  app.post('/api/password-resets/use', async (request): Promise<{ email: string }> => {
+    const { token, password } = parse(passwordResetUseSchema, request.body);
+    const done = await tried(request.ip, () => applyReset(db, bus, token, password));
+    // They may have guessed too often before they asked for the link.
+    byAccount.succeed(done.email.toLowerCase());
+    byAddress.succeed(request.ip);
+    return done;
   });
 
   app.get('/api/auth/me', async (request): Promise<Me> => {

@@ -30,11 +30,12 @@ import {
   outsideOf,
   parseAddress,
   quitQuestion,
+  resetProblem,
 } from './logic.js';
 import { entryOf, forPage, menuOf } from './menu.js';
 import { cleanName, hostOf, nameIn, placesFrom, placesMenu, withLend, withTeam } from './places.js';
 import { TerminalPanel } from './terminal/panel.js';
-import { hasDesk, healthOf, OwnServer, runningHere } from './server.js';
+import { hasDesk, healthOf, OwnServer, resetOn, runningHere } from './server.js';
 import { LentWorker } from './worker.js';
 import { openAtLogin, opensAtLogin, shellPath } from './linux.js';
 
@@ -941,6 +942,37 @@ ipcMain.on('page:workspaces', async (event, x, y) => {
 ipcMain.handle('page:lend', (event, token) =>
   byHand(event) && isWorkerToken(token) ? lend({ origin, worker: token }) : false,
 );
+/** A forgotten password (D250): only for the Worklyn on this computer, and never a team's. */
+const isHere = () => origin !== null && origin === ownOrigin;
+ipcMain.handle(
+  'page:can-reset',
+  (event) => fromPage(event) && event.sender === win?.webContents && isHere(),
+);
+ipcMain.handle('page:reset', async (event, asked) => {
+  if (!byHand(event) || !isHere()) return null;
+  const email = String(asked).trim().slice(0, 200);
+  const at = origin;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Worklyn',
+    message: email ? `Choose a new password for ${email}?` : 'Choose a new password for the owner?',
+    detail:
+      'The account is then signed out everywhere, and AI tools connected with a token stop. Projects and data stay as they are.',
+    buttons: ['Choose a new password', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return null;
+  const result = await resetOn(ENTRY, email);
+  const problem = resetProblem(result);
+  // Another workspace may be on screen by now: it must never see the link.
+  if (problem || origin !== at || !isHere()) return problem;
+  void win
+    .loadURL(`${at}${desk ? '/desktop' : '/'}#reset=${result.reset.token}`)
+    .catch(() => undefined);
+  return null;
+});
 ipcMain.on('page:open', (event, path) => {
   if (!fromPage(event) || !isPlace(path)) return;
   quick?.hide();

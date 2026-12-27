@@ -240,6 +240,7 @@ describe('requests', () => {
       /^\/api\/request-(projects|parts)$/,
       /^\/api\/request-drafts(\/:id(\/confirm)?)?$/,
       /^\/api\/invites\/:token(\/accept)?$/,
+      /^\/api\/password-resets\/(preview|use)$/,
       /^\/api\/public\/share\/:token$/,
       // Workers sign in with their own credential.
       /^\/api\/worker\/ws$/,
@@ -352,6 +353,7 @@ describe('requests', () => {
       /^GET \/api\/request-projects$/,
       /^POST \/api\/request-forms$/,
       /^\w+ \/api\/invites\/:token(\/accept)?$/,
+      /^POST \/api\/password-resets\/(preview|use)$/,
       /^GET \/api\/public\/share\/:token$/,
       /^GET \/api\/worker\/ws$/,
     ];

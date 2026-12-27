@@ -394,6 +394,8 @@ const BUSINESS_ROUTES = new Set([
   // Open to anyone with the link, signed in or not.
   'GET /api/invites/:token',
   'POST /api/invites/:token/accept',
+  'POST /api/password-resets/preview',
+  'POST /api/password-resets/use',
   'GET /api/public/share/:token',
 ]);
 
@@ -430,6 +432,8 @@ const CLIENT_ROUTES = new Set([
   'GET /api/request-projects',
   'GET /api/invites/:token',
   'POST /api/invites/:token/accept',
+  'POST /api/password-resets/preview',
+  'POST /api/password-resets/use',
   'GET /api/public/share/:token',
 ]);
 

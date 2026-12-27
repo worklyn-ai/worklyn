@@ -146,6 +146,8 @@ export async function changePassword(
       .set({ password_hash: hash, updated_at: nowIso() })
       .where('id', '=', id)
       .execute();
+    // A reset link made before this one was changed is no longer wanted (D250).
+    await trx.deleteFrom('password_resets').where('user_id', '=', id).execute();
     let others = trx.deleteFrom('sessions').where('user_id', '=', id);
     if (keep) others = others.where('id', '!=', keep);
     await others.execute();

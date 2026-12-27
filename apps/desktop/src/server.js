@@ -102,6 +102,25 @@ export function busyIn(child, patience = 1_500) {
   });
 }
 
+/**
+ * A one-time link to choose a new password (D250), made in this computer's own data. The answer
+ * comes back between the two programs only: never printed, never in the log.
+ */
+export async function resetOn(entry, email) {
+  const node = await findNode();
+  return new Promise((resolve) => {
+    const child = spawn(node.path, [entry, 'reset-password', ...(email ? ['--', email] : [])], {
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      windowsHide: true,
+      timeout: 30_000,
+      env: { ...process.env, ...node.env, WORKLYN_DESKTOP: '1' },
+    });
+    child.once('message', resolve);
+    child.once('error', () => resolve(null));
+    child.once('exit', () => resolve(null));
+  });
+}
+
 /** Our own server: started again after a crash, and stopped cleanly with the app. */
 export class OwnServer {
   #child = null;

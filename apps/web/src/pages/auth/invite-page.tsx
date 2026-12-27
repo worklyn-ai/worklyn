@@ -13,12 +13,6 @@ import { serverFieldErrors, validate } from '@/lib/form';
 import { useAcceptInvite, useInvitePreview, useLogout, useMe } from '@/lib/queries';
 import { AuthLayout } from './auth-layout';
 
-/** The token from /invite/<token>. */
-export function inviteTokenFromPath(pathname: string): string | null {
-  const m = /^\/invite\/([A-Za-z0-9_-]{10,200})\/?$/.exec(pathname);
-  return m ? m[1]! : null;
-}
-
 const ROLE_TEXT = {
   member: 'You can create goals, approve plans and review the agents’ work.',
   business: 'You can ask for what you need in plain words, follow it, and try the result.',

@@ -8,17 +8,20 @@ import {
   inviteInputSchema,
   memberProjectsSchema,
   memberUpdateSchema,
+  passwordResetInputSchema,
   type CreatedInvite,
+  type CreatedPasswordReset,
   type InvitePreview,
   type Me,
   type Team,
 } from '@worklyn/shared';
 import type { LiveBus } from '../live/bus.js';
 import type { WorkerHub } from '../live/worker-hub.js';
-import { requireOwner, requireScope, setSessionCookie } from '../http/auth-plugin.js';
-import { parse } from '../http/errors.js';
+import { LoginLimiter, requireOwner, requireScope, setSessionCookie } from '../http/auth-plugin.js';
+import { HttpError, parse } from '../http/errors.js';
 import type { Scope } from '../services/context.js';
 import { createSession, resolveSession } from '../services/identity.js';
+import { createReset } from '../services/password-resets.js';
 import { passUnchecked } from '../services/requests.js';
 import {
   acceptInvite,
@@ -111,6 +114,28 @@ export async function teamRoutes(
     await accessChanged(scope, request.params.id);
     return getTeam(scope);
   });
+
+  /** A link for someone who forgot their password (D250). The owner gives their own again. */
+  const guesses = new LoginLimiter(5);
+  app.post<IdParams>(
+    '/api/team/members/:id/password-reset',
+    async (request, reply): Promise<CreatedPasswordReset> => {
+      const scope = requireOwner(request, db);
+      const { password } = parse(passwordResetInputSchema, request.body);
+      const me = scope.actor.id!;
+      guesses.check(me);
+      const made = await createReset(scope, request.params.id, password);
+      if (!made) {
+        guesses.fail(me);
+        throw new HttpError(400, 'wrong_password', 'Your password is incorrect', [
+          { path: 'password', message: 'Incorrect password' },
+        ]);
+      }
+      guesses.succeed(me);
+      reply.code(201).header('cache-control', 'no-store');
+      return made;
+    },
+  );
 
   app.delete<IdParams>('/api/team/members/:id', async (request, reply) => {
     const scope = requireOwner(request, db);

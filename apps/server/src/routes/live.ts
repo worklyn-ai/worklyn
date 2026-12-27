@@ -21,6 +21,7 @@ import {
   seesRequest,
 } from '../services/access.js';
 import { audit } from '../services/context.js';
+import { resolveSession } from '../services/identity.js';
 import { withoutBlock } from '../services/request-chat.js';
 import { taskAudience } from '../services/tasks.js';
 import {
@@ -148,6 +149,10 @@ export async function liveRoutes(
     let projects = scope.projects;
     let asker = onlyAsks(request);
     let queue = Promise.resolve();
+    const session = request.sessionToken;
+    // It may be closed while an event was being checked.
+    const send = (text: string) => !res.writableEnded && res.write(text);
+    const stillIn = async () => !session || !!(await resolveSession(db, session));
     const unsubscribe = bus.subscribe(scope.orgId, (event) => {
       // A browser that reads slowly: skip live text (the next one carries all of it) rather
       // than buffer it without limit.
@@ -156,12 +161,13 @@ export async function liveRoutes(
         .then(async () => {
           // Someone's access changed: maybe this person's, from here on.
           if (event.type === 'team.updated') {
+            if (!(await stillIn())) return stop();
             asker = await onlyAsksNow(me);
             projects = asker && me ? await requestProjectsOf(db, me) : await projectsOf(db, me);
           }
           if (asker) {
             const told = await forAsker(event, me, projects);
-            if (told) res.write(`data: ${JSON.stringify(told)}\n\n`);
+            if (told) send(`data: ${JSON.stringify(told)}\n\n`);
             return;
           }
           if (projects && (await hiddenFrom(projects, event))) return;
@@ -170,16 +176,27 @@ export async function liveRoutes(
             if (audience.kind === 'unknown') return;
             if (audience.kind === 'only' && audience.userId !== me) return;
           }
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
+          send(`data: ${JSON.stringify(event)}\n\n`);
         })
         .catch(() => undefined);
     });
-    const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
-    request.raw.on('close', () => {
+    // Signed out elsewhere, or a new password (D250): the open page stops hearing too.
+    const ping = setInterval(() => {
+      void stillIn().then(
+        (yes) => {
+          if (!yes) stop();
+          else send(': ping\n\n');
+        },
+        () => undefined,
+      );
+    }, 25_000);
+    const stop = () => {
       clearInterval(ping);
       unsubscribe();
       streams.delete(res);
-    });
+      if (!res.writableEnded) res.end();
+    };
+    request.raw.on('close', stop);
   });
 
   app.get('/api/workers', async (request): Promise<Worker[]> =>

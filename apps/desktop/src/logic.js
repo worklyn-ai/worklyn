@@ -50,6 +50,18 @@ export function linkIn(argv) {
   }
 }
 
+/** What to tell someone whose password could not be reset (D250); null when there is a link. */
+export function resetProblem(result) {
+  if (result?.kind === 'made') return isResetToken(result.reset?.token) ? null : resetProblem(null);
+  if (result?.kind === 'who')
+    return `Go back, write your email, and try again. Owners here: ${result.owners.join(', ')}`;
+  if (result?.kind === 'old_data')
+    return 'The Worklyn that runs here is older. Update it, start it once, and try again.';
+  if (result?.kind === 'no_data') return 'There is no account in the data on this computer.';
+  return 'That did not work. Close Worklyn, open it again, and retry.';
+}
+const isResetToken = (token) => typeof token === 'string' && /^rst_[\w-]{20,100}$/.test(token);
+
 const originOf = (url) => {
   try {
     return new URL(url).origin;

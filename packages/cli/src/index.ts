@@ -33,6 +33,7 @@ import {
   statusCommand,
   uninstallSteps,
 } from './service.js';
+import { resetText } from './reset-password.js';
 import { answerBusy, asSupervisedServer, superviseServer } from './supervise.js';
 import {
   clearStopRequest,
@@ -342,6 +343,36 @@ program
       );
       process.exitCode = 1;
     }
+  });
+
+program
+  .command('reset-password')
+  .argument('[email]', 'whose password; the owner when there is only one')
+  .description('Make a link to choose a new password, for a Worklyn that runs on this computer')
+  .action(async (email: string | undefined) => {
+    const { loadConfig, resetHere } = await import('@worklyn/server');
+    const config = loadConfig();
+    // For the desktop app: it asked the person already, and opens the page itself.
+    if (process.env.WORKLYN_DESKTOP && process.send) {
+      const result = await resetHere(config, email ?? null).catch(() => ({ kind: 'failed' }));
+      process.send(result, () => process.disconnect());
+      return;
+    }
+    // Only for a person at a terminal: its output must not end up in a log or an agent's chat.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      console.error('Run this yourself in a terminal (with Docker: docker exec -it).');
+      process.exitCode = 1;
+      return;
+    }
+    const running = await runningOn(config.dataDir);
+    const said = resetText(await resetHere(config, email ?? null), {
+      origin: config.publicUrl ?? `http://localhost:${running?.port ?? config.port}`,
+      running: !!running || !!(await worklynOnPort(Number(config.port))),
+      dataDir: config.dataDir,
+      cli: cliName(),
+    });
+    console.log(`\n${said.lines.map((l) => (l ? `  ${l}` : '')).join('\n')}\n`);
+    if (!said.ok) process.exitCode = 1;
   });
 
 program

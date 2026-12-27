@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { loginInputSchema } from '@worklyn/shared';
 import { ArrowRight } from 'lucide-react';
 import { Field } from '@/components/forms/field';
@@ -10,9 +10,13 @@ import { validate } from '@/lib/form';
 import { useLogin } from '@/lib/queries';
 import { AuthLayout } from './auth-layout';
 
-export function LoginPage() {
+const ForgotPage = lazy(async () => ({ default: (await import('./forgot-page')).ForgotPage }));
+
+/** @param known the email of who just chose a new password */
+export function LoginPage({ known = '' }: { known?: string }) {
   const login = useLogin();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(known);
+  const [forgot, setForgot] = useState(false);
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -26,6 +30,14 @@ export function LoginPage() {
     login.mutate({ email, password }, { onError: (err) => setFormError(errorMessage(err)) });
   };
 
+  if (forgot) {
+    return (
+      <Suspense fallback={null}>
+        <ForgotPage email={email} onBack={() => setForgot(false)} />
+      </Suspense>
+    );
+  }
+
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to your Worklyn workspace.">
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
@@ -34,7 +46,7 @@ export function LoginPage() {
             id="email"
             type="email"
             autoComplete="email"
-            autoFocus
+            autoFocus={!known}
             value={email}
             aria-invalid={Boolean(errors.email)}
             onChange={(e) => setEmail(e.target.value)}
@@ -44,6 +56,7 @@ export function LoginPage() {
           <PasswordInput
             id="password"
             autoComplete="current-password"
+            autoFocus={!!known}
             value={password}
             aria-invalid={Boolean(errors.password)}
             onChange={(e) => setPassword(e.target.value)}
@@ -58,6 +71,13 @@ export function LoginPage() {
           Sign in
           <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
         </SubmitButton>
+        <button
+          type="button"
+          onClick={() => setForgot(true)}
+          className="mx-auto rounded text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
+        >
+          Forgot password?
+        </button>
       </form>
     </AuthLayout>
   );

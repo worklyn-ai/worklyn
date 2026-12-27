@@ -407,6 +407,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   await app.register(authRoutes, {
     db,
+    bus,
     onSetupComplete: () => options.localWorker?.ensureStarted(),
     ...(options.setupToken && { setupToken: options.setupToken }),
   });
