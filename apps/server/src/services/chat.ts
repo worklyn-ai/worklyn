@@ -563,7 +563,7 @@ export async function sendMessage(
   const designing = conv.purpose === 'agent' || conv.purpose === 'automation';
   const asking = conv.purpose === 'request';
   if (designing) input = { ...input, mode: 'ask' };
-  // Asking for work (D218) only talks: the Manager answers, with the workspace's AI.
+  // Asking for work (D218) only talks: the Manager answers, with the chat's AI (D243).
   if (asking) {
     input = { content: input.content, mode: 'ask', role: 'manager' };
     await assertMayAsk(scope);

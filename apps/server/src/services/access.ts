@@ -375,6 +375,8 @@ const BUSINESS_ROUTES = new Set([
   'POST /api/conversations/:id/messages',
   'POST /api/conversations/:id/messages/:messageId/choose',
   'POST /api/conversations/:id/stop',
+  // Which AI answers in their chat (D243), without machines or accounts.
+  'GET /api/ai',
   'GET /api/requests',
   'POST /api/requests',
   'POST /api/request-parts',

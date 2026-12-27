@@ -110,3 +110,14 @@ export function boundsOn(saved, screens) {
   );
   return seen ? saved : null;
 }
+
+/**
+ * What the About window says of the server (D245): nothing while it is this computer's own and
+ * of the same version, since that is one program to whoever looks.
+ */
+export function aboutServer(version, at, health, own) {
+  if (!at || !health) return '';
+  if (own) return health.version === version ? '' : `Server version ${health.version}`;
+  const { host } = new URL(at);
+  return `Connected to ${host}` + (health.version === version ? '' : ` (${health.version})`);
+}

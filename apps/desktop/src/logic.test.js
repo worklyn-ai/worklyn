@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aboutServer,
   afterCrash,
   boundsOn,
   goodNode,
@@ -112,4 +113,17 @@ it('asks before quitting only when that stops something (D241)', () => {
   expect(quitQuestion(3, 0)).toMatch(/^3 agents are working/);
   expect(quitQuestion(0, 1)).toMatch(/^A program is running/);
   expect(quitQuestion(1, 2).split('\n\n')).toHaveLength(2);
+});
+
+it('names the server in About only when that says something new (D245)', () => {
+  const here = 'http://127.0.0.1:4317';
+  expect(aboutServer('0.4.6', here, { version: '0.4.6' }, true)).toBe('');
+  expect(aboutServer('0.4.6', here, { version: '0.4.5' }, true)).toBe('Server version 0.4.5');
+  expect(aboutServer('0.4.6', 'https://team.example', { version: '0.4.6' }, false)).toBe(
+    'Connected to team.example',
+  );
+  expect(aboutServer('0.4.6', 'https://team.example', { version: '0.4.5' }, false)).toBe(
+    'Connected to team.example (0.4.5)',
+  );
+  expect(aboutServer('0.4.6', null, null, false)).toBe('');
 });

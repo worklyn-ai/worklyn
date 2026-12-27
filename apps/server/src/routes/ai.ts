@@ -10,7 +10,7 @@ import {
   type PlanLimits,
   type Usage,
 } from '@worklyn/shared';
-import { requireOwner, requireScope } from '../http/auth-plugin.js';
+import { onlyAsks, requireOwner, requireScope } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { WorkerHub } from '../live/worker-hub.js';
@@ -24,7 +24,7 @@ export async function aiRoutes(
   { db, hub, bus }: { db: Kysely<Database>; hub: WorkerHub; bus: LiveBus },
 ) {
   app.get('/api/ai', async (request): Promise<AiOverview> =>
-    aiOverview(requireScope(request, db), hub.live),
+    aiOverview(requireScope(request, db), hub.live, { asking: onlyAsks(request) }),
   );
 
   /**

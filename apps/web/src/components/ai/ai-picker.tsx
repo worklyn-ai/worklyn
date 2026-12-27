@@ -140,6 +140,7 @@ export function AiPicker({
   automatic,
   variant = 'chip',
   allowCustom = false,
+  asking = false,
   disabled,
   align = 'start',
   className,
@@ -153,6 +154,8 @@ export function AiPicker({
   variant?: 'chip' | 'field';
   /** Offer a field for any model id (agent and workspace settings). */
   allowCustom?: boolean;
+  /** For people who only ask (D243): the AIs that can answer, nothing about machines. */
+  asking?: boolean;
   disabled?: boolean;
   align?: 'start' | 'end';
   className?: string;
@@ -225,8 +228,16 @@ export function AiPicker({
         </DropdownMenuItem>
         {ENGINE_ORDER.map((id) => {
           const engine = ENGINES[id];
-          const status = engineStatus(overview, id);
-          const missing = status === 'Not installed';
+          const found = engineStatus(overview, id);
+          const missing = found === 'Not installed';
+          if (asking && missing && value.engine !== id) return null;
+          const status = !asking
+            ? found
+            : found.startsWith('On ')
+              ? 'Ready'
+              : overview && !found.startsWith('Paused')
+                ? 'Not available now'
+                : found;
           const info = overview?.engines.find((e) => e.id === id);
           const reported = info?.models ?? [];
           // Worklyn's own short list only while no machine has said what it has (D197).

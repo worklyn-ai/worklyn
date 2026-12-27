@@ -25,6 +25,10 @@ export function formatDay(day: string): string {
   });
 }
 
+/** Without the year, for days that are near. */
+export const shortDay = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
 export const formatMoment = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 

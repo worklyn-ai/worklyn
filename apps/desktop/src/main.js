@@ -20,6 +20,7 @@ import {
   Tray,
 } from 'electron';
 import {
+  aboutServer,
   boundsOn,
   inStore,
   isOwn,
@@ -41,6 +42,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const LINUX = process.platform === 'linux';
 const ICON = join(here, '..', 'assets', LINUX ? 'worklyn.png' : 'worklyn.ico');
 const START = join(here, 'start', 'index.html');
+const ABOUT = join(here, 'start', 'about.html');
 const PRELOAD = join(here, 'preload.cjs');
 const QUICK_KEYS = 'Control+Shift+Space';
 const QUICK_REST_MS = 5 * 60_000;
@@ -693,14 +695,47 @@ function openMenu() {
   Menu.buildFromTemplate(menuNow()).popup({ window: win, x: 8, y: BAR - 2 });
 }
 
+/** A small window of its own (D245), without our bridge. */
+let aboutWindow = null;
 async function about() {
-  const health = origin ? await healthOf(origin) : null;
-  await dialog.showMessageBox(win, {
+  if (aboutWindow) return aboutWindow.focus();
+  const w = new BrowserWindow({
+    parent: win,
+    width: 440,
+    height: 470,
+    useContentSize: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
     title: 'About Worklyn',
-    message: 'Worklyn',
-    detail: `App ${app.getVersion()}\nServer ${health ? `${health.version}, ${origin}` : 'not connected'}\nElectron ${process.versions.electron}, Chrome ${process.versions.chrome}`,
-    buttons: ['OK'],
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: back(settings.dark),
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  aboutWindow = w;
+  w.removeMenu();
+  w.once('ready-to-show', () => w.show());
+  w.on('closed', () => (aboutWindow = null));
+  w.webContents.on('will-navigate', (event) => event.preventDefault());
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (outsideOf(url) === 'web') void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  const at = origin;
+  const health = at ? await healthOf(at) : null;
+  if (w.isDestroyed()) return;
+  await w
+    .loadFile(ABOUT, {
+      query: {
+        look: settings.dark ? 'dark' : 'light',
+        version: app.getVersion(),
+        server: aboutServer(app.getVersion(), at, health, at === ownOrigin),
+      },
+    })
+    .catch(() => undefined);
 }
 
 function reveal() {

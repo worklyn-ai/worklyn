@@ -817,7 +817,11 @@ export function useDeleteProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<void>('DELETE', `/api/projects/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    onSuccess: () => {
+      // What it had in the Inbox is gone too (D243).
+      void qc.invalidateQueries({ queryKey: automationKeys.inbox });
+      return qc.invalidateQueries({ queryKey: keys.projects });
+    },
   });
 }
 

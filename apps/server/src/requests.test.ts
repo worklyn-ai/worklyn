@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROTOCOL_VERSION,
   SEE_AS_HEADER,
+  type AiOverview,
   type AskingSettings,
   type Conversation,
   type ConversationDetail,
@@ -248,9 +249,12 @@ describe('requests', () => {
       return (
         !['HEAD', 'OPTIONS'].includes(method) &&
         /^\/(api|mcp|git|hooks|download)\//.test(url) &&
+        // Read to pick an AI for a chat (D243), never to change the team's.
+        e !== 'GET /api/ai' &&
         !allowed.some((a) => a.test(url))
       );
     });
+    expect(closed).toContain('PUT /api/ai');
     expect(closed.length).toBeGreaterThan(110);
     const reached: string[] = [];
     for (const e of closed) {
@@ -264,6 +268,47 @@ describe('requests', () => {
       if (res.statusCode !== 403) reached.push(`${e} ${res.statusCode}`);
     }
     expect(reached).toEqual([]);
+  });
+
+  it('lets a Business person pick the AI of their chat, without telling whose computers', async () => {
+    const mina = await join('business', 'Mina', [shop.id]);
+    const add = (id: string, engine: string, onlyOwner: number) =>
+      t.handle.db
+        .insertInto('workers')
+        .values({
+          id,
+          organization_id: t.handle.db
+            .selectFrom('users')
+            .select('organization_id')
+            .where('id', '=', mina.id),
+          name: `Machine of ${id}`,
+          engines: JSON.stringify([{ id: engine, version: '1.2.3' }]),
+          only_owner: onlyOwner,
+          token_hash: id,
+          kind: 'remote',
+          max_concurrency: 1,
+          created_at: new Date().toISOString(),
+        } as never)
+        .execute();
+    await add('w1', 'claude', 0);
+    await add('w2', 'claude', 0);
+    await add('w3', 'codex', 1);
+    const ai = await get<AiOverview>('/api/ai', mina.cookie);
+    const of = (id: string) => ai.engines.find((e) => e.id === id)!;
+    expect(of('claude')).toMatchObject({ machines: 1, versions: [], mine: [] });
+    // That machine only does its owner's own work.
+    expect(of('codex').machines).toBe(0);
+    expect(JSON.stringify(ai)).not.toContain('Machine of');
+
+    const { id, taskId } = await talk(mina.cookie, 'Hello.');
+    const engineOf = async (task: string) =>
+      t.handle.db.selectFrom('tasks').select(['engine', 'model']).where('id', '=', task).execute();
+    expect(await engineOf(taskId)).toEqual([{ engine: null, model: null }]);
+    const choice = { engine: 'claude', model: 'opus' };
+    const picked = await call('PATCH', `/api/conversations/${id}`, mina.cookie, { ai: choice });
+    expect(picked.json()).toMatchObject({ ai: choice });
+    const next = await talk(mina.cookie, 'Hello again.', id);
+    expect(await engineOf(next.taskId)).toEqual([choice]);
   });
 
   /* ---------- Clients (D224) ---------- */
