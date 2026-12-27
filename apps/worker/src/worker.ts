@@ -1,6 +1,8 @@
 import { platform, release } from 'node:os';
 import { cleanupWorkerData } from './cleanup.js';
-import { detectSignIns, signInsKey } from './sign-ins.js';
+import { EngineWatch, printOf } from './engine-watch.js';
+import { freshenPath } from './fresh-path.js';
+import { detectSignIns, signInFiles, signInsKey } from './sign-ins.js';
 import {
   ENGINES,
   LIMITS_ENGINES,
@@ -10,6 +12,7 @@ import {
   type EngineAccount,
   type EngineId,
   type PlanWindow,
+  type PluginSkill,
   type SignIn,
   serverToWorkerSchema,
   type Assignment,
@@ -23,16 +26,10 @@ import { runPublish } from './publish.js';
 import { runFetchBranch } from './fetch-branch.js';
 import { listFolders } from './folders.js';
 import { runSetupProject } from './setup-project.js';
-import { installedPlugins, installedSkills } from './harness.js';
+import { installedPlugins, installedSkills, pluginRegistry } from './harness.js';
 import { readEngineAccount } from './accounts.js';
 import { readPlanLimits } from './limits.js';
-import {
-  allowedEngines,
-  engineCommandsFromEnv,
-  probeEngines,
-  resolveEngineCommands,
-  type EngineCommands,
-} from './engines.js';
+import { allowedEngines, engineCommandsFromEnv, type EngineCommands } from './engines.js';
 
 export interface WorkerOptions {
   /** e.g. http://127.0.0.1:5690 */
@@ -46,6 +43,8 @@ export interface WorkerOptions {
   readAccount?: (engine: EngineId) => Promise<EngineAccount | null>;
   /** How often the AI accounts are read again; tests use a short one. */
   accountCheckMs?: number;
+  /** How often to look for installed or removed AIs, plugins and sign-ins (D241). */
+  lookMs?: number;
   dataDir: string;
   maxConcurrency?: number;
   /** Command prefix used to start Claude Code. Default ['claude']. */
@@ -76,10 +75,14 @@ export interface WorkerHandle {
 }
 
 const HEARTBEAT_MS = 15_000;
-/** How often the computer's sign-ins are checked again (D113). */
+/** How often to look whether something was installed, removed or signed in to (D241): file dates. */
+const LOOK_MS = 10_000;
+/** How often the newest PATH is read (D241). */
+const PATH_MS = 30_000;
+/** How often the computer's sign-ins are checked again although no file changed (D113). */
 const SIGN_IN_CHECK_MS = 10 * 60_000;
 /** How often the AI accounts are read again (D122): a few small config files. */
-const ACCOUNT_CHECK_MS = 60_000;
+const ACCOUNT_CHECK_MS = 20_000;
 /** An AI's plan limits (D199) are not asked again sooner than this, however many people look. */
 const LIMITS_FRESH_MS = 10_000;
 /** After a run, its AI's limits are read once more, but at most this often. */
@@ -103,12 +106,18 @@ const shortId = (id: string) => id.replace(/-/g, '').slice(0, 12);
 export function startWorker(options: WorkerOptions): WorkerHandle {
   const log = options.log ?? silentLogger;
   const runLog = options.embedded ? silentLogger : log;
-  const engineCommands = resolveEngineCommands({
-    // WORKLYN_CLAUDE_BIN, WORKLYN_CODEX_BIN, WORKLYN_GEMINI_BIN (D96).
-    ...engineCommandsFromEnv(),
-    ...(options.claudeCommand && { claude: options.claudeCommand }),
-    ...options.engineCommands,
-  });
+  // Which coding AIs this machine has (D96), looked at again while it runs (D241).
+  const watch = new EngineWatch(
+    {
+      // WORKLYN_CLAUDE_BIN, WORKLYN_CODEX_BIN, WORKLYN_GEMINI_BIN (D96).
+      ...engineCommandsFromEnv(),
+      ...(options.claudeCommand && { claude: options.claudeCommand }),
+      ...options.engineCommands,
+    },
+    options.engines ? new Set(options.engines) : allowedEngines(),
+    options.readAccount ?? ((id) => readEngineAccount(id)),
+  );
+  const engineCommands = watch.commands;
   const maxConcurrency = options.maxConcurrency ?? 2;
   const serverBase = options.serverUrl.replace(/\/$/, '');
   // The worker credential authenticates git traffic to the server mirror, and only that.
@@ -127,30 +136,89 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
   // Say "lost connection" once per outage, not on every retry.
   let wasConnected = false;
   let lostLogged = false;
-  // Which coding AIs this machine has (D96), found once at start.
-  const probePromise = probeEngines(
-    engineCommands,
-    options.engines ? new Set(options.engines) : allowedEngines(),
-  );
-  // Who this computer is signed in as (D113): found at start, checked again every 10 minutes,
-  // and sent only when it changes. Names only, never secrets.
+  // Who this computer is signed in as (D113): found at start, again when a tool's files change
+  // (D241) or every 10 minutes, and sent only when it changes. Names only, never secrets.
   const findSignIns =
     options.detectSignIns ??
     (() => (process.env.WORKLYN_SIGN_INS === 'off' ? Promise.resolve([]) : detectSignIns()));
   let signIns: SignIn[] = [];
   let sentSignIns = '';
-  const signInsReady = findSignIns()
-    .then((list) => void (signIns = list))
-    .catch(() => undefined);
-  const signInCheck = setInterval(() => {
-    void findSignIns()
-      .then((list) => void (signIns = list))
-      .catch(() => undefined);
-  }, options.signInCheckMs ?? SIGN_IN_CHECK_MS);
+  let signInPrint = '';
+  const signInPrintNow = async () =>
+    JSON.stringify([process.env.PATH, await Promise.all(signInFiles().map(printOf))]);
+  const lookAtSignIns = async () => {
+    signIns = await findSignIns().catch(() => signIns);
+    // Afterwards: a tool may write to its own files when asked.
+    signInPrint = await signInPrintNow();
+  };
+  // Claude Code's plugins and their /commands (D175).
+  let plugins: string[] = [];
+  let skills: PluginSkill[] = [];
+  let pluginPrint: string | null | undefined;
+  const lookAtPlugins = async () => {
+    const print = await printOf(pluginRegistry());
+    if (print === pluginPrint) return;
+    pluginPrint = print;
+    [plugins, skills] = await Promise.all([installedPlugins(), installedSkills()]);
+  };
+  let pathAt = 0;
+  const lookAtPath = async () => {
+    if (Date.now() - pathAt < PATH_MS) return;
+    pathAt = Date.now();
+    await freshenPath().catch(() => undefined);
+  };
+  const lookAtEngines = async () => {
+    const { added, removed, tooOld } = await watch.look();
+    for (const e of removed) log.info(`${ENGINES[e.id].name} is no longer on this machine`);
+    for (const id of tooOld) {
+      log.warn(
+        `${ENGINES[id].name} is too old for Worklyn: update it (${installCommand(id, process.platform === 'win32')})`,
+      );
+    }
+    return added;
+  };
+  const started = (async () => {
+    await lookAtPath();
+    const [found] = await Promise.all([lookAtEngines(), lookAtPlugins(), lookAtSignIns()]);
+    if (found.length) {
+      log.debug(
+        `AI on this machine: ${found.map((e) => `${ENGINES[e.id].name} ${e.version}`).join(', ')}`,
+      );
+    } else {
+      log.warn(
+        `No coding AI was found on this machine. Install ${engineNames()} (e.g. "npm install -g @anthropic-ai/claude-code") and run it once to sign in: Worklyn finds it by itself.`,
+      );
+    }
+  })().catch((err: unknown) => log.warn('Could not look for coding AIs', { reason: String(err) }));
+  /** One round at a time: a slow one is not started twice. */
+  let looking = true;
+  void started.finally(() => (looking = false));
+  const look = async () => {
+    if (looking || stopped) return;
+    looking = true;
+    try {
+      await lookAtPath();
+      const [found] = await Promise.all([lookAtEngines(), lookAtPlugins()]);
+      for (const e of found) log.info(`Found ${ENGINES[e.id].name} ${e.version}`);
+      // Shown right away; a tool asked for its sign-in can take a few seconds.
+      report();
+      if ((await signInPrintNow()) !== signInPrint) {
+        await lookAtSignIns();
+        report();
+      }
+    } catch (err) {
+      log.debug('Could not look for coding AIs', { reason: String(err) });
+    } finally {
+      looking = false;
+    }
+  };
+  const lookTimer = setInterval(() => void look(), options.lookMs ?? LOOK_MS);
+  lookTimer.unref?.();
+  const signInCheck = setInterval(
+    () => void started.then(lookAtSignIns).catch(() => undefined),
+    options.signInCheckMs ?? SIGN_IN_CHECK_MS,
+  );
   signInCheck.unref?.();
-  // Who each AI is signed in as (D122): read at start (in the probe), then every minute, so
-  // switching accounts shows without restarting the worker. Sent only when it changes.
-  const readAccount = options.readAccount ?? ((id: EngineId) => readEngineAccount(id));
   // How much of each AI's plan is used (D199): read when someone looks and after a run.
   const limitReads = new Map<EngineId, { at: number; read: Promise<PlanWindow[] | null> }>();
   const sendLimits = async (requestId: string | null, ids: EngineId[]) => {
@@ -183,26 +251,14 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
     timer.unref?.();
     limitTimers.add(timer);
   };
-  let accounts: { id: EngineId; account: EngineAccount | null }[] | null = null;
-  let sentAccounts = '';
-  void probePromise.then((probe) => {
-    accounts = probe.installed.map((e) => ({ id: e.id, account: e.account ?? null }));
-    sentAccounts = JSON.stringify(accounts);
-  });
+  // Who each AI is signed in as (D122), so switching accounts shows without restarting.
   const accountCheck = setInterval(() => {
-    void probePromise
-      .then((probe) =>
-        Promise.all(
-          probe.installed.map(async (e) => ({
-            id: e.id,
-            account: await readAccount(e.id).catch(() => null),
-          })),
-        ),
-      )
-      .then((list) => {
+    void started
+      .then(() => watch.lookAtAccounts())
+      .then((switched) => {
         // Another account has other limits: never answer with the last one's.
-        if (JSON.stringify(list) !== JSON.stringify(accounts)) limitReads.clear();
-        accounts = list;
+        if (switched) limitReads.clear();
+        report();
       })
       .catch(() => undefined);
   }, options.accountCheckMs ?? ACCOUNT_CHECK_MS);
@@ -224,32 +280,69 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
   cleanupStart.unref?.();
   const cleanupDaily = setInterval(cleanup, 86_400_000);
   cleanupDaily.unref?.();
-  let streamsText = new Set<EngineId>();
-  let installed = new Set<EngineId>();
   /** What the connected server understands (welcome.features). */
   let serverFeatures = new Set<string>();
-  void probePromise.then((probe) => {
-    streamsText = probe.streamsText;
-    installed = new Set(probe.installed.map((e) => e.id));
-    for (const id of probe.tooOld) {
-      log.warn(
-        `${ENGINES[id].name} is too old for Worklyn: update it (${installCommand(id, process.platform === 'win32')})`,
-      );
-    }
-    if (probe.installed.length) {
-      log.debug(
-        `AI on this machine: ${probe.installed.map((e) => `${ENGINES[e.id].name} ${e.version}`).join(', ')}`,
-      );
-    } else {
-      log.warn(
-        `No coding AI was found on this machine. Install ${engineNames()} (e.g. "npm install -g @anthropic-ai/claude-code"), run it once to sign in, then restart Worklyn.`,
-      );
-    }
-  });
 
   const send = (msg: WorkerToServer) => {
     if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
     else if (msg.type !== 'heartbeat') outbox.push(msg);
+  };
+
+  // What the server was told last, each as one text to compare with.
+  let sentEngines = '';
+  let sentAccounts = '';
+  let sentPlugins = '';
+  const accountsNow = () => watch.installed.map((e) => ({ id: e.id, account: e.account ?? null }));
+  const pluginsNow = () => JSON.stringify([plugins, skills]);
+
+  /** "Still here", with whatever changed on this machine since the last time. */
+  const beat = () => {
+    // Only once the server said what it understands; its hello carries the rest.
+    if (!ready || socket?.readyState !== WebSocket.OPEN) return;
+    const engines = watch.installed;
+    const accounts = accountsNow();
+    const now = {
+      signIns: signInsKey(signIns),
+      engines: JSON.stringify(engines),
+      accounts: JSON.stringify(accounts),
+      plugins: pluginsNow(),
+    };
+    const all = serverFeatures.has('caps-updates');
+    const accountsChanged = now.accounts !== sentAccounts && serverFeatures.has('account-updates');
+    send({
+      type: 'heartbeat',
+      running: [...running.keys()],
+      ...(now.signIns !== sentSignIns && { signIns }),
+      ...(all && now.engines !== sentEngines && { engines }),
+      ...(all && now.plugins !== sentPlugins && { plugins, skills }),
+      ...(!all && accountsChanged && { accounts }),
+    });
+    sentSignIns = now.signIns;
+    if (all) {
+      sentEngines = now.engines;
+      sentPlugins = now.plugins;
+    }
+    if (all || accountsChanged) sentAccounts = now.accounts;
+  };
+  /** Tell the server what changed now, instead of with the next heartbeat. */
+  const report = () => {
+    if (!ready) return;
+    if (serverFeatures.has('caps-updates')) {
+      if (
+        JSON.stringify(watch.installed) !== sentEngines ||
+        pluginsNow() !== sentPlugins ||
+        signInsKey(signIns) !== sentSignIns
+      )
+        beat();
+      return;
+    }
+    // An older server only learns which AIs there are from a hello: say it again, between tasks.
+    const said = sentEngines
+      ? (JSON.parse(sentEngines) as { id: EngineId; version: string }[])
+      : [];
+    const which = (list: { id: EngineId; version: string }[]) =>
+      list.map((e) => `${e.id} ${e.version}`).join();
+    if (!running.size && which(said) !== which(watch.installed)) reconnectNow();
   };
 
   // A long gap between beats means this computer slept: its connection is probably dead
@@ -265,21 +358,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       reconnectNow();
       return;
     }
-    const key = signInsKey(signIns);
-    const changed = key !== sentSignIns;
-    const accountsKey = accounts ? JSON.stringify(accounts) : sentAccounts;
-    const accountsChanged =
-      accountsKey !== sentAccounts && serverFeatures.has('account-updates') && accounts !== null;
-    send({
-      type: 'heartbeat',
-      running: [...running.keys()],
-      ...(changed && { signIns }),
-      ...(accountsChanged && { accounts: accounts! }),
-    });
-    if (socket?.readyState === WebSocket.OPEN) {
-      if (changed) sentSignIns = key;
-      if (accountsChanged) sentAccounts = accountsKey;
-    }
+    beat();
   }, beatMs);
 
   const execute = async (a: Assignment) => {
@@ -298,7 +377,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
         controller.signal,
         // Live answer text (D95): only to a server that shows it, and only while connected
         // (it is replaced by the final answer, so nothing is queued).
-        streamsText.has(a.agent.engine) && serverFeatures.has('partial-text')
+        watch.streams(a.agent.engine) && serverFeatures.has('partial-text')
           ? (text) => {
               if (ready && socket?.readyState === WebSocket.OPEN) {
                 socket.send(
@@ -356,7 +435,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       case 'assign':
         if (draining || running.size >= maxConcurrency || running.has(msg.assignment.executionId)) {
           send({ type: 'reject', executionId: msg.assignment.executionId, reason: 'At capacity' });
-        } else if (!installed.has(msg.assignment.agent.engine)) {
+        } else if (!watch.has(msg.assignment.agent.engine)) {
           send({
             type: 'reject',
             executionId: msg.assignment.executionId,
@@ -397,7 +476,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       case 'read_limits':
         void sendLimits(
           msg.requestId,
-          LIMITS_ENGINES.filter((id) => installed.has(id)),
+          LIMITS_ENGINES.filter((id) => watch.has(id)),
         );
         break;
       case 'list_folders':
@@ -445,9 +524,14 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
     ws.addEventListener('open', async () => {
       // A late answer on a connection given up after sleep must not replace the new one.
       if (abandoned.has(ws)) return void ws.close();
-      // The accounts this hello carries: only those count as sent, even if a newer check
-      // finishes while the hello is being put together (D122).
-      let helloAccounts: typeof accounts = null;
+      await started;
+      if (stopped || abandoned.has(ws)) return void ws.close();
+      // Put together and noted in one go: only what this hello carries counts as sent.
+      const engines = watch.installed;
+      sentEngines = JSON.stringify(engines);
+      sentAccounts = JSON.stringify(accountsNow());
+      sentPlugins = pluginsNow();
+      sentSignIns = signInsKey(signIns);
       ws.send(
         JSON.stringify({
           type: 'hello',
@@ -455,27 +539,13 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
           token: options.token,
           caps: {
             os: `${platform()} ${release()}`,
-            claudeVersion:
-              (await probePromise).installed.find((e) => e.id === 'claude')?.version ?? null,
-            // With the latest accounts (D122), not the ones found at start.
-            engines: (await probePromise).installed.map((e) => {
-              helloAccounts = accounts;
-              const latest = helloAccounts?.find((a) => a.id === e.id);
-              if (!latest) return e;
-              const rest = { ...e };
-              delete rest.account;
-              return latest.account ? { ...rest, account: latest.account } : rest;
-            }),
+            claudeVersion: engines.find((e) => e.id === 'claude')?.version ?? null,
+            engines,
             maxConcurrency,
-            plugins: await installedPlugins(),
+            plugins,
             // What those plugins offer as /commands (D175), for the chat's / menu.
-            skills: await installedSkills(),
-            signIns: await signInsReady.then(() => {
-              sentSignIns = signInsKey(signIns);
-              // The hello carries the latest accounts, so the server is up to date.
-              if (helloAccounts) sentAccounts = JSON.stringify(helloAccounts);
-              return signIns;
-            }),
+            skills,
+            signIns,
             features: ['plan-limits'],
           },
           running: [...running.keys()],
@@ -527,6 +597,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
     stop: async () => {
       stopped = true;
       clearInterval(heartbeat);
+      clearInterval(lookTimer);
       clearInterval(signInCheck);
       clearInterval(accountCheck);
       for (const timer of limitTimers) clearTimeout(timer);

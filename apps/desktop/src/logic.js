@@ -1,5 +1,18 @@
 // The app's decisions (D232), apart from Electron so they can be tested.
 
+/** What quitting now would stop (D241), or null when nothing would and there is no need to ask. */
+export function quitQuestion(agents, terminals) {
+  const lines = [
+    agents &&
+      `${agents === 1 ? 'An agent is' : `${agents} agents are`} working on this computer. The work stops, and goes on when you open Worklyn again.`,
+    terminals &&
+      (terminals === 1
+        ? 'A program is running in your terminal. It stops too.'
+        : `Programs are running in ${terminals} of your terminals. They stop too.`),
+  ].filter(Boolean);
+  return lines.length ? lines.join('\n\n') : null;
+}
+
 /** What a person typed or pasted as their team's Worklyn: an address, or a whole invite link. */
 export function parseAddress(text) {
   const typed = text.trim();

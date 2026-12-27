@@ -216,7 +216,7 @@ export function AiPane() {
               <InfoTip about="models">
                 {MODEL_INFO[selected]}{' '}
                 {reported.length > 0 &&
-                  'The list comes from your machines: restart Worklyn there to see new models.'}
+                  'The list comes from your machines. New models show up within an hour.'}
               </InfoTip>
             )}
           </p>
@@ -350,8 +350,8 @@ function InstallHint({ id }: { id: EngineId }) {
   return (
     <div className="mt-1 flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm">
       <span className="text-muted-foreground">
-        No machine has {engine.name} yet: work waits until one does. Install it, sign in once, then
-        restart Worklyn:
+        No machine has {engine.name} yet: work waits until one does. Install it and sign in once; it
+        shows here by itself:
       </span>
       <button
         type="button"

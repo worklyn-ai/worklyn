@@ -75,6 +75,14 @@ export function superviseServer(args: string[], log: Logger): void {
   process.once('SIGTERM', stop);
 }
 
+/** The desktop app asks before it quits (D241): how many tasks run here now? */
+export function answerBusy(busy: () => number) {
+  process.on('message', (msg: unknown) => {
+    if ((msg as { type?: string } | null)?.type !== 'busy') return;
+    process.send?.({ type: 'busy', count: busy() });
+  });
+}
+
 /**
  * In the supervised server: tell the supervisor it is up, stop with it, and never die of a
  * stray rejected promise. An uncaught exception still ends the process (its state can't be

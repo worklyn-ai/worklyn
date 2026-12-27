@@ -31,6 +31,7 @@ import {
 } from '@worklyn/shared';
 import {
   firstEngine,
+  accountKey,
   keepLimits,
   resolveAiChoice,
   storedEngines,
@@ -901,7 +902,7 @@ export class WorkerHub {
         type: 'welcome',
         workerId: worker.id,
         abort,
-        features: ['partial-text', 'account-updates', 'plan-limits'],
+        features: ['partial-text', 'account-updates', 'caps-updates', 'plan-limits'],
       } satisfies ServerToWorker),
     );
     this.bus.publish(conn.orgId, { type: 'workers.updated' });
@@ -919,6 +920,33 @@ export class WorkerHub {
     }
     void this.dispatch();
     return conn;
+  }
+
+  /** What a connected machine has now (D241): its AIs, their versions, models and accounts. */
+  private async machineHas(conn: Connection, engines: InstalledEngine[]) {
+    const row = await this.db
+      .selectFrom('workers')
+      .select(['engines', 'claude_version'])
+      .where('id', '=', conn.workerId)
+      .executeTakeFirst();
+    const before = storedEngines(row?.engines ?? null, row?.claude_version ?? null);
+    const now = engines.map((e) => keepLimits(e, before));
+    await this.db
+      .updateTable('workers')
+      .set({
+        engines: JSON.stringify(now),
+        claude_version: now.find((e) => e.id === 'claude')?.version ?? null,
+      })
+      .where('id', '=', conn.workerId)
+      .execute();
+    conn.engines = now.map((e) => e.id);
+    conn.models = new Map(now.flatMap((e) => (e.models ? [[e.id, e.models] as const] : [])));
+    for (const e of now) {
+      const last = before.find((b) => b.id === e.id);
+      // The usage limit was the other account's (D83).
+      if (last && accountKey(last) !== accountKey(e)) conn.paused.delete(e.id);
+      if (!last) this.log.success(`${conn.name} has ${ENGINES[e.id].name} ${e.version} now`);
+    }
   }
 
   /** The AI an execution was handed to (D96); Claude Code for runs from before. */
@@ -949,6 +977,22 @@ export class WorkerHub {
         if (msg.signIns) {
           conn.signIns = msg.signIns;
           this.bus.publish(conn.orgId, { type: 'workers.updated' });
+        }
+        // An AI came, went or was updated there, or its plugins changed (D241).
+        if (msg.plugins) {
+          conn.plugins = msg.plugins;
+          conn.skills = msg.skills ?? [];
+          await this.db
+            .updateTable('workers')
+            .set({ plugins: JSON.stringify(msg.plugins) })
+            .where('id', '=', conn.workerId)
+            .execute();
+        }
+        if (msg.engines) await this.machineHas(conn, msg.engines);
+        if (msg.plugins || msg.engines) {
+          this.bus.publish(conn.orgId, { type: 'workers.updated' });
+          // Work may have waited for exactly this.
+          void this.dispatch();
         }
         // An AI on the machine was signed in to another account (D122).
         if (msg.accounts) {
@@ -1534,7 +1578,7 @@ export class WorkerHub {
         } else if (withEngine.length === 0) {
           waitReason = wanted
             ? allowed.some((c) => c.engines.includes(choice.engine!))
-              ? `Waiting for a machine where ${wanted} has the model ${choice.model}. Add it there and restart Worklyn, or pick another model`
+              ? `Waiting for a machine where ${wanted} has the model ${choice.model}. Add it there (it shows within an hour, or restart Worklyn), or pick another model`
               : `Waiting for a machine with ${wanted}`
             : required.length
               ? `Waiting for a worker with Claude Code and: ${required.join(', ')}`

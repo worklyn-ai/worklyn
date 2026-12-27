@@ -86,6 +86,22 @@ export function letGo(child) {
   });
 }
 
+/** How many tasks run in a program of ours right now; 0 when it can't say soon. */
+export function busyIn(child, patience = 1_500) {
+  if (!child?.connected) return Promise.resolve(0);
+  return new Promise((resolve) => {
+    const done = (count) => {
+      clearTimeout(timer);
+      child.off('message', hear);
+      resolve(count);
+    };
+    const hear = (msg) => msg?.type === 'busy' && done(Number(msg.count) || 0);
+    const timer = setTimeout(done, patience, 0);
+    child.on('message', hear);
+    child.send({ type: 'busy' }, (err) => err && done(0));
+  });
+}
+
 /** Our own server: started again after a crash, and stopped cleanly with the app. */
 export class OwnServer {
   #child = null;
@@ -145,6 +161,10 @@ export class OwnServer {
       this.#crashes = crashes;
       setTimeout(() => !this.#stopping && void this.start({ team }), 2_000);
     });
+  }
+
+  busy() {
+    return busyIn(this.#child);
   }
 
   stop() {

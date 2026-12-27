@@ -41,4 +41,4 @@ case "$1" in
 esac
 
 echo
-echo "Done. Restart the container so your agents can use it: docker restart <container>"
+echo "Done. Worklyn finds it by itself in a few seconds."

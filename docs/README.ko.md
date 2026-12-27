@@ -79,7 +79,6 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 docker logs worklyn                       # 처음 한 번만 쓰는 Setup 링크 확인
 docker exec -it worklyn add-ai claude     # 코딩 AI 설치 및 로그인
-docker restart worklyn
 ```
 
 `pnpm build`는 전체 프로젝트를 빌드하고 `release/worklyn/`에 npm 패키지를 생성합니다. 팀원이 서버에서 받아 설치할 워커 패키지도 포함됩니다. 릴리스는 GitHub에서 npm으로 게시합니다. 자세한 내용은 영문 README의 [릴리스 절차](../README.md#releasing)를 참고하세요.

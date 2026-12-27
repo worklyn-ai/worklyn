@@ -28,7 +28,7 @@ export const DOCKER_FIRST_STEPS: FirstStep[] = FIRST_STEPS.map((step) =>
   step.title === 'Sign in a coding AI'
     ? {
         ...step,
-        detail: 'docker exec -it worklyn add-ai claude, then docker restart worklyn',
+        detail: 'docker exec -it worklyn add-ai claude',
       }
     : step.title === 'Add a project'
       ? { ...step, detail: 'a git URL, or start fresh' }

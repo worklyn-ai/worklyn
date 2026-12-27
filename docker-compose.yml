@@ -3,7 +3,6 @@
 #   docker compose up -d
 #   docker compose logs worklyn                    # the one-time Setup link
 #   docker compose exec worklyn add-ai claude      # add a coding AI and sign in to it
-#   docker compose restart worklyn
 #
 # Everything (your data, the coding AIs and their sign-ins) lives in the named volume below,
 # so it survives an update: docker compose pull, then docker compose up -d.

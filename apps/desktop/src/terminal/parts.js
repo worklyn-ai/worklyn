@@ -78,6 +78,16 @@ export function jetbrains(tool, env, list) {
   return null;
 }
 
+/**
+ * Whether a shell runs something now, or only waits for a command (D241). `now` is every program
+ * in its console on Windows, and the name of the one in front elsewhere.
+ */
+export function atWork(file, now) {
+  // Git Bash starts through a small program of its own, so it is two.
+  if (Array.isArray(now)) return now.length > (/[\\/]bash\.exe$/i.test(file) ? 2 : 1);
+  return !!now && basename(now).replace(/^-/, '') !== basename(file);
+}
+
 /** This person's own settings, without what is only for the app itself. */
 export function envFor(env) {
   const own =

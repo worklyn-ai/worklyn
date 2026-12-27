@@ -33,7 +33,7 @@ import {
   statusCommand,
   uninstallSteps,
 } from './service.js';
-import { asSupervisedServer, superviseServer } from './supervise.js';
+import { answerBusy, asSupervisedServer, superviseServer } from './supervise.js';
 import {
   clearStopRequest,
   cliName,
@@ -290,6 +290,7 @@ program
       process.once('SIGTERM', () => void once());
       if (opts.supervised) {
         asSupervisedServer(log, once, { url: server.url, setupUrl: server.setupUrl });
+        answerBusy(server.busy);
       }
       // `worklyn stop` asks through a file: Windows has no signal it could send (D178).
       setInterval(() => {
@@ -479,7 +480,10 @@ program
       };
       process.once('SIGINT', () => void shutdown());
       process.once('SIGTERM', () => void shutdown());
-      if (opts.supervised) listenForUpdates(handle);
+      if (opts.supervised) {
+        listenForUpdates(handle);
+        answerBusy(handle.busy);
+      }
     },
   );
 

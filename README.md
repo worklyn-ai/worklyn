@@ -85,7 +85,6 @@ Then open http://127.0.0.1:5690, create your workspace, add a project, and give 
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 docker logs worklyn                       # open the newest Setup link it prints, to create your workspace
 docker exec -it worklyn add-ai claude     # or codex, gemini, opencode, copilot: installs it, then you sign in
-docker restart worklyn                    # agents can use it now
 ```
 
 - **Your data, the coding AIs and their sign-ins** are in the `worklyn-data` volume. To update, run `docker pull ghcr.io/worklyn-ai/worklyn` and `docker rm -f worklyn`, then the first command again.
@@ -235,9 +234,9 @@ Each worker finds the coding AIs installed on its machine and uses them with tha
 | Antigravity CLI    | [Google's installer](https://antigravity.google/docs/cli) | Whatever your Google account has |
 | GitHub Copilot CLI | `npm install -g @github/copilot`                          | Every model your plan has        |
 
-Sign in once (run `claude`, `codex`, `gemini`, `agy`, `copilot login` or `opencode auth login`), then restart Worklyn. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too. Worklyn asks each AI for its models when it starts, so a new one shows up after a restart.
+Sign in once (run `claude`, `codex`, `gemini`, `agy`, `copilot login` or `opencode auth login`). Worklyn finds it by itself within about half a minute, also while it runs. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too. Worklyn asks each AI for its models when it finds it and then every hour, so new ones show up by themselves.
 
-**Hugging Face, API keys and local models** work through [OpenCode](https://opencode.ai) (version 2; the older `opencode-ai` package is not supported). Add a provider with `opencode auth login`, or run Ollama or LM Studio, then restart Worklyn and pick one of the models that machine reports. Keys stay with OpenCode on that machine; Worklyn never stores them. Automatic never picks OpenCode, because API models can charge per run. A local model needs a context of 64k tokens or more to do agent work.
+**Hugging Face, API keys and local models** work through [OpenCode](https://opencode.ai) (version 2; the older `opencode-ai` package is not supported). Add a provider with `opencode auth login`, or run Ollama or LM Studio, then pick one of the models that machine reports (within an hour, or right after a restart of Worklyn). Keys stay with OpenCode on that machine; Worklyn never stores them. Automatic never picks OpenCode, because API models can charge per run. A local model needs a context of 64k tokens or more to do agent work.
 
 **Antigravity CLI** (1.5.8 or newer) and **GitHub Copilot CLI** run on the Google or GitHub account signed in on the machine. Copilot runs count toward that plan's premium requests. Like OpenCode, they run only when you pick them. Copilot never gets a `GH_TOKEN` or `GITHUB_TOKEN`, from the machine or a project's secrets, as it would sign in with it.
 
@@ -285,7 +284,7 @@ Any git repository can be a project. Agents always follow the repo's `CLAUDE.md`
 
 Already have specialist agents in `.claude/agents`? Open a project's **Harness agents** (card menu) and pick one for a Worklyn role: that role then follows it on this project's tasks, either added to the default instructions or replacing them.
 
-Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it under **Required plugins** on the project. Workers report the plugins they have (see **Workers**); only those with every required plugin take the project's tasks, and the plugin is switched on for those runs. Install it on a worker with `claude plugin install …`, then restart the worker.
+Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it under **Required plugins** on the project. Workers report the plugins they have (see **Workers**); only those with every required plugin take the project's tasks, and the plugin is switched on for those runs. Install it on a worker with `claude plugin install …`; it shows by itself.
 
 ## Repository layout
 

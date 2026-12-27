@@ -1,13 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { FastifyInstance } from 'fastify';
+import websocket from '@fastify/websocket';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
 import type {
+  AiOverview,
   CreatedInvite,
+  EngineId,
   EnrolledWorker,
   ExecutionEvent,
   Me,
@@ -21,6 +24,7 @@ import type {
   TaskDiff,
   TaskFile,
   Worker,
+  WorkerToServer,
 } from '@worklyn/shared';
 import { startWorker, type WorkerHandle } from '@worklyn/worker';
 import type { WorkerHub } from './live/worker-hub.js';
@@ -183,6 +187,80 @@ describe('remote workers over the server git mirror', () => {
     // Signing Claude Code in to another account shows up on the server by itself.
     current = account('second@example.com');
     await waitFor(emailOnServer, (email) => email === 'second@example.com');
+  });
+
+  it('takes up an AI installed while the worker runs, with no restart (D241)', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'worklyn-later-')), 'claude.mjs');
+    const pc = await enrollAndStart('Laptop', {
+      claudeCommand: [process.execPath, file],
+      engines: ['claude'],
+      lookMs: 100,
+    });
+    const overview = async () =>
+      (await api<AiOverview>('GET', '/api/ai')).engines.find((e) => e.id === 'claude')!;
+    expect((await overview()).online).toBe(0);
+    // Work waits for it.
+    const task = await api<Task>('POST', '/api/tasks', {
+      projectId,
+      role: 'backend',
+      title: 'Wait for an AI',
+      description: 'x',
+    });
+
+    writeFileSync(file, `import ${JSON.stringify(pathToFileURL(FAKE_CLAUDE[1]!).href)};\n`);
+    await waitFor(overview, (e) => e.online > 0);
+    // And it runs what waited.
+    await waitFor(
+      () => api<Task>('GET', `/api/tasks/${task.id}`),
+      (t) => t.status === 'review',
+    );
+    expect(pc.handle.busy()).toBe(0);
+
+    // Removed again: shown too.
+    rmSync(file);
+    await waitFor(overview, (e) => e.online === 0);
+  });
+
+  it('tells an older server about a new AI by connecting again, once (D241)', async () => {
+    const hellos: EngineId[][] = [];
+    const old = Fastify();
+    await old.register(websocket);
+    old.get('/api/worker/ws', { websocket: true }, (ws) => {
+      ws.on('message', (raw: unknown) => {
+        const msg = JSON.parse(String(raw)) as WorkerToServer;
+        if (msg.type !== 'hello') return;
+        hellos.push((msg.caps.engines ?? []).map((e) => e.id));
+        ws.send(JSON.stringify({ type: 'welcome', workerId: 'w', abort: [], features: [] }));
+      });
+    });
+    await old.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = old.server.address() as { port: number };
+    const file = join(mkdtempSync(join(tmpdir(), 'worklyn-later-')), 'claude.mjs');
+    const worker = startWorker({
+      serverUrl: `http://127.0.0.1:${port}`,
+      token: 'x',
+      dataDir: mkdtempSync(join(tmpdir(), 'worklyn-remote-worker-')),
+      claudeCommand: [process.execPath, file],
+      engines: ['claude'],
+      heartbeatMs: 100,
+      lookMs: 100,
+    });
+    try {
+      await waitFor(
+        async () => hellos.length,
+        (n) => n === 1,
+      );
+      writeFileSync(file, `import ${JSON.stringify(pathToFileURL(FAKE_CLAUDE[1]!).href)};\n`);
+      await waitFor(
+        async () => hellos.length,
+        (n) => n === 2,
+      );
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect(hellos).toEqual([[], ['claude']]);
+    } finally {
+      await worker.stop();
+      await old.close();
+    }
   });
 
   it('pushes from a computer only to hosts it is signed in to (D113)', () => {

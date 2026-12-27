@@ -270,6 +270,14 @@ export const workerToServerSchema = z.discriminatedUnion('type', [
       .array(z.object({ id: engineIdSchema, account: engineAccountSchema.nullable() }))
       .max(10)
       .optional(),
+    /**
+     * Sent when a coding AI was installed, updated, removed or signed in to another account, or
+     * Claude Code's plugins changed (D241), only to servers that list "caps-updates" in
+     * welcome.features. Each one is the whole list.
+     */
+    engines: z.array(installedEngineSchema).max(10).optional(),
+    plugins: z.array(z.string().max(200)).max(200).optional(),
+    skills: z.array(pluginSkillSchema).max(400).optional(),
   }),
   /**
    * The text an agent is writing, so far (D95): shown live, never stored. Only sent to

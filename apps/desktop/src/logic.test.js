@@ -9,6 +9,7 @@ import {
   linkIn,
   outsideOf,
   parseAddress,
+  quitQuestion,
 } from './logic.js';
 
 describe('the team address', () => {
@@ -103,4 +104,12 @@ it('puts the window back only on a screen that is there', () => {
   expect(boundsOn(saved, [screen])).toEqual(saved);
   expect(boundsOn({ ...saved, x: 2500 }, [screen])).toBeNull();
   expect(boundsOn(null, [screen])).toBeNull();
+});
+
+it('asks before quitting only when that stops something (D241)', () => {
+  expect(quitQuestion(0, 0)).toBe(null);
+  expect(quitQuestion(1, 0)).toMatch(/^An agent is working/);
+  expect(quitQuestion(3, 0)).toMatch(/^3 agents are working/);
+  expect(quitQuestion(0, 1)).toMatch(/^A program is running/);
+  expect(quitQuestion(1, 2).split('\n\n')).toHaveLength(2);
 });

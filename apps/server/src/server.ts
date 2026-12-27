@@ -31,6 +31,8 @@ export interface RunningServer {
    * token). Open this instead of `url`.
    */
   setupUrl: string | null;
+  /** Tasks the built-in worker runs right now. */
+  busy: () => number;
   close: () => Promise<void>;
 }
 
@@ -108,6 +110,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
         : loopback
           ? []
           : [`http://${options.host}:${port}`],
+      busy: () => localWorker.busy(),
       close: async () => {
         keepAwake?.stop();
         backups?.stop();

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { envFor, heightFor, jetbrains, localFolder, shellsOf } from './parts.js';
+import { atWork, envFor, heightFor, jetbrains, localFolder, shellsOf } from './parts.js';
 
 const folder = () => ({ isDirectory: () => true });
 
@@ -85,4 +85,16 @@ it('knows folders and shells on Linux', () => {
   const ids = (env, there) => shellsOf(env, there, 'linux').map((s) => s.id);
   expect(ids({ SHELL: '/usr/bin/zsh' }, () => true)).toEqual(['zsh', 'bash', 'fish']);
   expect(ids({ SHELL: 'evil' }, (f) => f === '/bin/sh')).toEqual(['sh']);
+});
+
+it('tells a shell that runs something from one that waits (D241)', () => {
+  expect(atWork('C:\\Windows\\System32\\cmd.exe', [1])).toBe(false);
+  expect(atWork('C:\\Windows\\System32\\cmd.exe', [1, 2])).toBe(true);
+  expect(atWork('C:\\Program Files\\Git\\bin\\bash.exe', [1, 2])).toBe(false);
+  expect(atWork('C:\\Program Files\\Git\\bin\\bash.exe', [1, 2, 3])).toBe(true);
+  expect(atWork('C:\\Windows\\System32\\cmd.exe', [])).toBe(false);
+  if (process.platform === 'win32') return;
+  expect(atWork('/bin/bash', 'bash')).toBe(false);
+  expect(atWork('/bin/zsh', '-zsh')).toBe(false);
+  expect(atWork('/bin/bash', 'node')).toBe(true);
 });

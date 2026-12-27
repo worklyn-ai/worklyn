@@ -21,13 +21,14 @@ import {
 } from 'electron';
 import {
   boundsOn,
+  inStore,
   isOwn,
   isPlace,
   isWorkerToken,
   linkIn,
-  inStore,
   outsideOf,
   parseAddress,
+  quitQuestion,
 } from './logic.js';
 import { entryOf, forPage, menuOf } from './menu.js';
 import { cleanName, hostOf, nameIn, placesFrom, placesMenu, withLend, withTeam } from './places.js';
@@ -941,28 +942,42 @@ app.on('second-instance', (_event, argv) => {
   app.quit();
 });
 app.on('window-all-closed', () => undefined);
+/** One question at a time, also when Quit is chosen again. */
+let asking = false;
 app.on('before-quit', (event) => {
   if (quitting) return;
   event.preventDefault();
+  if (asking && !agreed) return;
   void (async () => {
-    if (!agreed && (own.running || workers.size || terminal?.count)) {
-      const { response } = await dialog.showMessageBox({
-        type: 'question',
-        title: 'Worklyn',
-        message: 'Quit Worklyn?',
-        detail: [
-          (own.running || workers.size) &&
-            'Agents on this computer stop. They carry on when you open it again.',
-          terminal?.count && 'Your terminals close, with what runs in them.',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        buttons: ['Quit', 'Cancel'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response !== 0) return;
+    if (!agreed) {
+      asking = true;
+      try {
+        // Like any program, it just quits, unless that would stop something (D241).
+        const [tasks, terminals] = await Promise.all([
+          Promise.all([own, ...workers.values()].map((w) => w.busy())),
+          terminal?.busy() ?? 0,
+        ]);
+        const detail = quitQuestion(
+          tasks.reduce((sum, n) => sum + n, 0),
+          terminals,
+        );
+        if (detail && !agreed) {
+          const { response } = await dialog.showMessageBox({
+            type: 'question',
+            title: 'Worklyn',
+            message: 'Quit Worklyn?',
+            detail,
+            buttons: ['Quit', 'Cancel'],
+            defaultId: 0,
+            cancelId: 1,
+          });
+          if (response !== 0) return;
+        }
+      } finally {
+        asking = false;
+      }
     }
+    if (quitting) return;
     quitting = true;
     win?.hide();
     dropQuick();
