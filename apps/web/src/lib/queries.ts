@@ -576,7 +576,7 @@ export function useSetMemberRole() {
   });
 }
 
-/** Reviews requests (a member), or approves large ones (Business) (D218). */
+/** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
 export function useSetMemberDecides() {
   const qc = useQueryClient();
   return useMutation({

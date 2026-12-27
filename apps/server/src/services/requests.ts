@@ -1453,7 +1453,7 @@ export async function startInChat<T extends { id: string }>(
   }
   if (!can.review && !can.start) {
     if (OPEN_FOR_REVIEW.includes(r.status as RequestStatus) || r.status === 'accepted') {
-      throw new HttpError(403, 'forbidden', 'Only people who review requests can start this one');
+      throw new HttpError(403, 'forbidden', 'Only owners and lead developers can start this one');
     }
     // It is being built already, or done: this is more work beside it.
     return make({});

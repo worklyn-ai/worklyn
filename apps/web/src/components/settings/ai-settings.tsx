@@ -153,7 +153,7 @@ export function AiPane() {
                   'relative flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-left transition-all outline-none',
                   'focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
                   active
-                    ? 'border-primary/60 bg-primary/[0.06] shadow-[0_0_0_1px_var(--color-primary)]'
+                    ? 'border-transparent bg-accent'
                     : 'hover:border-foreground/20 hover:bg-accent/40 enabled:cursor-pointer',
                 )}
               >
@@ -235,7 +235,7 @@ export function AiPane() {
                   className={cn(
                     'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
                     on
-                      ? 'border-primary/60 bg-primary/10 text-foreground'
+                      ? 'border-transparent bg-accent text-foreground'
                       : 'text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground',
                   )}
                 >
@@ -246,7 +246,7 @@ export function AiPane() {
               );
             })}
             {customModel && (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/60 bg-primary/10 px-3 font-mono text-xs">
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 font-mono text-xs">
                 <Check className="size-3.5" />
                 {customModel}
               </span>

@@ -157,7 +157,7 @@ In **Settings → Your AI tools**, create a token and copy the command it shows,
 claude mcp add --transport http worklyn http://192.168.1.10:5690/mcp/worklyn --header "Authorization: Bearer wk_…"
 ```
 
-Your Claude Code (or any MCP tool) can then list projects and tasks, read a task's result, give an agent a task, and request changes, as you and with your access. Approving, merging and deleting stay in Worklyn. The token works only for this MCP endpoint, is stored as a hash, and stops working when you remove it.
+Your Claude Code (or any MCP tool) can then work in Worklyn as you and with your access: give agents tasks and goals, pick their AI, follow and review the work, decide on requests from Business and clients, ask the agents in chat, and manage memory and automations. Shipping to the default branch, pushing, deleting and settings stay in Worklyn. The token works only for this MCP endpoint, is stored as a hash, and stops working when you remove it.
 
 ### Project commands (worklyn.json)
 

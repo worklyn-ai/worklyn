@@ -73,7 +73,7 @@ export const meSchema = z.object({
     name: z.string(),
     email: z.string(),
     role: userRoleSchema,
-    /** Reviews requests (a member), or approves large ones (Business) (D218). */
+    /** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
     canDecide: z.boolean(),
     /** The profile photo, or null to show initials (D93). */
     avatarUrl: z.string().nullable(),
@@ -242,7 +242,7 @@ export const teamMemberSchema = z.object({
   name: z.string(),
   email: z.string(),
   role: userRoleSchema,
-  /** Reviews requests (a member), or approves large ones (Business) (D218). */
+  /** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
   canDecide: z.boolean(),
   avatarUrl: z.string().nullable(),
   /** A client's company (D224). */

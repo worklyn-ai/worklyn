@@ -247,7 +247,8 @@ function InviteBlock({ companies }: { companies: string[] }) {
 
 const RoleBadge = ({ m }: { m: TeamMember }) => (
   <span className="max-w-48 truncate rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-    {ROLE_LABEL[m.role]}
+    {m.role === 'member' && m.canDecide ? 'Lead developer' : ROLE_LABEL[m.role]}
+    {m.role === 'business' && m.canDecide && ' · Approver'}
     {m.client && ` · ${m.client}`}
   </span>
 );
@@ -376,19 +377,33 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
         </div>
       )}
       {canManage && m.role !== 'owner' && m.role !== 'client' && (
-        <label className="mt-2 ml-12 flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox
-            checked={m.canDecide}
-            disabled={decide.isPending}
-            onCheckedChange={(on) =>
-              decide.mutate(
-                { id: m.id, canDecide: on === true },
-                { onError: (err) => toast.error(errorMessage(err)) },
-              )
-            }
-          />
-          {m.role === 'business' ? 'Approves large or sensitive requests' : 'Reviews requests'}
-        </label>
+        <div className="mt-2 ml-12 flex w-fit items-center gap-1 text-xs text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2">
+            <Checkbox
+              checked={m.canDecide}
+              disabled={decide.isPending}
+              onCheckedChange={(on) =>
+                decide.mutate(
+                  { id: m.id, canDecide: on === true },
+                  { onError: (err) => toast.error(errorMessage(err)) },
+                )
+              }
+            />
+            {m.role === 'business' ? 'Approver' : 'Lead developer'}
+          </label>
+          {m.role === 'business' ? (
+            <InfoTip about="approvers">
+              Says yes or no to large or sensitive requests before the work starts, never to their
+              own. Everyone in Business can ask for work without this.
+            </InfoTip>
+          ) : (
+            <InfoTip about="lead developers">
+              Decides on requests from Business and clients: accept, ask a question, set aside or
+              decline, and start the work. Owners always can. Reviewing code and tasks doesn’t need
+              this.
+            </InfoTip>
+          )}
+        </div>
       )}
       {choosing && m.role !== 'owner' && (
         <div id={panel}>

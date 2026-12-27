@@ -65,7 +65,7 @@ export function AiToolsPane() {
     <SettingsPane
       title="Your AI tools"
       description="Use Worklyn from your own Claude Code or another MCP tool."
-      info="It can work with tasks, goals, chats, reviews, memory and automations. Shipping, pushing, deleting, and team, security or connection settings stay here in Worklyn."
+      info="It can work with tasks, goals, requests, chats, reviews, memory and automations, and pick the AI. Shipping, pushing, deleting, and team, security or connection settings stay here in Worklyn."
       docs="ai-tools#what-it-can-do"
     >
       {setup ? (
