@@ -957,7 +957,7 @@ ipcMain.handle('page:reset', async (event, asked) => {
     title: 'Worklyn',
     message: email ? `Choose a new password for ${email}?` : 'Choose a new password for the owner?',
     detail:
-      'The account is then signed out everywhere, and AI tools connected with a token stop. Projects and data stay as they are.',
+      'This computer first asks for your password or PIN. The account is then signed out everywhere, and AI tools connected with a token stop. Projects and data stay as they are.',
     buttons: ['Choose a new password', 'Cancel'],
     defaultId: 1,
     cancelId: 1,

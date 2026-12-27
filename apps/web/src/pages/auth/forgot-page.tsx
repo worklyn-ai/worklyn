@@ -50,7 +50,8 @@ export function ForgotPage({ email, onBack }: { email: string; onBack: () => voi
             {here ? (
               <>
                 <p className="mt-1 text-muted-foreground">
-                  You can choose a new password now{email.trim() && ` for ${email.trim()}`}.
+                  You can choose a new password now{email.trim() && ` for ${email.trim()}`}. This
+                  computer asks for its own password or PIN first.
                 </p>
                 <Button size="sm" className="mt-3" disabled={busy} onClick={() => void reset()}>
                   {busy ? (

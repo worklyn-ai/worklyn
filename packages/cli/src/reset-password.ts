@@ -1,5 +1,11 @@
 import type { ResetHere } from '@worklyn/server';
 
+/** Why nothing was reset (D251). */
+export const notChecked = (why: 'no' | 'unable') =>
+  why === 'no'
+    ? 'This computer did not confirm that it is you. Nothing was changed.'
+    : 'This computer could not ask for your password, so nothing was changed. On Linux you can run it as root instead, with WORKLYN_DATA_DIR set to Worklyn’s folder.';
+
 /** What `worklyn reset-password` says (D250). The link's secret is after the #, as for setup. */
 export function resetText(
   result: ResetHere,

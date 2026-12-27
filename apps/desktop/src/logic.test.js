@@ -136,6 +136,8 @@ describe('a forgotten password (D250)', () => {
     expect(made('rst_x&evil=1')).toContain('did not work');
     expect(resetProblem({ kind: 'who', owners: ['a@example.com'] })).toContain('a@example.com');
     expect(resetProblem({ kind: 'old_data' })).toContain('older');
+    expect(resetProblem({ kind: 'not_you' })).toContain('Nothing was changed');
+    expect(resetProblem({ kind: 'cannot_ask' })).toContain('reset-password');
     expect(resetProblem(null)).toContain('did not work');
   });
 });

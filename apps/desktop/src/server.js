@@ -112,7 +112,8 @@ export async function resetOn(entry, email) {
     const child = spawn(node.path, [entry, 'reset-password', ...(email ? ['--', email] : [])], {
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       windowsHide: true,
-      timeout: 30_000,
+      // Time for the person to type their password when the computer asks (D251).
+      timeout: 5 * 60_000,
       env: { ...process.env, ...node.env, WORKLYN_DESKTOP: '1' },
     });
     child.once('message', resolve);

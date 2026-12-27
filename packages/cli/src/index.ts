@@ -33,7 +33,8 @@ import {
   statusCommand,
   uninstallSteps,
 } from './service.js';
-import { resetText } from './reset-password.js';
+import { checkPerson } from './pc-check.js';
+import { notChecked, resetText } from './reset-password.js';
 import { answerBusy, asSupervisedServer, superviseServer } from './supervise.js';
 import {
   clearStopRequest,
@@ -354,7 +355,11 @@ program
     const config = loadConfig();
     // For the desktop app: it asked the person already, and opens the page itself.
     if (process.env.WORKLYN_DESKTOP && process.send) {
-      const result = await resetHere(config, email ?? null).catch(() => ({ kind: 'failed' }));
+      const checked = await checkPerson({ terminal: false });
+      const result =
+        checked === 'no' || checked === 'unable'
+          ? { kind: checked === 'no' ? 'not_you' : 'cannot_ask' }
+          : await resetHere(config, email ?? null).catch(() => ({ kind: 'failed' }));
       process.send(result, () => process.disconnect());
       return;
     }
@@ -363,6 +368,20 @@ program
       console.error('Run this yourself in a terminal (with Docker: docker exec -it).');
       process.exitCode = 1;
       return;
+    }
+    const checked = await checkPerson({
+      terminal: true,
+      onAsk: () => console.log('\n  To be sure it is you, type the password of this computer.'),
+    });
+    if (checked === 'no' || checked === 'unable') {
+      console.error(`\n  ${notChecked(checked)}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    if (checked === 'none') {
+      console.log(
+        '\n  This computer has no password to ask for, so anyone who can use it can do this.',
+      );
     }
     const running = await runningOn(config.dataDir);
     const said = resetText(await resetHere(config, email ?? null), {
