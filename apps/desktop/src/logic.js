@@ -60,6 +60,12 @@ export function outsideOf(url) {
   return null;
 }
 
+const STORE_PAGE = 'https://apps.microsoft.com/detail/9PNKF557VF72';
+
+/** In the app from the Microsoft Store, Worklyn's page there opens in the Store itself (D240). */
+export const inStore = (url, store) =>
+  store && url === STORE_PAGE ? 'ms-windows-store://pdp/?productid=9PNKF557VF72' : url;
+
 /** A place inside Worklyn, from a page: a path, never another site. */
 export const isPlace = (path) =>
   typeof path === 'string' && path.length < 2000 && /^\/(?![/\\])/.test(path);

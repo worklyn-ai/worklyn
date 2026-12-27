@@ -1,9 +1,17 @@
-import { isNewerVersion, NPM_LATEST_URL, WORKLYN_VERSION } from '@worklyn/shared';
+import {
+  installKind,
+  isNewerVersion,
+  NPM_LATEST_URL,
+  STORE_LATEST_URL,
+  storeVersion,
+  WORKLYN_VERSION,
+} from '@worklyn/shared';
 
 /*
  * Is a newer Worklyn out? (D188) One small request to npm's public registry, at most every six
  * hours, with nothing about this server in it. WORKLYN_UPDATE_CHECK=off turns it off; tests
- * never make it.
+ * never make it. The app from the Microsoft Store asks the Store instead (D240): a version gets
+ * there later than npm, and until then there is nothing for its people to update to.
  */
 
 const EVERY_MS = 6 * 60 * 60_000;
@@ -17,18 +25,25 @@ export function updateCheckOff(env: NodeJS.ProcessEnv = process.env): boolean {
 let known: { at: number; latest: string | null } | null = null;
 let running: Promise<string | null> | null = null;
 
-/** The newest version on npm, or null when unknown (offline, turned off, or npm is down). */
+async function ask(fetchImpl: typeof fetch): Promise<string | null> {
+  const store = installKind(process.argv[1] ?? '', process.env) === 'store';
+  const res = await fetchImpl(store ? STORE_LATEST_URL : NPM_LATEST_URL, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) return null;
+  if (store) return storeVersion(await res.text());
+  const { version } = (await res.json()) as { version?: unknown };
+  return typeof version === 'string' ? version : null;
+}
+
+/** The newest version people can get, or null when unknown (offline, turned off, or no answer). */
 export function latestRelease(fetchImpl: typeof fetch = fetch): Promise<string | null> {
   if (updateCheckOff()) return Promise.resolve(null);
   if (known && Date.now() - known.at < EVERY_MS) return Promise.resolve(known.latest);
   running ??= (async () => {
     try {
-      const res = await fetchImpl(NPM_LATEST_URL, {
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      const body = res.ok ? ((await res.json()) as { version?: unknown }) : {};
-      const latest = typeof body.version === 'string' ? body.version : null;
+      const latest = await ask(fetchImpl);
       known = { at: Date.now(), latest };
       return latest;
     } catch {

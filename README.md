@@ -220,7 +220,7 @@ Configuration (environment variables):
 | `WORKLYN_KEEP_AWAKE`    | `true`       | `false` to let this computer sleep while agents work                                         |
 | `WORKLYN_BACKUPS`       | `true`       | `false` to stop the daily database copies in `<data>/backups`                                |
 | `WORKLYN_SUPERVISE`     | `true`       | `false` to not restart the server by itself after a crash                                    |
-| `WORKLYN_UPDATE_CHECK`  | `on`         | `off` to not ask npm (at most every 6 hours) whether a newer Worklyn is out                  |
+| `WORKLYN_UPDATE_CHECK`  | `on`         | `off` to not ask npm or the Microsoft Store (at most every 6 hours) for a newer Worklyn      |
 
 ## Coding AIs
 

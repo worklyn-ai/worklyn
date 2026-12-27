@@ -226,10 +226,12 @@ export const serverInfoSchema = z.object({
   networkUrls: z.array(z.string()),
   /** The worker install package can be downloaded from /download/worklyn.tgz. */
   workerPackage: z.boolean(),
-  /** A newer Worklyn on npm (D188), or null: this is the newest, or it isn't known. */
+  /** A newer Worklyn (D188, D240), or null: this is the newest, or it isn't known. */
   update: z.string().nullable(),
   /** How to update this server, for how it was started (npx, npm -g or from source). */
   updateSteps: z.string(),
+  /** Where a person gets the update (the Microsoft Store, the downloads), or null. */
+  updatePage: z.string().nullable(),
 });
 export type ServerInfo = z.infer<typeof serverInfoSchema>;
 

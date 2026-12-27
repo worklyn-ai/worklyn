@@ -25,6 +25,7 @@ import {
   isPlace,
   isWorkerToken,
   linkIn,
+  inStore,
   outsideOf,
   parseAddress,
 } from './logic.js';
@@ -448,7 +449,7 @@ const zoom = (contents, by) =>
 /** Pages stay on their own server; everything else opens where it belongs, or nowhere. */
 function guard(contents) {
   contents.setWindowOpenHandler(({ url }) => {
-    if (outsideOf(url)) void shell.openExternal(url);
+    if (outsideOf(url)) void shell.openExternal(inStore(url, STORE));
     return { action: 'deny' };
   });
   const leave = (event, url) => {

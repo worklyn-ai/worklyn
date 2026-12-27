@@ -3,6 +3,7 @@ import {
   afterCrash,
   boundsOn,
   goodNode,
+  inStore,
   isOwn,
   isPlace,
   linkIn,
@@ -65,6 +66,13 @@ describe('what may open where', () => {
     expect(outsideOf('vscode://file/C:/a.ts')).toBe('program');
     for (const bad of ['file:///C:/Windows/x.exe', 'ms-settings:', 'search-ms:x', 'nothing'])
       expect(outsideOf(bad)).toBeNull();
+  });
+
+  it("opens Worklyn's Store page in the Store, only in the app from there (D240)", () => {
+    const page = 'https://apps.microsoft.com/detail/9PNKF557VF72';
+    expect(inStore(page, true)).toBe('ms-windows-store://pdp/?productid=9PNKF557VF72');
+    expect(inStore(page, false)).toBe(page);
+    expect(inStore('https://example.com', true)).toBe('https://example.com');
   });
 
   it('takes only places inside Worklyn from a page', () => {

@@ -4,7 +4,13 @@ import { networkInterfaces } from 'node:os';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { installKind, updateSteps, WORKLYN_VERSION, type ServerInfo } from '@worklyn/shared';
+import {
+  installKind,
+  updatePage,
+  updateSteps,
+  WORKLYN_VERSION,
+  type ServerInfo,
+} from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { notFound } from '../http/errors.js';
 import { knownUpdate } from '../services/update-check.js';
@@ -38,6 +44,7 @@ export async function serverInfoRoutes(
     const address = app.server.address();
     const port = typeof address === 'object' && address ? address.port : null;
     const host = typeof address === 'object' && address ? address.address : '';
+    const kind = installKind(process.argv[1] ?? '', process.env);
     const onNetwork = host === '0.0.0.0' || host === '::' || host === '';
     return {
       version: WORKLYN_VERSION,
@@ -45,7 +52,8 @@ export async function serverInfoRoutes(
       networkUrls: port ? lanAddresses().map((ip) => `http://${ip}:${port}`) : [],
       workerPackage: Boolean(workerPackage && existsSync(workerPackage)),
       update: knownUpdate(),
-      updateSteps: updateSteps(installKind(process.argv[1] ?? '', process.env)),
+      updateSteps: updateSteps(kind),
+      updatePage: updatePage(kind),
     };
   });
 
