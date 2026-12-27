@@ -48,6 +48,7 @@ import { keepWidth, keptWidth } from './menu-width';
 import { Panes } from './panes';
 import { PlaceRouter } from './place';
 import { Pulse } from './pulse';
+import { RequestPulse } from './request-pulse';
 import { QuickAsk } from './quick-ask';
 import { DeskSearch } from './search';
 import { Sidebar } from './sidebar';
@@ -66,11 +67,12 @@ const JoinedGuide = lazy(async () => ({
 export function Desktop() {
   const { data: me, isPending } = useMe();
   const business = useBusinessView();
-  // The app has a terminal for people who build, and only while they are signed in.
-  const builds = !!me && !business;
+  // The app's terminal is on the person's own computer, so everyone has it (D247), but only
+  // while they are signed in.
+  const signedIn = !!me;
   useEffect(() => {
-    if (!isPending) appWindow?.builds?.(builds);
-  }, [builds, isPending]);
+    if (!isPending) appWindow?.builds?.(signedIn);
+  }, [signedIn, isPending]);
   if (!me) {
     return (
       <div className="h-full overflow-y-auto">
@@ -314,7 +316,7 @@ function Workspace({ userId, business }: { userId: string; business: boolean }) 
           onGo={(path, how) => setDesk((d) => go(d, d.front, path, how))}
           onStep={(by) => setDesk((d) => step(d, d.front, by))}
         >
-          {business ? <div className="h-2 shrink-0" /> : <Pulse />}
+          {business ? <RequestPulse /> : <Pulse />}
         </PlaceRouter>
         <SeeingBar />
       </div>

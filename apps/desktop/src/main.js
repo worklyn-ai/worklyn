@@ -154,7 +154,7 @@ function showStart(state) {
   clearTimeout(retry);
   clearTimeout(slow);
   if (!win) return;
-  setBuilds(false);
+  setHasTerminal(false);
   void win.loadFile(START, {
     query: {
       state,
@@ -415,7 +415,7 @@ const places = () =>
 async function connect(to, path = null) {
   clearTimeout(slow);
   origin = to;
-  setBuilds(false);
+  setHasTerminal(false);
   desk = await hasDesk(to);
   dropQuick();
   await drawn;
@@ -490,7 +490,7 @@ function guard(contents) {
     altAlone = key.key === 'Alt' && !key.control && !key.shift;
     const k = key.key.toLowerCase();
     if (key.control && key.code === 'Backquote' && contents === win?.webContents) {
-      if (!builds) return;
+      if (!hasTerminal) return;
       if (key.shift) terminal.start({});
       toggleTerminal();
     } else if (k === 'f10' && contents === win?.webContents) openMenu();
@@ -653,18 +653,18 @@ function onCover(px) {
   win.webContents.send('below', px);
 }
 
-/** People who build have a terminal, on the desktop's screens. The page says who is there. */
-let builds = false;
+/** Whoever is signed in has a terminal, on the desktop's screens. The page says so (D247). */
+let hasTerminal = false;
 let wasOpen = false;
-function setBuilds(yes) {
-  if (builds === yes) return;
-  builds = yes;
+function setHasTerminal(yes) {
+  if (hasTerminal === yes) return;
+  hasTerminal = yes;
   if (!yes) {
     wasOpen = terminal.shown;
     terminal.hide();
   } else if (wasOpen) terminal.show();
 }
-const toggleTerminal = () => builds && terminal.toggle();
+const toggleTerminal = () => hasTerminal && terminal.toggle();
 
 /** The menu as it is now, for the window or for the screens that draw it themselves. */
 function menuNow() {
@@ -685,7 +685,7 @@ function menuNow() {
       log: () => showLog(),
       about: () => void about(),
     },
-    { connected, builds, desk: connected && new URL(url).pathname === '/desktop' },
+    { connected, terminal: hasTerminal, desk: connected && new URL(url).pathname === '/desktop' },
   );
 }
 function openMenu() {
@@ -954,10 +954,10 @@ const byHand = (event) =>
 ipcMain.on('page:builds', (event, yes) => {
   if (!fromPage(event) || event.sender !== win?.webContents) return;
   win.webContents.send('below', below);
-  setBuilds(yes === true);
+  setHasTerminal(yes === true);
 });
 ipcMain.on('page:terminal', (event, project) => {
-  if (!builds || !byHand(event)) return;
+  if (!hasTerminal || !byHand(event)) return;
   if (!project) return toggleTerminal();
   void terminal.startIn({
     key: `${origin} ${String(project.id).slice(0, 80)}`,

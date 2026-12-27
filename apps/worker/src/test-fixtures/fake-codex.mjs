@@ -26,28 +26,73 @@ if (args[0] === 'debug' && args[1] === 'models') {
   console.log(JSON.stringify({ models: [...models, m('o9-mini', 'O9 Mini', 'list')] }));
   process.exit(0);
 }
-// Its app server: the plan's limits (D199), after its own greeting.
+// Its app server: an answer as it is written (D247), or the plan's limits (D199).
 if (args[0] === 'app-server') {
-  let sent = '';
-  for await (const chunk of process.stdin) {
-    sent += chunk;
-    if (!sent.includes('account/rateLimits/read')) continue;
-    out({ id: 1, result: { userAgent: 'fake' } });
-    out({ method: 'log', params: {} });
-    if (process.env.FAKE_CODEX_LIMITS_ERROR) {
-      out({ id: 2, error: { code: -32600, message: process.env.FAKE_CODEX_LIMITS_ERROR } });
+  if (process.env.FAKE_CODEX_OLD) process.exit(2);
+  const { createInterface } = await import('node:readline');
+  const say = (method, params) => out({ method, params });
+  const item = (it) => say('item/completed', { threadId: 'thread-1', item: it });
+  let settings = {};
+  let limits = false;
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, method, params } = JSON.parse(line);
+    if (method === 'account/rateLimits/read') limits = true;
+    if (limits) {
+      sendLimits();
       continue;
     }
-    const window = (usedPercent, windowDurationMins) => ({
-      usedPercent,
-      windowDurationMins,
-      resetsAt: 4070931600,
+    if (method === 'initialize') out({ id, result: { userAgent: 'fake' } });
+    if (method === 'thread/resume' && params.threadId !== 'thread-1')
+      out({ id, error: { code: -32600, message: 'no rollout found' } });
+    else if (method === 'thread/start' || method === 'thread/resume') {
+      settings = params;
+      out({ id, result: { thread: { id: 'thread-1' } } });
+    }
+    if (method !== 'turn/start') continue;
+    out({ id, result: { turn: { id: 'turn-1' } } });
+    // It asks to be allowed more; the answer has to be no.
+    out({ id: 77, method: 'item/commandExecution/requestApproval', params: {} });
+    item({
+      type: 'commandExecution',
+      id: 'c1',
+      command: "bash -lc 'ls -la'",
+      aggregatedOutput: 'README.md\n',
+      exitCode: 0,
+      status: 'completed',
     });
-    const codex = { limitName: null, primary: window(2, 300), secondary: window(0, 10080) };
-    const mini = { limitName: 'Mini', primary: window(130, 1440), secondary: null };
-    out({ id: 2, result: { rateLimits: codex, rateLimitsByLimitId: { codex, mini } } });
+    if (process.env.FAKE_FAIL_REASON) {
+      const error = { message: process.env.FAKE_FAIL_REASON };
+      say('turn/completed', { turn: { id: 'turn-1', status: 'failed', error } });
+      continue;
+    }
+    const text = `Live: sandbox=${settings.sandbox} ask=${settings.approvalPolicy} model=${settings.model ?? 'default'} effort=${params.effort ?? 'default'} resumed=${settings.threadId ?? 'no'} prompt=${params.input[0].text.includes('# Your task') ? 'yes' : 'no'}`;
+    for (const delta of [text.slice(0, 6), text.slice(6)]) {
+      say('item/agentMessage/delta', { threadId: 'thread-1', itemId: 'm1', delta });
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    item({ type: 'agentMessage', id: 'm1', text });
+    const total = { inputTokens: 1200, outputTokens: 90 };
+    say('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total } });
+    say('turn/completed', { turn: { id: 'turn-1', status: 'completed', error: null } });
+    // Slow to close, like the real one.
+    await new Promise((r) => setTimeout(r, 3_000));
   }
   process.exit(0);
+}
+function sendLimits() {
+  out({ method: 'log', params: {} });
+  if (process.env.FAKE_CODEX_LIMITS_ERROR) {
+    out({ id: 2, error: { code: -32600, message: process.env.FAKE_CODEX_LIMITS_ERROR } });
+    return;
+  }
+  const window = (usedPercent, windowDurationMins) => ({
+    usedPercent,
+    windowDurationMins,
+    resetsAt: 4070931600,
+  });
+  const codex = { limitName: null, primary: window(2, 300), secondary: window(0, 10080) };
+  const mini = { limitName: 'Mini', primary: window(130, 1440), secondary: null };
+  out({ id: 2, result: { rateLimits: codex, rateLimitsByLimitId: { codex, mini } } });
 }
 if (args[0] !== 'exec' || !args.includes('--json') || args.at(-1) !== '-') {
   console.error(`unexpected arguments: ${args.join(' ')}`);

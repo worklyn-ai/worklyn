@@ -11,7 +11,7 @@ interface AppWindow {
   /** Show a place in the main window. */
   open: (path: string) => void;
   hideQuick: () => void;
-  /** Whether this person builds here: they have a terminal. An older app has none of these. */
+  /** Whether someone is signed in: they have a terminal (D247). An older app has none of these. */
   builds?: (yes: boolean) => void;
   /** Open a terminal; for a project, in its folder on this computer. */
   terminal?: (project?: { id: string; name: string; folder: string | null }) => void;

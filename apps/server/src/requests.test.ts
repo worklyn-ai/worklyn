@@ -1452,6 +1452,32 @@ describe('requests', () => {
     });
   });
 
+  it('deletes a draft and keeps its chat, but not one that was sent (D247)', async () => {
+    const mina = await join('business', 'Mina');
+    const lee = await join('business', 'Lee');
+    const drafts = () => get<DraftListItem[]>('/api/request-drafts', mina.cookie);
+    const remove = (id: string, as: string) => call('DELETE', `/api/request-drafts/${id}`, as);
+    const first = await talk(mina.cookie, drawn('<h1>One</h1>'));
+    const second = await talk(mina.cookie, drawn('<h1>Two</h1>'), first.id);
+    const { id } = second.message.draft!;
+    for (const other of [lee.cookie, owner]) expect((await remove(id, other)).statusCode).toBe(404);
+    expect((await remove(id, mina.cookie)).statusCode).toBe(204);
+    // Its earlier version too, or that one would take its place.
+    expect(await drafts()).toEqual([]);
+    const chat = await get<ConversationDetail>(`/api/conversations/${first.id}`, mina.cookie);
+    expect(chat.messages).toHaveLength(4);
+    expect(chat.messages.some((m) => m.draft)).toBe(false);
+
+    const again = await talk(mina.cookie, drawn('<h1>Three</h1>'), first.id);
+    const kept = again.message.draft!.id;
+    await call('POST', `/api/request-drafts/${kept}/confirm`, mina.cookie, {});
+    const r = await send(mina.cookie, {}, first.id);
+    const refused = await remove(kept, mina.cookie);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain(`R-${r.number}`);
+    expect(await drafts()).toHaveLength(1);
+  });
+
   it('lists my drafts, and keeps how I want to ask and hear', async () => {
     const mina = await join('business', 'Mina');
     const lee = await join('business', 'Lee');

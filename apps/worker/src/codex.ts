@@ -19,6 +19,7 @@ import {
   type AgentRunResult,
   type Json,
 } from './agent-process.js';
+import { answerLive } from './codex-live.js';
 
 /* ---------- codex exec --json → RuntimeEvent (D96) ---------- */
 
@@ -146,7 +147,9 @@ export function codexParser(cwd: string, model: string | null = null) {
       } catch {
         return line.trim() ? [{ type: 'log', level: 'info', text: clip(line, MAX_PREVIEW) }] : [];
       }
-      if (!isObj(msg)) return [];
+      return isObj(msg) ? this.message(msg) : [];
+    },
+    message(msg: Json): RuntimeEvent[] {
       const item = isObj(msg.item) ? msg.item : null;
       switch (msg.type) {
         case 'thread.started':
@@ -265,6 +268,13 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
     });
   }
   const model = input.model && MODEL_ID.test(input.model) ? input.model : null;
+  const env = agentEnv(process.env, { ...input.env, ...mcp.env }, 'codex');
+  // An answer someone waits for shows as it is written; an older Codex tells it at the end.
+  if (input.readOnly && input.onPartial) {
+    const parser = codexParser(input.cwd, model);
+    const answer = await answerLive(input, { configArgs: mcp.args, env, model, parser });
+    if (answer) return answer;
+  }
   const args = [
     'exec',
     '--json',
@@ -289,7 +299,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
     command: input.command,
     args,
     cwd: input.cwd,
-    env: agentEnv(process.env, { ...input.env, ...mcp.env }, 'codex'),
+    env,
     stdin: input.prompt,
     signal: input.signal,
     background: input.background ?? false,
@@ -299,6 +309,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
         input.onEvent(event);
       }
     },
+    answered: () => !!input.readOnly && done !== null,
     onClose: (code, stderr) => {
       const result = done as RuntimeEvent | null;
       if (result?.type === 'done') {

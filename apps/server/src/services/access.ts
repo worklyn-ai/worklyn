@@ -387,6 +387,7 @@ const BUSINESS_ROUTES = new Set([
   'GET /api/request-projects',
   'GET /api/request-drafts',
   'GET /api/request-drafts/:id',
+  'DELETE /api/request-drafts/:id',
   'POST /api/request-drafts/:id/confirm',
   // Open to anyone with the link, signed in or not.
   'GET /api/invites/:token',

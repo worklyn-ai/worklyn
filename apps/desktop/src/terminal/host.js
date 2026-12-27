@@ -56,9 +56,12 @@ function open({ id, file, args, cwd, env, cols, rows }) {
   }
   const it = { shell, file, text: '', timer: null, waiting: 0, paused: false };
   shells.set(id, it);
+  // What comes first goes out at once, so typing feels direct; what follows within a moment
+  // goes together, so much output doesn't become many messages.
   const flush = () => {
     it.timer = null;
     if (!it.text) return;
+    it.timer = setTimeout(flush, 5);
     it.waiting += it.text.length;
     send({ type: 'data', id, text: it.text });
     it.text = '';
@@ -69,11 +72,12 @@ function open({ id, file, args, cwd, env, cols, rows }) {
   };
   shell.onData((text) => {
     it.text += text;
-    it.timer ??= setTimeout(flush, 5);
+    if (!it.timer) flush();
   });
   shell.onExit(({ exitCode }) => {
     clearTimeout(it.timer);
     flush();
+    clearTimeout(it.timer);
     shells.delete(id);
     send({ type: 'exit', id, code: exitCode });
   });

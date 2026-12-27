@@ -101,10 +101,7 @@ export async function probeEngines(
         : id === 'codex'
           ? !!help?.includes('--json')
           : !!help?.includes(id === 'copilot' ? '--output-format' : 'stream-json');
-    const streams =
-      id === 'claude'
-        ? !!help?.includes('--include-partial-messages')
-        : id === 'gemini' || id === 'copilot';
+    const streams = id === 'claude' ? !!help?.includes('--include-partial-messages') : true;
     const account = usable
       ? await readEngineAccount(id, accountsFrom.env, accountsFrom.home)
       : null;

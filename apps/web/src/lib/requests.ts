@@ -133,6 +133,19 @@ export function useConfirmDraft() {
   });
 }
 
+/** The draft with its earlier versions; its chat stays (D247). */
+export function useDeleteDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>('DELETE', `/api/request-drafts/${id}`),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['conversations', 'detail'] }),
+        qc.invalidateQueries({ queryKey: ['conversations', 'drafts'] }),
+      ]),
+  });
+}
+
 /** My drafts, one per chat (D220). */
 export function useDrafts() {
   return useQuery({

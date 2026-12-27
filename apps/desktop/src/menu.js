@@ -14,7 +14,7 @@ const KEYS = {
 /**
  * @param on what to do: press(key), and one function per other entry
  * @param is what is there now: desk (the desktop's screens), connected (any Worklyn at all),
- *   builds (someone who builds, who has a terminal)
+ *   terminal (someone is signed in, so the terminal can open)
  */
 export function menuOf(on, is) {
   // Shown only: the screens or the window itself listen for the keys.
@@ -59,8 +59,8 @@ export function menuOf(on, is) {
       label: 'View',
       submenu: [
         press('Side menu', 'Ctrl+B', 'sidebar'),
-        press('Today', 'Ctrl+J', 'today'),
-        item('Terminal', 'Ctrl+`', on.terminal, is.builds),
+        press('Bottom bar', 'Ctrl+J', 'today'),
+        item('Terminal', 'Ctrl+`', on.terminal, is.terminal),
         line,
         press('Back', 'Alt+Left', 'back'),
         press('Forward', 'Alt+Right', 'forward'),

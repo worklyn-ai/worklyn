@@ -241,7 +241,7 @@ describe('coding AIs beyond Claude Code (D96)', () => {
       );
       const reply = answered.messages.at(-1)!;
       // Answers can only read: Codex's read-only sandbox.
-      expect(reply.content).toContain('sandbox=read-only model=gpt-6-luna');
+      expect(reply.content).toContain('sandbox=read-only ask=never model=gpt-6-luna');
       expect(reply.run).toMatchObject({ engine: 'codex', model: 'gpt-6-luna' });
 
       // The next question uses the same AI without saying so again.

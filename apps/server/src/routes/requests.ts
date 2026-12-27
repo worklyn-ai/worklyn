@@ -22,6 +22,7 @@ import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import {
   confirmDraft,
+  deleteDraft,
   draftPage,
   draftPolicy,
   listDrafts,
@@ -128,6 +129,11 @@ export async function requestRoutes(
       .header('Cache-Control', 'private, no-store')
       .type('text/html; charset=utf-8')
       .send(draftPage(draft, nonce));
+  });
+
+  app.delete<IdParams>('/api/request-drafts/:id', async (request, reply) => {
+    await deleteDraft(requireScope(request, db), bus, request.params.id);
+    return reply.code(204).send();
   });
 
   app.post<IdParams>('/api/request-drafts/:id/confirm', async (request, reply) => {
