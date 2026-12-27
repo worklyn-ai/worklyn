@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { installKind, isNewerVersion, updateSteps } from './update.js';
+import {
+  installKind,
+  isNewerVersion,
+  RELEASE_PAGE,
+  STORE_PAGE,
+  storeVersion,
+  updatePage,
+  updateSteps,
+} from './update.js';
 
 describe('is a newer Worklyn out? (D188)', () => {
   it('compares x.y.z releases', () => {
@@ -16,6 +24,26 @@ describe('is a newer Worklyn out? (D188)', () => {
     expect(isNewerVersion('0.1.1-beta.2', '0.1.1')).toBe(false);
     expect(isNewerVersion('latest', '0.1.1')).toBe(false);
     expect(isNewerVersion('', '0.1.1')).toBe(false);
+  });
+
+  it('reads the newest version in the Microsoft Store (D240)', () => {
+    const catalog = (...versions: string[]) =>
+      JSON.stringify({
+        Packages: versions.map((v) => ({ PackageFullName: `HunSocheat.Worklyn_${v}_x64__abc` })),
+      });
+    expect(storeVersion(catalog('1.4.6.0'))).toBe('0.4.6');
+    expect(storeVersion(catalog('1.4.9.0', '1.4.10.0', '1.4.9.0'))).toBe('0.4.10');
+    expect(storeVersion(catalog('2.0.0.0'))).toBe('1.0.0');
+    expect(storeVersion(catalog())).toBeNull();
+    expect(storeVersion('<html>')).toBeNull();
+  });
+
+  it('has a page to open for the apps people install by hand', () => {
+    expect(updatePage('store')).toBe(STORE_PAGE);
+    expect(updatePage('app')).toBe(RELEASE_PAGE);
+    expect(updatePage('linux')).toBe(RELEASE_PAGE);
+    for (const kind of ['npx', 'global', 'source', 'docker'] as const)
+      expect(updatePage(kind)).toBeNull();
   });
 
   it('gives the update command for how it was started', () => {

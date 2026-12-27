@@ -1,3 +1,4 @@
+import { brandSchema } from './look.js';
 import { z } from 'zod';
 import { signInSchema } from './protocol.js';
 import { BRANCH } from './git.js';
@@ -73,7 +74,7 @@ export const meSchema = z.object({
     name: z.string(),
     email: z.string(),
     role: userRoleSchema,
-    /** Reviews requests (a member), or approves large ones (Business) (D218). */
+    /** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
     canDecide: z.boolean(),
     /** The profile photo, or null to show initials (D93). */
     avatarUrl: z.string().nullable(),
@@ -110,6 +111,29 @@ export const passwordChangeSchema = z
     message: 'Use a different password from your current one',
   });
 export type PasswordChange = z.input<typeof passwordChangeSchema>;
+
+/* ---------- A forgotten password (D250) ---------- */
+
+/** An owner makes a link for a teammate, with their own password. */
+export const passwordResetInputSchema = z.object({
+  password: z.string().min(1, 'Required').max(200),
+});
+/** Returned once; the token goes after the # of a link. */
+export interface CreatedPasswordReset {
+  token: string;
+  expiresAt: string;
+}
+const resetTokenSchema = z.string().regex(/^rst_[\w-]{20,100}$/, 'This link is not complete');
+export const passwordResetTokenSchema = z.object({ token: resetTokenSchema });
+export interface PasswordResetPreview {
+  name: string;
+  email: string;
+  organizationName: string;
+}
+export const passwordResetUseSchema = z.object({
+  token: resetTokenSchema,
+  password: passwordSchema,
+});
 
 /* ---------- Local projects (D67) ---------- */
 
@@ -226,10 +250,12 @@ export const serverInfoSchema = z.object({
   networkUrls: z.array(z.string()),
   /** The worker install package can be downloaded from /download/worklyn.tgz. */
   workerPackage: z.boolean(),
-  /** A newer Worklyn on npm (D188), or null: this is the newest, or it isn't known. */
+  /** A newer Worklyn (D188, D240), or null: this is the newest, or it isn't known. */
   update: z.string().nullable(),
   /** How to update this server, for how it was started (npx, npm -g or from source). */
   updateSteps: z.string(),
+  /** Where a person gets the update (the Microsoft Store, the downloads), or null. */
+  updatePage: z.string().nullable(),
 });
 export type ServerInfo = z.infer<typeof serverInfoSchema>;
 
@@ -240,7 +266,7 @@ export const teamMemberSchema = z.object({
   name: z.string(),
   email: z.string(),
   role: userRoleSchema,
-  /** Reviews requests (a member), or approves large ones (Business) (D218). */
+  /** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
   canDecide: z.boolean(),
   avatarUrl: z.string().nullable(),
   /** A client's company (D224). */
@@ -435,6 +461,8 @@ export const projectInputSchema = z.object({
    * work starts (task, chat, goal and automation pickers, filters, the project cards).
    */
   referenceOnly: z.boolean().default(false),
+  /** The short brand guide (D248) every agent and every draft keeps to; null = none. */
+  brand: brandSchema.nullable().default(null),
 });
 export type ProjectInput = z.input<typeof projectInputSchema>;
 
@@ -584,6 +612,7 @@ export const projectSchema = z.object({
   references: z.array(z.string()),
   /** Only read by other projects' agents (D164). */
   referenceOnly: z.boolean(),
+  brand: brandSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

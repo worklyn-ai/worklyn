@@ -45,6 +45,8 @@ if (location.protocol === 'file:') {
     // The list itself stays in the app: a page only asks to open it, at a place in the window.
     workspaces: (x, y) => ipcRenderer.send('page:workspaces', Number(x), Number(y)),
     lend: (token) => ipcRenderer.invoke('page:lend', String(token)),
+    canReset: () => ipcRenderer.invoke('page:can-reset'),
+    reset: (email) => ipcRenderer.invoke('page:reset', String(email)),
     hideQuick: () => ipcRenderer.send('page:hide-quick'),
     onOpen: (go) => {
       const on = (_event, path) => go(path);

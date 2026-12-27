@@ -1,3 +1,5 @@
+import { WorkRequestLinks } from '@/components/requests/work-request';
+import { ProjectName } from '@/components/projects/project-mark';
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'motion/react';
 import {
@@ -5,7 +7,6 @@ import {
   Coins,
   Cpu,
   FileDiff,
-  FolderGit2,
   GitBranch,
   GitCommitHorizontal,
   GitMerge,
@@ -320,7 +321,10 @@ export function TaskDetailPage() {
             </p>
           )}
           <div className={cn('flex flex-wrap gap-y-2', desk ? 'mt-1.5 gap-x-4' : 'mt-3 gap-x-5')}>
-            <Meta icon={FolderGit2}>{t.projectName}</Meta>
+            <span className="text-xs text-muted-foreground">
+              <ProjectName id={t.projectId} name={t.projectName} />
+            </span>
+            <WorkRequestLinks {...(t.goalId ? { goalId: t.goalId } : { taskId: t.id })} />
             {t.goalId && (
               <Link to={`/goals/${t.goalId}`} className="hover:text-foreground">
                 <Meta icon={Target}>Part of a goal</Meta>
@@ -492,7 +496,11 @@ export function TaskDetailPage() {
                 }
               >
                 <GitMerge className="h-3.5 w-3.5" />
-                {t.goalId ? 'Accept & merge' : 'Accept'}
+                {t.status === 'merge_conflict'
+                  ? 'Let the agent settle it'
+                  : t.goalId
+                    ? 'Accept & merge'
+                    : 'Accept'}
               </Button>
             )}
           {t.kind === 'work' && !t.goalId && (

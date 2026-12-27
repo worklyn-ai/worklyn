@@ -1,3 +1,4 @@
+import { ProjectName, projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, Target, Plus } from 'lucide-react';
@@ -14,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Pager } from '@/components/ui/pager';
 import { Pick } from '@/components/ui/select';
 import { errorMessage } from '@/lib/api';
-import { useGoals, useWorkProjects } from '@/lib/queries';
+import { useGoalPage, useWorkProjects } from '@/lib/queries';
 import { ListLoading } from '@/components/ui/loading';
 import { useListView, ViewSwitch } from '@/components/ui/view-switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -64,7 +65,6 @@ function AgentStack({ tasks }: { tasks: Task[] }) {
 }
 
 export function GoalsPage() {
-  const goals = useGoals();
   const projects = useWorkProjects();
   const [open, setOpen] = useState(false);
   const hasProjects = (projects.data?.length ?? 0) > 0;
@@ -74,7 +74,11 @@ export function GoalsPage() {
   const projectId = params.get('project') ?? '';
   // Ten goals at a time (D84).
   const [page, setPage] = useState(0);
-  const all = (goals.data ?? []).filter((g) => !projectId || g.projectId === projectId);
+  const goals = useGoalPage({ page, pageSize: GOALS_PER_PAGE, projectId });
+  const total = goals.data?.total ?? 0;
+  // The last goal of the last page was deleted: go to the page that is still there.
+  const last = Math.max(0, Math.ceil(total / GOALS_PER_PAGE) - 1);
+  if (goals.data && !goals.isPlaceholderData && page > last) setPage(last);
   const pickProject = (id: string) => {
     setPage(0);
     setParams(
@@ -87,7 +91,8 @@ export function GoalsPage() {
       { replace: true },
     );
   };
-  const shown = all.slice(page * GOALS_PER_PAGE, (page + 1) * GOALS_PER_PAGE);
+  const shown = goals.data?.items ?? [];
+  const any = total > 0 || !!projectId;
   // Cards (default) or a list, remembered in this browser.
   const [view, pickView] = useListView('worklyn.goalsView', 'cards');
 
@@ -101,16 +106,14 @@ export function GoalsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {(goals.data?.length ?? 0) > 0 && (
-            <ViewSwitch value={view} onChange={pickView} label="Show goals as" />
-          )}
-          {(projects.data?.length ?? 0) > 1 && (goals.data?.length ?? 0) > 0 && (
+          {any && <ViewSwitch value={view} onChange={pickView} label="Show goals as" />}
+          {(projects.data?.length ?? 0) > 1 && any && (
             <Pick
               value={projectId}
               onChange={pickProject}
               options={[
                 { value: '', label: 'All projects' },
-                ...(projects.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+                ...(projects.data ?? []).map((p) => projectOption(p)),
               ]}
               aria-label="Project"
               className={projectId ? 'w-44 border-primary/50' : 'w-44'}
@@ -129,7 +132,7 @@ export function GoalsPage() {
         <ListLoading rows={3} />
       ) : goals.isError ? (
         <p className="text-sm text-destructive">{errorMessage(goals.error)}</p>
-      ) : goals.data.length === 0 ? (
+      ) : !any ? (
         <SpotlightCard className="flex flex-col items-center gap-4 px-6 py-20 text-center">
           <EmptyMark icon={Target} />
           <div>
@@ -149,7 +152,7 @@ export function GoalsPage() {
             </Button>
           )}
         </SpotlightCard>
-      ) : all.length === 0 ? (
+      ) : total === 0 ? (
         <SpotlightCard className="flex flex-col items-center gap-3 px-6 py-14 text-center text-sm text-muted-foreground">
           No goals in this project yet.
           <Button variant="outline" size="sm" onClick={() => pickProject('')}>
@@ -168,7 +171,7 @@ export function GoalsPage() {
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{g.title}</div>
                 <div className="truncate text-xs text-muted-foreground">
-                  {g.projectName} · {timeAgo(g.updatedAt)}
+                  <ProjectName id={g.projectId} name={g.projectName} /> · {timeAgo(g.updatedAt)}
                 </div>
               </div>
               {members.length > 1 && (
@@ -208,7 +211,8 @@ export function GoalsPage() {
                       <GoalStatusBadge status={g.status} />
                       <div className="mt-2 truncate text-base font-semibold">{g.title}</div>
                       <div className="text-xs text-muted-foreground">
-                        {g.projectName} · {timeAgo(g.updatedAt)}
+                        <ProjectName id={g.projectId} name={g.projectName} /> ·{' '}
+                        {timeAgo(g.updatedAt)}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
@@ -238,7 +242,13 @@ export function GoalsPage() {
           ))}
         </div>
       )}
-      <Pager page={page} pageSize={GOALS_PER_PAGE} total={all.length} onPage={setPage} />
+      <Pager
+        page={page}
+        pageSize={GOALS_PER_PAGE}
+        total={total}
+        onPage={setPage}
+        busy={goals.isPlaceholderData}
+      />
 
       <NewGoalSheet open={open} onOpenChange={setOpen} />
     </div>

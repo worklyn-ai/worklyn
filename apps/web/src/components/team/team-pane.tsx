@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Eye, FolderGit2, Link2, Loader2, UserMinus, X } from 'lucide-react';
+import { Eye, FolderGit2, KeyRound, Link2, Loader2, UserMinus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BUSINESS_MESSAGES,
@@ -17,7 +17,6 @@ import { Pick } from '@/components/ui/select';
 import { InfoTip } from '@/components/ui/info-tip';
 import { Input } from '@/components/ui/input';
 import { SettingsPane } from '@/components/settings/settings-row';
-import { appWindow } from '@/lib/app-window';
 import { errorMessage } from '@/lib/api';
 import { seeAs } from '@/lib/see-as';
 import {
@@ -34,10 +33,12 @@ import {
   useShareableOrigin,
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { CopyLink, OnlyHere } from './copy-link';
+import { ResetLink } from './reset-link';
 import { accessLabel, MemberProjects, ProjectChoice } from './project-access';
 import { Shimmer } from '@/components/ui/loading';
 import { UserAvatar } from '@/components/user-avatar';
-import { copyText } from '@/lib/clipboard';
+import { Pager, usePages } from '@/components/ui/pager';
 
 export const ROLE_LABEL: Record<UserRole, string> = {
   owner: 'Owner',
@@ -88,30 +89,6 @@ function RolePicker({
   );
 }
 
-function CopyLink({ link }: { link: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      if (!(await copyText(link))) throw new Error('not copied');
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error('Could not copy. Select the link and copy it manually.');
-    }
-  };
-  return (
-    <div className="flex items-center gap-2 rounded-xl border bg-background/60 p-1.5 pl-3">
-      <span className="min-w-0 flex-1 truncate font-mono text-[12px]" title={link}>
-        {link}
-      </span>
-      <Button size="sm" variant="outline" onClick={() => void copy()}>
-        {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-        {copied ? 'Copied' : 'Copy'}
-      </Button>
-    </div>
-  );
-}
-
 function InviteBlock({ companies }: { companies: string[] }) {
   const create = useCreateInvite();
   const [role, setRole] = useState<UserRole>('member');
@@ -128,9 +105,8 @@ function InviteBlock({ companies }: { companies: string[] }) {
       : role !== 'owner' && chosen?.length === 0
         ? 'Tick at least one project'
         : undefined;
-  const { origin, local, reachable } = useShareableOrigin();
+  const { origin } = useShareableOrigin();
   const link = created ? `${origin}/invite/${created.token}` : null;
-  const localOnly = local || !reachable;
 
   return (
     <section className="rounded-xl border p-4">
@@ -230,12 +206,7 @@ function InviteBlock({ companies }: { companies: string[] }) {
                   ? 'an owner'
                   : `${created?.invite.role === 'client' ? `a client from ${created.invite.client}` : created?.invite.role === 'business' ? 'a business teammate' : 'a member'} (${accessLabel(created?.invite.projectIds, total).toLowerCase()})`}
                 .
-                {localOnly &&
-                  (reachable
-                    ? ' This link uses localhost, which only works on this PC: open Worklyn by its network address and create the link there.'
-                    : appWindow
-                      ? ' Others can only open it once you let them: right-click the Worklyn icon near the clock and choose “Teammates can open it”. Then create the link again.'
-                      : ' Others can only open it once Worklyn listens on the network: restart it with WORKLYN_HOST=0.0.0.0 and allow it through the firewall.')}
+                <OnlyHere />
               </p>
             </div>
           </motion.div>
@@ -247,7 +218,8 @@ function InviteBlock({ companies }: { companies: string[] }) {
 
 const RoleBadge = ({ m }: { m: TeamMember }) => (
   <span className="max-w-48 truncate rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground">
-    {ROLE_LABEL[m.role]}
+    {m.role === 'member' && m.canDecide ? 'Lead developer' : ROLE_LABEL[m.role]}
+    {m.role === 'business' && m.canDecide && ' · Approver'}
     {m.client && ` · ${m.client}`}
   </span>
 );
@@ -258,6 +230,7 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
   const [confirming, setConfirming] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [toBusiness, setToBusiness] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const decide = useSetMemberDecides();
   const change = (role: UserRole) =>
     setRole.mutate(
@@ -321,6 +294,19 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
                 onChange={(role) => (role === 'business' ? setToBusiness(true) : change(role))}
               />
             )}
+            {m.role !== 'owner' && (
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8 text-muted-foreground"
+                aria-label={`Reset the password of ${m.name}`}
+                title="Reset password"
+                aria-expanded={resetting}
+                onClick={() => setResetting((v) => !v)}
+              >
+                <KeyRound className="h-4 w-4" />
+              </Button>
+            )}
             {confirming ? (
               <div className="flex gap-1">
                 <Button
@@ -362,6 +348,7 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
           <RoleBadge m={m} />
         )}
       </div>
+      {resetting && m.role !== 'owner' && <ResetLink m={m} onDone={() => setResetting(false)} />}
       {toBusiness && (
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/20 p-3 text-xs">
           <span className="min-w-0 flex-1 basis-60">
@@ -376,19 +363,33 @@ function MemberRow({ m, isMe, canManage }: { m: TeamMember; isMe: boolean; canMa
         </div>
       )}
       {canManage && m.role !== 'owner' && m.role !== 'client' && (
-        <label className="mt-2 ml-12 flex w-fit cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-          <Checkbox
-            checked={m.canDecide}
-            disabled={decide.isPending}
-            onCheckedChange={(on) =>
-              decide.mutate(
-                { id: m.id, canDecide: on === true },
-                { onError: (err) => toast.error(errorMessage(err)) },
-              )
-            }
-          />
-          {m.role === 'business' ? 'Approves large or sensitive requests' : 'Reviews requests'}
-        </label>
+        <div className="mt-2 ml-12 flex w-fit items-center gap-1 text-xs text-muted-foreground">
+          <label className="flex cursor-pointer items-center gap-2">
+            <Checkbox
+              checked={m.canDecide}
+              disabled={decide.isPending}
+              onCheckedChange={(on) =>
+                decide.mutate(
+                  { id: m.id, canDecide: on === true },
+                  { onError: (err) => toast.error(errorMessage(err)) },
+                )
+              }
+            />
+            {m.role === 'business' ? 'Approver' : 'Lead developer'}
+          </label>
+          {m.role === 'business' ? (
+            <InfoTip about="approvers">
+              Says yes or no to large or sensitive requests before the work starts, never to their
+              own. Everyone in Business can ask for work without this.
+            </InfoTip>
+          ) : (
+            <InfoTip about="lead developers">
+              Decides on requests from Business and clients: accept, ask a question, set aside or
+              decline, and start the work. Owners always can. Reviewing code and tasks doesn’t need
+              this.
+            </InfoTip>
+          )}
+        </div>
       )}
       {choosing && m.role !== 'owner' && (
         <div id={panel}>
@@ -486,6 +487,8 @@ function ClientsFirst({ team }: { team: Team }) {
 /** Who is in the workspace, and inviting more people (D63). */
 export function TeamPane() {
   const team = useTeam();
+  const members = usePages(team.data?.members ?? [], 10);
+  const invites = usePages(team.data?.invites ?? [], 10);
   const me = useMe();
   const revoke = useRevokeInvite();
   const isOwner = me.data?.user.role === 'owner';
@@ -525,11 +528,12 @@ export function TeamPane() {
           <p className="mt-2 text-sm text-destructive">{errorMessage(team.error)}</p>
         ) : (
           <ul className="mt-1 divide-y">
-            {team.data.members.map((m) => (
+            {members.shown.map((m) => (
               <MemberRow key={m.id} m={m} isMe={m.id === me.data?.user.id} canManage={isOwner} />
             ))}
           </ul>
         )}
+        <Pager {...members.pager} />
       </section>
 
       {isOwner && team.data && <BusinessMessages team={team.data} />}
@@ -539,7 +543,7 @@ export function TeamPane() {
         <section>
           <h3 className="text-sm font-semibold">Open invites</h3>
           <ul className="mt-1 divide-y">
-            {team.data.invites.map((i) => (
+            {invites.shown.map((i) => (
               <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
                 <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
@@ -569,6 +573,7 @@ export function TeamPane() {
               </li>
             ))}
           </ul>
+          <Pager {...invites.pager} />
         </section>
       )}
     </SettingsPane>

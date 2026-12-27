@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { connect, migrateToLatest, type DbConfig, type DbHandle } from '@worklyn/db';
 import { LiveBus } from './live/bus.js';
 import { newId, type Scope } from './services/context.js';
-import { getInbox, markRead, notify, settleItems } from './services/notifications.js';
+import { getInbox, markRead, notify, settleItems, tellDeleted } from './services/notifications.js';
 
 // SQLite always; PostgreSQL when WORKLYN_TEST_PG_URL is set (CI provides it).
 const configs: [string, DbConfig][] = [['sqlite', { type: 'sqlite', file: ':memory:' }]];
@@ -159,6 +159,32 @@ describe.each(configs)('the Inbox with many items (D204, %s)', (name, config) =>
     expect(inbox.items.map((i) => i.title)).toEqual(['check', 'waiting']);
     // News is not a request: it stays unread until it's read.
     expect(inbox).toMatchObject({ needsYou: 2, unread: 3 });
+  });
+
+  it('forgets what was deleted, whatever deleted it (D243)', async () => {
+    await task('kept', 'review');
+    await item('warning', 'kept', '/tasks/kept');
+    for (const kind of ['chat', 'tasks', 'goals', 'requests'])
+      for (const tone of ['success', 'warning'] as const) await item(tone, kind, `/${kind}/gone`);
+    await item('info', 'elsewhere', '/automations?run=r1');
+    await item('info', 'no link', null);
+    const inbox = await getInbox(scope);
+    expect(inbox.items.map((i) => i.title)).toEqual(['no link', 'elsewhere', 'kept']);
+    expect(inbox).toMatchObject({ unread: 3, needsYou: 1 });
+    expect(await titles('needs')).toEqual(['kept']);
+  });
+
+  it('tells the open pages of whoever had an item about it', async () => {
+    await item('info', 'a', '/chat/c1');
+    await item('info', 'b', '/chat/c1');
+    await item('info', 'other', '/chat/c2');
+    const told: unknown[] = [];
+    const stop = bus.subscribe('org', (e) => told.push(e));
+    await tellDeleted(handle.db, bus, 'org', '/chat/c1');
+    stop();
+    expect(told).toEqual([{ type: 'inbox.updated', userId: 'me' }]);
+    const left = await handle.db.selectFrom('notifications').select('title').execute();
+    expect(left.map((n) => n.title)).toEqual(['other']);
   });
 
   it('settles a decided flow approval for everyone, and leaves its other news', async () => {

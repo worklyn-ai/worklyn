@@ -33,12 +33,15 @@ import {
   statusCommand,
   uninstallSteps,
 } from './service.js';
-import { asSupervisedServer, superviseServer } from './supervise.js';
+import { checkPerson } from './pc-check.js';
+import { notChecked, resetText } from './reset-password.js';
+import { answerBusy, asSupervisedServer, superviseServer } from './supervise.js';
 import {
   clearStopRequest,
   cliName,
   forgetRunning,
   recordRunning,
+  runningOn,
   stopRequested,
   stopWorklyn,
   worklynOnPort,
@@ -90,6 +93,15 @@ async function reportStartFailure(
       log.error(`Port ${port} is already in use by another app.`);
       log.info(`Start on another port: ${cli} --port ${port + 1}`);
     }
+  } else if (err instanceof Error && err.name === 'DataInUseError') {
+    const other = await runningOn(where.dataDir);
+    log.error(
+      other
+        ? `Worklyn${other.version ? ` v${other.version}` : ''} is already running on port ${other.port} with the same data (${where.dataDir}). Two at once could damage it, so this one did not start.`
+        : `Another Worklyn is already using the data in ${where.dataDir}. Two at once could damage it, so this one did not start.`,
+    );
+    if (other) log.info(`Open http://localhost:${other.port}, or stop that one first: ${cli} stop`);
+    log.info('For a separate one, give it its own folder: WORKLYN_DATA_DIR=<another folder>');
   } else if (code === 'EACCES') {
     log.error(`Not allowed to use port ${port}. Try another one: ${cli} --port 5690`);
   } else if (err instanceof Error && err.name === 'NewerDatabaseError') {
@@ -158,7 +170,8 @@ program
           ? Promise.resolve()
           : playIntro(`v${WORKLYN_VERSION}`);
       // Loaded only here, so the supervisor above stays small (it just watches).
-      const { availableUpdate, loadConfig, startServer } = await import('@worklyn/server');
+      const { availableUpdate, DataInUseError, loadConfig, startServer } =
+        await import('@worklyn/server');
       const config = loadConfig({
         ...process.env,
         ...(opts.port !== undefined && { WORKLYN_PORT: opts.port }),
@@ -169,6 +182,8 @@ program
       });
       let server: Awaited<ReturnType<typeof startServer>>;
       try {
+        // One from before D242 holds no lock, but says where it runs.
+        if (await runningOn(config.dataDir)) throw new DataInUseError(config.dataDir);
         server = await startServer({
           ...config,
           log,
@@ -290,6 +305,7 @@ program
       process.once('SIGTERM', () => void once());
       if (opts.supervised) {
         asSupervisedServer(log, once, { url: server.url, setupUrl: server.setupUrl });
+        answerBusy(server.busy);
       }
       // `worklyn stop` asks through a file: Windows has no signal it could send (D178).
       setInterval(() => {
@@ -328,6 +344,54 @@ program
       );
       process.exitCode = 1;
     }
+  });
+
+program
+  .command('reset-password')
+  .argument('[email]', 'whose password; the owner when there is only one')
+  .description('Make a link to choose a new password, for a Worklyn that runs on this computer')
+  .action(async (email: string | undefined) => {
+    const { loadConfig, resetHere } = await import('@worklyn/server');
+    const config = loadConfig();
+    // For the desktop app: it asked the person already, and opens the page itself.
+    if (process.env.WORKLYN_DESKTOP && process.send) {
+      const checked = await checkPerson({ terminal: false });
+      const result =
+        checked === 'no' || checked === 'unable'
+          ? { kind: checked === 'no' ? 'not_you' : 'cannot_ask' }
+          : await resetHere(config, email ?? null).catch(() => ({ kind: 'failed' }));
+      process.send(result, () => process.disconnect());
+      return;
+    }
+    // Only for a person at a terminal: its output must not end up in a log or an agent's chat.
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      console.error('Run this yourself in a terminal (with Docker: docker exec -it).');
+      process.exitCode = 1;
+      return;
+    }
+    const checked = await checkPerson({
+      terminal: true,
+      onAsk: () => console.log('\n  To be sure it is you, type the password of this computer.'),
+    });
+    if (checked === 'no' || checked === 'unable') {
+      console.error(`\n  ${notChecked(checked)}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    if (checked === 'none') {
+      console.log(
+        '\n  This computer has no password to ask for, so anyone who can use it can do this.',
+      );
+    }
+    const running = await runningOn(config.dataDir);
+    const said = resetText(await resetHere(config, email ?? null), {
+      origin: config.publicUrl ?? `http://localhost:${running?.port ?? config.port}`,
+      running: !!running || !!(await worklynOnPort(Number(config.port))),
+      dataDir: config.dataDir,
+      cli: cliName(),
+    });
+    console.log(`\n${said.lines.map((l) => (l ? `  ${l}` : '')).join('\n')}\n`);
+    if (!said.ok) process.exitCode = 1;
   });
 
 program
@@ -479,7 +543,10 @@ program
       };
       process.once('SIGINT', () => void shutdown());
       process.once('SIGTERM', () => void shutdown());
-      if (opts.supervised) listenForUpdates(handle);
+      if (opts.supervised) {
+        listenForUpdates(handle);
+        answerBusy(handle.busy);
+      }
     },
   );
 

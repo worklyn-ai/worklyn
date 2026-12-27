@@ -31,6 +31,7 @@ import {
 } from '@worklyn/shared';
 import {
   firstEngine,
+  accountKey,
   keepLimits,
   resolveAiChoice,
   storedEngines,
@@ -50,6 +51,7 @@ import {
   draftForWork,
 } from '../services/request-drafts.js';
 import { languageLine } from '../services/request-people.js';
+import { knowledgeBlock, studyInstructions } from '../services/project-study.js';
 import { requestInstructions } from '../services/request-chat.js';
 import {
   endingQuestion,
@@ -191,6 +193,8 @@ export interface HubSocket {
 /** How often the server pings each worker; two missed answers drop the connection. */
 /** Max turns of a chat answer, whichever agent answers, and with changes in a service (D203). */
 const CHAT_TURNS = 50;
+/** Reading a whole project (D248) opens many files. */
+const STUDY_TURNS = 90;
 const CHAT_CHANGE_TURNS = 80;
 const PING_MS = 20_000;
 
@@ -901,7 +905,7 @@ export class WorkerHub {
         type: 'welcome',
         workerId: worker.id,
         abort,
-        features: ['partial-text', 'account-updates', 'plan-limits'],
+        features: ['partial-text', 'account-updates', 'caps-updates', 'plan-limits'],
       } satisfies ServerToWorker),
     );
     this.bus.publish(conn.orgId, { type: 'workers.updated' });
@@ -919,6 +923,33 @@ export class WorkerHub {
     }
     void this.dispatch();
     return conn;
+  }
+
+  /** What a connected machine has now (D241): its AIs, their versions, models and accounts. */
+  private async machineHas(conn: Connection, engines: InstalledEngine[]) {
+    const row = await this.db
+      .selectFrom('workers')
+      .select(['engines', 'claude_version'])
+      .where('id', '=', conn.workerId)
+      .executeTakeFirst();
+    const before = storedEngines(row?.engines ?? null, row?.claude_version ?? null);
+    const now = engines.map((e) => keepLimits(e, before));
+    await this.db
+      .updateTable('workers')
+      .set({
+        engines: JSON.stringify(now),
+        claude_version: now.find((e) => e.id === 'claude')?.version ?? null,
+      })
+      .where('id', '=', conn.workerId)
+      .execute();
+    conn.engines = now.map((e) => e.id);
+    conn.models = new Map(now.flatMap((e) => (e.models ? [[e.id, e.models] as const] : [])));
+    for (const e of now) {
+      const last = before.find((b) => b.id === e.id);
+      // The usage limit was the other account's (D83).
+      if (last && accountKey(last) !== accountKey(e)) conn.paused.delete(e.id);
+      if (!last) this.log.success(`${conn.name} has ${ENGINES[e.id].name} ${e.version} now`);
+    }
   }
 
   /** The AI an execution was handed to (D96); Claude Code for runs from before. */
@@ -949,6 +980,22 @@ export class WorkerHub {
         if (msg.signIns) {
           conn.signIns = msg.signIns;
           this.bus.publish(conn.orgId, { type: 'workers.updated' });
+        }
+        // An AI came, went or was updated there, or its plugins changed (D241).
+        if (msg.plugins) {
+          conn.plugins = msg.plugins;
+          conn.skills = msg.skills ?? [];
+          await this.db
+            .updateTable('workers')
+            .set({ plugins: JSON.stringify(msg.plugins) })
+            .where('id', '=', conn.workerId)
+            .execute();
+        }
+        if (msg.engines) await this.machineHas(conn, msg.engines);
+        if (msg.plugins || msg.engines) {
+          this.bus.publish(conn.orgId, { type: 'workers.updated' });
+          // Work may have waited for exactly this.
+          void this.dispatch();
         }
         // An AI on the machine was signed in to another account (D122).
         if (msg.accounts) {
@@ -1534,7 +1581,7 @@ export class WorkerHub {
         } else if (withEngine.length === 0) {
           waitReason = wanted
             ? allowed.some((c) => c.engines.includes(choice.engine!))
-              ? `Waiting for a machine where ${wanted} has the model ${choice.model}. Add it there and restart Worklyn, or pick another model`
+              ? `Waiting for a machine where ${wanted} has the model ${choice.model}. Add it there (it shows within an hour, or restart Worklyn), or pick another model`
               : `Waiting for a machine with ${wanted}`
             : required.length
               ? `Waiting for a worker with Claude Code and: ${required.join(', ')}`
@@ -1960,6 +2007,8 @@ export class WorkerHub {
       taskTitle: string | null;
       baseBranch: string | null;
       designing: 'agent' | 'automation' | null;
+      /** Getting to know the project (D248). */
+      study: boolean;
       /** Someone asking for work in plain words (D218). */
       request: boolean;
       /** A shadow clone's first-pass review (D185): its own instructions, on the task's branch. */
@@ -1994,6 +2043,7 @@ export class WorkerHub {
         baseBranch: clone?.branch ?? about?.subject_branch ?? null,
         clone: clone?.instructions ?? null,
         request: about?.purpose === 'request',
+        study: about?.purpose === 'study',
         // Drafting an agent (D100) or an automation (D110) with the AI.
         designing:
           about?.purpose === 'agent' || about?.purpose === 'automation' ? about.purpose : null,
@@ -2035,7 +2085,7 @@ export class WorkerHub {
 
     // Flow for the agent (D75), as the person who asked (or the workspace).
     // Someone asking for work (D218) reaches no connected service and no other project's code.
-    const bare = check !== null || chat?.request === true;
+    const bare = check !== null || chat?.request === true || chat?.study === true;
     const flow = bare
       ? null
       : ((await this.flowFor?.(row.executionId, row.org_id, row.goal_creator ?? row.created_by)) ??
@@ -2051,7 +2101,13 @@ export class WorkerHub {
         })) ?? []);
 
     // Project memory (D70): what the team has learned, for every run in this project.
-    const memory = await memoryBlock(this.db, row.projectId);
+    // With it: its brand guide, and what an AI wrote down after reading it all (D248).
+    const memory = [
+      await knowledgeBlock(this.db, row.projectId),
+      await memoryBlock(this.db, row.projectId),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
     // Changes in Flow (D112): a workspace setting; which runs may use it (D168, D169).
     const flowAllowed =
       !!flow &&
@@ -2183,43 +2239,47 @@ export class WorkerHub {
                 ? agentDesignerInstructions(row.project_name)
                 : chat.designing === 'automation'
                   ? automationDesignerInstructions(row.project_name, chat.agents)
-                  : chat.request
-                    ? [
-                        requestInstructions(row.project_name),
-                        await languageLine(this.db, row.created_by),
-                        memory,
-                      ]
-                        .filter(Boolean)
-                        .join('\n\n')
-                    : withMemory(
-                        [
-                          chatInstructions(
-                            row.project_name,
-                            chat.taskTitle ? { title: chat.taskTitle } : null,
-                            chat.agents,
-                            chatChanges,
-                            // The project's skills and plugins load only with its harness on (D175).
-                            row.harness_enabled === 1,
-                          ),
-                          // A specialist answering (D111): its know-how, still read-only.
-                          specialist &&
-                            `## Answer as ${specialist.name}\n\nUse this expertise for the answer. You only read here: never change files.\n\n${specialist.instructions}`,
+                  : chat.study
+                    ? [studyInstructions(row.project_name), memory].filter(Boolean).join('\n\n')
+                    : chat.request
+                      ? [
+                          requestInstructions(row.project_name),
+                          await languageLine(this.db, row.created_by),
+                          memory,
                         ]
                           .filter(Boolean)
-                          .join('\n\n'),
-                      ),
+                          .join('\n\n')
+                      : withMemory(
+                          [
+                            chatInstructions(
+                              row.project_name,
+                              chat.taskTitle ? { title: chat.taskTitle } : null,
+                              chat.agents,
+                              chatChanges,
+                              // The project's skills and plugins load only with its harness on (D175).
+                              row.harness_enabled === 1,
+                            ),
+                            // A specialist answering (D111): its know-how, still read-only.
+                            specialist &&
+                              `## Answer as ${specialist.name}\n\nUse this expertise for the answer. You only read here: never change files.\n\n${specialist.instructions}`,
+                          ]
+                            .filter(Boolean)
+                            .join('\n\n'),
+                        ),
             allowedTools: ['Read', 'Grep', 'Glob'],
             // A draft needs only a quick look at the repo.
-            maxTurns: chat.clone
-              ? 12
-              : chat.designing
+            maxTurns: chat.study
+              ? STUDY_TURNS
+              : chat.clone
                 ? 12
-                : specialist
-                  ? Math.min(Math.max(specialist.maxTurns, CHAT_TURNS), CHAT_CHANGE_TURNS)
-                  : // Room for a few changes in a service (D169); bigger work becomes a task.
-                    chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
-                    ? CHAT_CHANGE_TURNS
-                    : CHAT_TURNS,
+                : chat.designing
+                  ? 12
+                  : specialist
+                    ? Math.min(Math.max(specialist.maxTurns, CHAT_TURNS), CHAT_CHANGE_TURNS)
+                    : // Room for a few changes in a service (D169); bigger work becomes a task.
+                      chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
+                      ? CHAT_CHANGE_TURNS
+                      : CHAT_TURNS,
             engine,
             model,
             thinking: specialist ? thinking(specialist.thinking) : ('normal' as const),

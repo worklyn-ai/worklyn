@@ -111,6 +111,31 @@ export async function detectSignIns(
   return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).slice(0, 30);
 }
 
+/**
+ * The files that change when someone signs in or out with these tools (D241), so the tools
+ * themselves are only asked again when there is something new.
+ */
+export function signInFiles(env: NodeJS.ProcessEnv = process.env): string[] {
+  const config = env.XDG_CONFIG_HOME ?? home('.config');
+  return [
+    home('.gitconfig'),
+    join(config, 'git', 'config'),
+    home('.ssh'),
+    join(
+      env.GH_CONFIG_DIR ??
+        (env.XDG_CONFIG_HOME || !env.APPDATA
+          ? join(config, 'gh')
+          : join(env.APPDATA, 'GitHub CLI')),
+      'hosts.yml',
+    ),
+    ...[
+      env.GLAB_CONFIG_DIR,
+      join(config, 'glab-cli'),
+      env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'glab-cli'),
+    ].flatMap((dir) => (dir ? [join(dir, 'config.yml')] : [])),
+  ];
+}
+
 /** A stable key, to send sign-ins only when they change. */
 export const signInsKey = (list: SignIn[]) =>
   JSON.stringify(

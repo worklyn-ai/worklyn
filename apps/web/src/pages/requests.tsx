@@ -1,6 +1,7 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { ChevronDown, ChevronRight, MessageSquarePlus, SquarePen } from 'lucide-react';
+import { ChevronRight, MessageSquarePlus, SquarePen } from 'lucide-react';
 import { Link } from 'react-router';
 import type { RequestStatus, RequestSummary } from '@worklyn/shared';
 import { EmptyMark } from '@/components/effects/empty-mark';
@@ -19,6 +20,7 @@ import { useBusinessView, useIsClient } from '@/lib/business-view';
 import { useMe } from '@/lib/queries';
 import { useRequests } from '@/lib/requests';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const COLUMNS: { title: string; has: RequestStatus[] }[] = [
   { title: 'New', has: ['review', 'question', 'approval'] },
@@ -28,7 +30,7 @@ const COLUMNS: { title: string; has: RequestStatus[] }[] = [
   { title: 'Done', has: ['done'] },
 ];
 const ASIDE: RequestStatus[] = ['later', 'declined', 'withdrawn'];
-/** Per column at first; the rest behind "Show more". */
+/** Per column and page. */
 const SHOWN = 8;
 
 function Card({ r }: { r: RequestSummary }) {
@@ -88,8 +90,7 @@ function Card({ r }: { r: RequestSummary }) {
 }
 
 function Column({ title, items }: { title: string; items: RequestSummary[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, SHOWN);
+  const { shown, pager } = usePages(items, SHOWN);
   return (
     <section className={cn('min-w-0', items.length === 0 && 'hidden lg:block')}>
       <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
@@ -104,24 +105,15 @@ function Column({ title, items }: { title: string; items: RequestSummary[] }) {
             <Card r={r} />
           </motion.li>
         ))}
-        {items.length > shown.length && (
-          <li>
-            <button
-              type="button"
-              onClick={() => setAll(true)}
-              className="flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <ChevronDown className="size-3.5" />
-              Show {items.length - shown.length} more
-            </button>
-          </li>
-        )}
         {items.length === 0 && (
           <li className="rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">
             Nothing here
           </li>
         )}
       </ul>
+      <div className="mt-2">
+        <Pager {...pager} compact />
+      </div>
     </section>
   );
 }
@@ -180,7 +172,7 @@ export function RequestsPage({ only = 'all' }: { only?: keyof typeof TEXT }) {
                 className="w-40"
                 options={[
                   { value: '', label: 'All projects' },
-                  ...projects.map(([value, label]) => ({ value, label })),
+                  ...projects.map(([id, name]) => projectOption({ id, name })),
                 ]}
               />
             )}

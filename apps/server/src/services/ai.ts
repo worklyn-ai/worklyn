@@ -115,8 +115,15 @@ export interface LiveEngines {
   connected(orgId: string): { workerId: string; engines: EngineId[]; paused: EngineId[] }[];
 }
 
-/** The workspace's AI choice and which machines have which AI (D96). */
-export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOverview> {
+/**
+ * The workspace's AI choice and which machines have which AI (D96). For someone who only asks
+ * (D243): the AIs that can answer them, without how many machines, or whose.
+ */
+export async function aiOverview(
+  scope: Scope,
+  live: LiveEngines,
+  { asking = false } = {},
+): Promise<AiOverview> {
   const org = await scope.db
     .selectFrom('organizations')
     .select(['ai_engine', 'ai_model', 'quick_fast'])
@@ -127,8 +134,12 @@ export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOve
     .select(['id', 'name', 'engines', 'claude_version', 'owner_user_id'])
     .where('organization_id', '=', scope.orgId)
     .where('revoked_at', 'is', null)
+    // "Only my tasks" machines (D82) never answer someone else.
+    .$if(asking, (q) => q.where('only_owner', '=', 0))
     .execute();
-  const connected = live.connected(scope.orgId);
+  const connected = live
+    .connected(scope.orgId)
+    .filter((c) => !asking || workers.some((w) => w.id === c.workerId));
   const engines = ENGINE_ORDER.map((id) => {
     const versions = new Set<string>();
     const models = new Set<string>();
@@ -158,9 +169,9 @@ export async function aiOverview(scope: Scope, live: LiveEngines): Promise<AiOve
     const online = connected.filter((c) => c.engines.includes(id));
     return {
       id,
-      online: online.length,
-      machines,
-      versions: [...versions].sort().reverse(),
+      online: asking ? Math.min(online.length, 1) : online.length,
+      machines: asking ? Math.min(machines, 1) : machines,
+      versions: asking ? [] : [...versions].sort().reverse(),
       // The AI's own order (most capable first), except where there are many providers' (D195).
       models: ENGINES[id].models.length
         ? [...models]

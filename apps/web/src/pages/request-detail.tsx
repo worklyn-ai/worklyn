@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import {
   ArrowLeft,
@@ -28,7 +29,7 @@ import {
 } from '@/components/chat/attachments';
 import { Markdown } from '@/components/chat/markdown';
 import { FollowUp, Follows, Later } from '@/components/requests/follow-up';
-import { DraftFrame } from '@/components/requests/draft-frame';
+import { DraftViewer } from '@/components/requests/draft-frame';
 import {
   KindMark,
   RequestStatusBadge,
@@ -964,11 +965,26 @@ function Talk({ r }: { r: Request }) {
   );
 }
 
+const EVENTS = 20;
+
 function Conversation({ r }: { r: Request }) {
-  const { events } = r;
+  // The newest are at the bottom, where one writes; earlier ones come on request.
+  const [size, setSize] = useState(EVENTS);
+  const events = r.events.slice(-size);
+  const earlier = r.events.length - events.length;
   return (
     <section>
       <h2 className="text-sm font-semibold">Conversation</h2>
+      {earlier > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 text-muted-foreground"
+          onClick={() => setSize(size + EVENTS)}
+        >
+          Show {Math.min(EVENTS, earlier)} earlier
+        </Button>
+      )}
       <ol className="mt-3 flex flex-col">
         {events.map((e, i) => (
           <li key={e.id} className="relative flex gap-3 pb-5 text-sm last:pb-0">
@@ -1069,7 +1085,7 @@ export function RequestDetailPage() {
         </div>
         <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{r.title}</h1>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-          <span>{r.projectName}</span>
+          <ProjectName id={r.projectId} name={r.projectName} />
           <Follows r={r} />
           {r.conversationId && business && (
             <Link
@@ -1176,7 +1192,7 @@ export function RequestDetailPage() {
               <h2 className="mb-3 text-sm font-semibold">
                 {r.can.confirm ? 'Compare it with the draft' : 'The confirmed draft'}
               </h2>
-              <DraftFrame draft={r.draft} className="h-[34rem]" />
+              <DraftViewer draft={r.draft} className="h-[36rem]" />
             </section>
           )}
           {r.attachments.length > 0 && (

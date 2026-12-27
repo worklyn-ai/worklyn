@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { motion } from 'motion/react';
@@ -18,6 +19,7 @@ import { useListView, ViewSwitch } from '@/components/ui/view-switch';
 import { errorMessage } from '@/lib/api';
 import { useAgentDirectory } from '@/lib/agent-directory';
 import { useAutomations, useIsOwner, useRunAutomation, useSaveAutomation } from '@/lib/queries';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -47,6 +49,8 @@ export function AutomationsPage() {
     }
   };
 
+  const paged = usePages(list, 12);
+
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -73,7 +77,7 @@ export function AutomationsPage() {
         <>
           {list.length > 0 && view === 'list' && (
             <SpotlightCard className="divide-y overflow-clip p-0">
-              {list.map((a) => (
+              {paged.shown.map((a) => (
                 <AutomationRow
                   key={a.id}
                   automation={a}
@@ -84,7 +88,7 @@ export function AutomationsPage() {
           )}
           {list.length > 0 && view === 'cards' && (
             <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {list.map((a, i) => (
+              {paged.shown.map((a, i) => (
                 <motion.div
                   key={a.id}
                   initial={{ opacity: 0, y: 12 }}
@@ -99,6 +103,8 @@ export function AutomationsPage() {
               ))}
             </section>
           )}
+
+          <Pager {...paged.pager} />
 
           <section className="flex flex-col gap-4">
             <div>
@@ -278,7 +284,9 @@ function AutomationCard({ automation: a, onOpen }: ItemProps) {
         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
           {describeTrigger(a.schedule, a.event)} · {does}
         </p>
-        <p className="mt-1 truncate text-xs text-muted-foreground">{a.projectName}</p>
+        <p className="mt-1 truncate text-xs text-muted-foreground">
+          <ProjectName id={a.projectId} name={a.projectName} />
+        </p>
         {a.pausedReason && (
           <p className="mt-2 text-xs font-medium text-amber-700 dark:text-warning">
             {a.pausedReason}
@@ -303,7 +311,8 @@ function AutomationRow({ automation: a, onOpen }: ItemProps) {
       <div className="min-w-48 flex-1">
         <OpenButton name={a.name} onOpen={onOpen} />
         <p className="truncate text-xs text-muted-foreground">
-          {a.projectName} · {describeTrigger(a.schedule, a.event)} · {does}
+          <ProjectName id={a.projectId} name={a.projectName} /> ·{' '}
+          {describeTrigger(a.schedule, a.event)} · {does}
         </p>
         {a.pausedReason && (
           <p className="mt-1 text-xs font-medium text-amber-700 dark:text-warning">

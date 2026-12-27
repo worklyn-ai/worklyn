@@ -153,7 +153,7 @@ export function AiPane() {
                   'relative flex flex-col items-start gap-2.5 rounded-xl border p-3.5 text-left transition-all outline-none',
                   'focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
                   active
-                    ? 'border-primary/60 bg-primary/[0.06] shadow-[0_0_0_1px_var(--color-primary)]'
+                    ? 'border-transparent bg-accent'
                     : 'hover:border-foreground/20 hover:bg-accent/40 enabled:cursor-pointer',
                 )}
               >
@@ -216,7 +216,7 @@ export function AiPane() {
               <InfoTip about="models">
                 {MODEL_INFO[selected]}{' '}
                 {reported.length > 0 &&
-                  'The list comes from your machines: restart Worklyn there to see new models.'}
+                  'The list comes from your machines. New models show up within an hour.'}
               </InfoTip>
             )}
           </p>
@@ -235,7 +235,7 @@ export function AiPane() {
                   className={cn(
                     'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors',
                     on
-                      ? 'border-primary/60 bg-primary/10 text-foreground'
+                      ? 'border-transparent bg-accent text-foreground'
                       : 'text-muted-foreground enabled:hover:bg-accent enabled:hover:text-foreground',
                   )}
                 >
@@ -246,7 +246,7 @@ export function AiPane() {
               );
             })}
             {customModel && (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/60 bg-primary/10 px-3 font-mono text-xs">
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 font-mono text-xs">
                 <Check className="size-3.5" />
                 {customModel}
               </span>
@@ -350,8 +350,8 @@ function InstallHint({ id }: { id: EngineId }) {
   return (
     <div className="mt-1 flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm">
       <span className="text-muted-foreground">
-        No machine has {engine.name} yet: work waits until one does. Install it, sign in once, then
-        restart Worklyn:
+        No machine has {engine.name} yet: work waits until one does. Install it and sign in once; it
+        shows here by itself:
       </span>
       <button
         type="button"

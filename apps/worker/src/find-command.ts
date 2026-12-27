@@ -41,6 +41,28 @@ export function followLauncher(launcher: string, nodePath: string, depth = 0): s
   return null;
 }
 
+/** Every folder an AI's command is looked for in, in order. */
+export function commandFolders(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const onPath = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  if (platform !== 'win32') return onPath;
+  const home = env.USERPROFILE ?? homedir();
+  const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming');
+  const localAppData = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
+  return [
+    // VS Code's copilot.exe only offers to install Copilot CLI: it would hide the real one.
+    ...onPath.filter((dir) => !/[\\/]copilot-shim[\\/]?$/i.test(dir)),
+    // Usual install folders, even when they aren't on PATH in this window.
+    join(home, '.local', 'bin'),
+    join(appData, 'npm'),
+    join(localAppData, 'pnpm'),
+    join(localAppData, 'Yarn', 'bin'),
+    join(home, '.bun', 'bin'),
+  ];
+}
+
 /**
  * How to start a coding AI's command (claude, codex, gemini) without a shell. On Windows a
  * bare `claude` only finds claude.exe, but many installs (npm, pnpm, yarn, custom folders)
@@ -62,22 +84,7 @@ export function resolveCommand(
     return /\.(cmd|bat)$/i.test(only) ? (followLauncher(only, nodePath) ?? command) : command;
   }
 
-  const home = env.USERPROFILE ?? homedir();
-  const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming');
-  const localAppData = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
-  const dirs = [
-    ...(env.PATH ?? env.Path ?? '')
-      .split(delimiter)
-      // VS Code's copilot.exe only offers to install Copilot CLI: it would hide the real one.
-      .filter((dir) => dir && !/[\\/]copilot-shim[\\/]?$/i.test(dir)),
-    // Usual install folders, even when they aren't on PATH in this window.
-    join(home, '.local', 'bin'),
-    join(appData, 'npm'),
-    join(localAppData, 'pnpm'),
-    join(localAppData, 'Yarn', 'bin'),
-    join(home, '.bun', 'bin'),
-  ];
-
+  const dirs = commandFolders(env, platform);
   for (const dir of dirs) {
     const exe = join(dir, `${name}.exe`);
     if (existsSync(exe)) return [exe];

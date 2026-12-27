@@ -1,3 +1,4 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { Link2, Play } from 'lucide-react';
@@ -152,7 +153,7 @@ function RunTaskForm({
                 id="projectId"
                 value={selectedProject}
                 onChange={(v) => set('projectId', v)}
-                options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
+                options={(projects.data ?? []).map((p) => projectOption(p))}
                 placeholder={projects.data?.length === 0 ? 'No projects yet' : 'Choose a project'}
                 className="w-full"
               />

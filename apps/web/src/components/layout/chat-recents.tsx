@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Bot, ChevronDown, MoreHorizontal, Pencil, Trash2, CalendarSync } from 'lucide-react';
+import {
+  BookOpenCheck,
+  Bot,
+  ChevronDown,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+  CalendarSync,
+} from 'lucide-react';
 import { NavLink, useMatch, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import type { Conversation } from '@worklyn/shared';
@@ -63,7 +71,7 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
               setEditing(false);
             }
           }}
-          className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-foreground/25"
+          className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-foreground/30"
         />
       </div>
     );
@@ -88,6 +96,11 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
           <CalendarSync
             className="size-3.5 shrink-0 text-amber-600 dark:text-amber-300"
             aria-label="Designing an automation"
+          />
+        ) : c.purpose === 'study' ? (
+          <BookOpenCheck
+            className="size-3.5 shrink-0 text-primary"
+            aria-label="Getting to know a project"
           />
         ) : null}
         <span className="min-w-0 flex-1 truncate">{c.title}</span>

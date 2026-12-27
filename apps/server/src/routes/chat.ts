@@ -12,6 +12,7 @@ import {
 import { onlyAsks, requireScope } from '../http/auth-plugin.js';
 import { HttpError, parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
+import { tellDeleted } from '../services/notifications.js';
 import {
   acceptProposal,
   setProposalAside,
@@ -61,6 +62,10 @@ export async function chatRoutes(
     if (input.purpose === 'agent' && request.me!.user.role !== 'owner') {
       throw new HttpError(403, 'forbidden', 'Only workspace owners create agents');
     }
+    // Reading a project (D248) is started from its page, one at a time.
+    if (input.purpose === 'study') {
+      throw new HttpError(400, 'validation_error', 'Start this from the project’s page');
+    }
     reply.code(201);
     // Business people only ask for work (D218).
     if (onlyAsks(request)) {
@@ -79,7 +84,13 @@ export async function chatRoutes(
   });
 
   app.delete<IdParams>('/api/conversations/:id', async (request, reply) => {
-    await deleteConversation(requireScope(request, db), request.params.id);
+    const scope = requireScope(request, db);
+    const { id } = request.params;
+    const answering = await runningAnswer(scope, id);
+    await deleteConversation(scope, id);
+    // Nobody will read the answer that is being written.
+    if (answering) await cancel(answering);
+    await tellDeleted(db, bus, scope.orgId, `/chat/${id}`);
     return reply.code(204).send();
   });
 

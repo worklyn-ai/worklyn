@@ -24,6 +24,33 @@ export function imageType(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/we
   return null;
 }
 
+/** Checks and keeps a small picture (a profile photo, a project's logo); its new id. */
+export async function savePicture(dataDir: string, image: string): Promise<string> {
+  const bytes = Buffer.from(image.replace(/^data:[^,]*,/, ''), 'base64');
+  if (bytes.length > AVATAR_MAX_BYTES) {
+    throw new HttpError(400, 'too_large', 'That picture is too large: use one under 512 KB');
+  }
+  if (!imageType(bytes)) {
+    throw new HttpError(400, 'bad_image', 'Use a PNG, JPEG or WebP picture');
+  }
+  const id = randomBytes(16).toString('hex');
+  await mkdir(join(dataDir, 'avatars'), { recursive: true });
+  await writeFile(fileOf(dataDir, id), bytes);
+  return id;
+}
+
+export const removePicture = (dataDir: string, id: string) =>
+  rm(fileOf(dataDir, id), { force: true });
+
+/** The bytes of a kept picture. Whoever calls it checks that the person may see it. */
+export async function readPicture(dataDir: string, id: string) {
+  if (!AVATAR_ID.test(id)) throw notFound('Picture');
+  const bytes = await readFile(fileOf(dataDir, id)).catch(() => null);
+  const type = bytes && imageType(bytes);
+  if (!bytes || !type) throw notFound('Picture');
+  return { bytes, type };
+}
+
 const userId = (scope: Scope) => {
   if (!scope.actor.id) throw new HttpError(401, 'unauthenticated', 'Sign in to continue');
   return scope.actor.id;
@@ -53,24 +80,14 @@ export async function updateProfile(scope: Scope, input: { name: string }) {
 
 export async function setAvatar(scope: Scope, dataDir: string, image: string) {
   const id = userId(scope);
-  const base64 = image.replace(/^data:[^,]*,/, '');
-  const bytes = Buffer.from(base64, 'base64');
-  if (bytes.length > AVATAR_MAX_BYTES) {
-    throw new HttpError(400, 'too_large', 'That photo is too large: use one under 512 KB');
-  }
-  if (!imageType(bytes)) {
-    throw new HttpError(400, 'bad_image', 'Use a PNG, JPEG or WebP photo');
-  }
   const previous = await currentAvatar(scope, id);
-  const avatarId = randomBytes(16).toString('hex');
-  await mkdir(join(dataDir, 'avatars'), { recursive: true });
-  await writeFile(fileOf(dataDir, avatarId), bytes);
+  const avatarId = await savePicture(dataDir, image);
   await scope.db
     .updateTable('users')
     .set({ avatar_id: avatarId, updated_at: nowIso() })
     .where('id', '=', id)
     .execute();
-  if (previous) await rm(fileOf(dataDir, previous), { force: true });
+  if (previous) await removePicture(dataDir, previous);
   await audit(scope, 'user.avatar_updated', { type: 'user', id });
 }
 
@@ -83,7 +100,7 @@ export async function removeAvatar(scope: Scope, dataDir: string) {
     .set({ avatar_id: null, updated_at: nowIso() })
     .where('id', '=', id)
     .execute();
-  await rm(fileOf(dataDir, previous), { force: true });
+  await removePicture(dataDir, previous);
   await audit(scope, 'user.avatar_removed', { type: 'user', id });
 }
 
@@ -97,10 +114,7 @@ export async function readAvatar(scope: Scope, dataDir: string, avatarId: string
     .where('organization_id', '=', scope.orgId)
     .executeTakeFirst();
   if (!owner) throw notFound('Photo');
-  const bytes = await readFile(fileOf(dataDir, avatarId)).catch(() => null);
-  const type = bytes && imageType(bytes);
-  if (!bytes || !type) throw notFound('Photo');
-  return { bytes, type };
+  return readPicture(dataDir, avatarId);
 }
 
 /**
@@ -132,6 +146,8 @@ export async function changePassword(
       .set({ password_hash: hash, updated_at: nowIso() })
       .where('id', '=', id)
       .execute();
+    // A reset link made before this one was changed is no longer wanted (D250).
+    await trx.deleteFrom('password_resets').where('user_id', '=', id).execute();
     let others = trx.deleteFrom('sessions').where('user_id', '=', id);
     if (keep) others = others.where('id', '!=', keep);
     await others.execute();

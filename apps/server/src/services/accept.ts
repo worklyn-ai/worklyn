@@ -82,7 +82,9 @@ export async function acceptTask(
     await advanceGoal(scope, fx, goal.id);
   } else if (
     result.conflicts.length &&
-    (await conflictAttempts(scope, task.id)) < MAX_AUTO_CONFLICT_FIXES
+    // Once by itself; after that each time a person asks for it (D249).
+    (task.status === 'merge_conflict' ||
+      (await conflictAttempts(scope, task.id)) < MAX_AUTO_CONFLICT_FIXES)
   ) {
     // D26: hand the conflict back to the same agent once, with the goal branch merged in.
     await queueAttempt(scope, task.id, { syncBranch: goal.branch });

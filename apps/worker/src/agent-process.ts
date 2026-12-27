@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { setPriority } from 'node:os';
 import { isAbsolute, relative } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Writable } from 'node:stream';
 import type { RuntimeEvent } from '@worklyn/shared';
 import { killTree } from './process.js';
 
@@ -146,17 +147,17 @@ export function toolChanges(tool: string, input: Json): { old: string; new: stri
 /** How often live text is passed on while the agent writes. */
 export const PARTIAL_MS = 120;
 
-/** Passes the text so far on at most every PARTIAL_MS (D95), and once more when it settles. */
+/** Passes the text so far on at once, then at most every PARTIAL_MS (D95) until it settles. */
 export function liveText(onPartial: ((text: string) => void) | undefined) {
   let text = '';
   let sent = '';
   let timer: NodeJS.Timeout | undefined;
   const flush = () => {
     timer = undefined;
-    if (text !== sent) {
-      sent = text;
-      onPartial?.(clip(text, MAX_LIVE));
-    }
+    if (text === sent) return;
+    sent = text;
+    onPartial?.(clip(text, MAX_LIVE));
+    timer = setTimeout(flush, PARTIAL_MS);
   };
   return {
     get text() {
@@ -164,7 +165,10 @@ export function liveText(onPartial: ((text: string) => void) | undefined) {
     },
     set(next: string) {
       text = next;
-      if (onPartial) timer ??= setTimeout(flush, PARTIAL_MS);
+      if (!onPartial || timer) return;
+      // A message that has only begun has nothing to show yet.
+      if (text) flush();
+      else timer = setTimeout(flush, PARTIAL_MS);
     },
     stop() {
       clearTimeout(timer);
@@ -173,6 +177,9 @@ export function liveText(onPartial: ((text: string) => void) | undefined) {
 }
 
 /* ---------- Running a CLI agent ---------- */
+
+/** How long an AI's program may take to close after its answer. */
+const CLOSE_MS = 30_000;
 
 /**
  * Start an AI's command without a shell, write the prompt on stdin, hand each stdout line to
@@ -186,11 +193,17 @@ export function runCli(opts: {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  stdin: string;
+  /** The prompt; or a function that talks to the AI, and ends the input itself. */
+  stdin: string | ((stdin: Writable) => void);
   signal: AbortSignal;
   /** Lower priority (automations, D110); its child processes inherit it. */
   background?: boolean;
   onLine: (line: string) => void;
+  /**
+   * The answer is complete (D247): don't wait for the AI's program to close, which takes seconds.
+   * Only for answers; work waits, as the program may still be writing files.
+   */
+  answered?: () => boolean;
   onClose: (code: number | null, stderr: string) => AgentRunResult;
 }): Promise<AgentRunResult> {
   const [cmd, ...prefix] = opts.command;
@@ -225,14 +238,27 @@ export function runCli(opts: {
     child.on('error', (err) =>
       finish({ ok: false, reason: `Could not start ${opts.label}: ${err.message}` }),
     );
-    createInterface({ input: child.stdout }).on('line', opts.onLine);
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (settled) return;
+      opts.onLine(line);
+      if (!opts.answered?.()) return;
+      finish(opts.onClose(0, ''));
+      // It closes by itself, after saving its session; one that hangs is stopped.
+      const { pid } = child;
+      const hung = setTimeout(() => pid && killTree(pid), CLOSE_MS);
+      hung.unref();
+      child.on('close', () => clearTimeout(hung));
+    });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-2000);
     });
-    child.on('close', (code) => finish(opts.onClose(code, stderr.trim())));
+    child.on('close', (code) => {
+      if (!settled) finish(opts.onClose(code, stderr.trim()));
+    });
 
     child.stdin.on('error', () => undefined);
-    child.stdin.end(opts.stdin);
+    if (typeof opts.stdin === 'string') child.stdin.end(opts.stdin);
+    else opts.stdin(child.stdin);
   });
 }
 

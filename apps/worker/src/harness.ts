@@ -12,11 +12,18 @@ import { git } from './git.js';
 /** Claude Code tools that run the repo's own skills and sub-agents ("Task" on older CLIs). */
 export const HARNESS_TOOLS = ['Skill', 'Agent', 'Task'];
 
+/** Claude Code's list of installed plugins. */
+export const pluginRegistry = () =>
+  join(
+    process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
+    'plugins',
+    'installed_plugins.json',
+  );
+
 /** Claude Code plugins installed on this machine (name@marketplace), per its plugin registry. */
 export async function installedPlugins(): Promise<string[]> {
-  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   try {
-    const raw = await readFile(join(configDir, 'plugins', 'installed_plugins.json'), 'utf8');
+    const raw = await readFile(pluginRegistry(), 'utf8');
     const parsed = JSON.parse(raw) as { plugins?: Record<string, unknown> };
     return Object.keys(parsed.plugins ?? {}).sort();
   } catch {
@@ -52,12 +59,9 @@ export function frontMatterValue(text: string, key: string): string | null {
  * chat can list them. Read from the plugins' own folders; nothing is run.
  */
 export async function installedSkills(): Promise<PluginSkill[]> {
-  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
   let registry: { plugins?: Record<string, { installPath?: string }[]> };
   try {
-    registry = JSON.parse(
-      await readFile(join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'),
-    ) as typeof registry;
+    registry = JSON.parse(await readFile(pluginRegistry(), 'utf8')) as typeof registry;
   } catch {
     return [];
   }
@@ -142,7 +146,7 @@ export async function prepareHarness(opts: {
     const { resolved, missing } = resolvePlugins(harness.plugins, await installedPlugins());
     if (missing.length) {
       throw new Error(
-        `This worker is missing Claude Code plugins: ${missing.join(', ')}. Install them (claude plugin install …) and restart the worker.`,
+        `This worker is missing Claude Code plugins: ${missing.join(', ')}. Install them (claude plugin install …), then try again.`,
       );
     }
     enabledPlugins = resolved;

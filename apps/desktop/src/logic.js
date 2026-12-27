@@ -1,5 +1,18 @@
 // The app's decisions (D232), apart from Electron so they can be tested.
 
+/** What quitting now would stop (D241), or null when nothing would and there is no need to ask. */
+export function quitQuestion(agents, terminals) {
+  const lines = [
+    agents &&
+      `${agents === 1 ? 'An agent is' : `${agents} agents are`} working on this computer. The work stops, and goes on when you open Worklyn again.`,
+    terminals &&
+      (terminals === 1
+        ? 'A program is running in your terminal. It stops too.'
+        : `Programs are running in ${terminals} of your terminals. They stop too.`),
+  ].filter(Boolean);
+  return lines.length ? lines.join('\n\n') : null;
+}
+
 /** What a person typed or pasted as their team's Worklyn: an address, or a whole invite link. */
 export function parseAddress(text) {
   const typed = text.trim();
@@ -37,6 +50,23 @@ export function linkIn(argv) {
   }
 }
 
+/** What to tell someone whose password could not be reset (D250); null when there is a link. */
+export function resetProblem(result) {
+  if (result?.kind === 'made') return isResetToken(result.reset?.token) ? null : resetProblem(null);
+  // They closed the window, or it was not them: nothing more to explain.
+  if (result?.kind === 'not_you')
+    return 'This computer did not confirm that it is you. Nothing was changed.';
+  if (result?.kind === 'cannot_ask')
+    return 'This computer could not ask for your password. Open a terminal and run: npx worklyn@latest reset-password';
+  if (result?.kind === 'who')
+    return `Go back, write your email, and try again. Owners here: ${result.owners.join(', ')}`;
+  if (result?.kind === 'old_data')
+    return 'The Worklyn that runs here is older. Update it, start it once, and try again.';
+  if (result?.kind === 'no_data') return 'There is no account in the data on this computer.';
+  return 'That did not work. Close Worklyn, open it again, and retry.';
+}
+const isResetToken = (token) => typeof token === 'string' && /^rst_[\w-]{20,100}$/.test(token);
+
 const originOf = (url) => {
   try {
     return new URL(url).origin;
@@ -59,6 +89,12 @@ export function outsideOf(url) {
   }
   return null;
 }
+
+const STORE_PAGE = 'https://apps.microsoft.com/detail/9PNKF557VF72';
+
+/** In the app from the Microsoft Store, Worklyn's page there opens in the Store itself (D240). */
+export const inStore = (url, store) =>
+  store && url === STORE_PAGE ? 'ms-windows-store://pdp/?productid=9PNKF557VF72' : url;
 
 /** A place inside Worklyn, from a page: a path, never another site. */
 export const isPlace = (path) =>
@@ -90,4 +126,15 @@ export function boundsOn(saved, screens) {
       saved.y + 40 < s.y + s.height,
   );
   return seen ? saved : null;
+}
+
+/**
+ * What the About window says of the server (D245): nothing while it is this computer's own and
+ * of the same version, since that is one program to whoever looks.
+ */
+export function aboutServer(version, at, health, own) {
+  if (!at || !health) return '';
+  if (own) return health.version === version ? '' : `Server version ${health.version}`;
+  const { host } = new URL(at);
+  return `Connected to ${host}` + (health.version === version ? '' : ` (${health.version})`);
 }

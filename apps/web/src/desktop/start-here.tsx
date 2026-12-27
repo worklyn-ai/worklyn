@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { Link } from 'react-router';
 import type { AgentRole, Approval } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
@@ -41,7 +42,7 @@ export function StartHere() {
               <span className="min-w-0 flex-1 leading-snug">
                 <span className="block truncate text-sm font-medium">{a.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {a.projectName}
+                  <ProjectName id={a.projectId} name={a.projectName} />
                 </span>
               </span>
               <span className="shrink-0 text-xs text-warning">{WHY[a.kind]}</span>

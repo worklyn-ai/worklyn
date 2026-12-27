@@ -20,18 +20,22 @@ import {
   Tray,
 } from 'electron';
 import {
+  aboutServer,
   boundsOn,
+  inStore,
   isOwn,
   isPlace,
   isWorkerToken,
   linkIn,
   outsideOf,
   parseAddress,
+  quitQuestion,
+  resetProblem,
 } from './logic.js';
 import { entryOf, forPage, menuOf } from './menu.js';
 import { cleanName, hostOf, nameIn, placesFrom, placesMenu, withLend, withTeam } from './places.js';
 import { TerminalPanel } from './terminal/panel.js';
-import { hasDesk, healthOf, OwnServer, runningHere } from './server.js';
+import { hasDesk, healthOf, OwnServer, resetOn, runningHere } from './server.js';
 import { LentWorker } from './worker.js';
 import { openAtLogin, opensAtLogin, shellPath } from './linux.js';
 
@@ -39,6 +43,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const LINUX = process.platform === 'linux';
 const ICON = join(here, '..', 'assets', LINUX ? 'worklyn.png' : 'worklyn.ico');
 const START = join(here, 'start', 'index.html');
+const ABOUT = join(here, 'start', 'about.html');
 const PRELOAD = join(here, 'preload.cjs');
 const QUICK_KEYS = 'Control+Shift+Space';
 const QUICK_REST_MS = 5 * 60_000;
@@ -150,7 +155,7 @@ function showStart(state) {
   clearTimeout(retry);
   clearTimeout(slow);
   if (!win) return;
-  setBuilds(false);
+  setHasTerminal(false);
   void win.loadFile(START, {
     query: {
       state,
@@ -411,7 +416,7 @@ const places = () =>
 async function connect(to, path = null) {
   clearTimeout(slow);
   origin = to;
-  setBuilds(false);
+  setHasTerminal(false);
   desk = await hasDesk(to);
   dropQuick();
   await drawn;
@@ -448,7 +453,7 @@ const zoom = (contents, by) =>
 /** Pages stay on their own server; everything else opens where it belongs, or nowhere. */
 function guard(contents) {
   contents.setWindowOpenHandler(({ url }) => {
-    if (outsideOf(url)) void shell.openExternal(url);
+    if (outsideOf(url)) void shell.openExternal(inStore(url, STORE));
     return { action: 'deny' };
   });
   const leave = (event, url) => {
@@ -486,7 +491,7 @@ function guard(contents) {
     altAlone = key.key === 'Alt' && !key.control && !key.shift;
     const k = key.key.toLowerCase();
     if (key.control && key.code === 'Backquote' && contents === win?.webContents) {
-      if (!builds) return;
+      if (!hasTerminal) return;
       if (key.shift) terminal.start({});
       toggleTerminal();
     } else if (k === 'f10' && contents === win?.webContents) openMenu();
@@ -649,18 +654,18 @@ function onCover(px) {
   win.webContents.send('below', px);
 }
 
-/** People who build have a terminal, on the desktop's screens. The page says who is there. */
-let builds = false;
+/** Whoever is signed in has a terminal, on the desktop's screens. The page says so (D247). */
+let hasTerminal = false;
 let wasOpen = false;
-function setBuilds(yes) {
-  if (builds === yes) return;
-  builds = yes;
+function setHasTerminal(yes) {
+  if (hasTerminal === yes) return;
+  hasTerminal = yes;
   if (!yes) {
     wasOpen = terminal.shown;
     terminal.hide();
   } else if (wasOpen) terminal.show();
 }
-const toggleTerminal = () => builds && terminal.toggle();
+const toggleTerminal = () => hasTerminal && terminal.toggle();
 
 /** The menu as it is now, for the window or for the screens that draw it themselves. */
 function menuNow() {
@@ -681,7 +686,7 @@ function menuNow() {
       log: () => showLog(),
       about: () => void about(),
     },
-    { connected, builds, desk: connected && new URL(url).pathname === '/desktop' },
+    { connected, terminal: hasTerminal, desk: connected && new URL(url).pathname === '/desktop' },
   );
 }
 function openMenu() {
@@ -691,14 +696,47 @@ function openMenu() {
   Menu.buildFromTemplate(menuNow()).popup({ window: win, x: 8, y: BAR - 2 });
 }
 
+/** A small window of its own (D245), without our bridge. */
+let aboutWindow = null;
 async function about() {
-  const health = origin ? await healthOf(origin) : null;
-  await dialog.showMessageBox(win, {
+  if (aboutWindow) return aboutWindow.focus();
+  const w = new BrowserWindow({
+    parent: win,
+    width: 440,
+    height: 470,
+    useContentSize: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
     title: 'About Worklyn',
-    message: 'Worklyn',
-    detail: `App ${app.getVersion()}\nServer ${health ? `${health.version}, ${origin}` : 'not connected'}\nElectron ${process.versions.electron}, Chrome ${process.versions.chrome}`,
-    buttons: ['OK'],
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: back(settings.dark),
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  aboutWindow = w;
+  w.removeMenu();
+  w.once('ready-to-show', () => w.show());
+  w.on('closed', () => (aboutWindow = null));
+  w.webContents.on('will-navigate', (event) => event.preventDefault());
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (outsideOf(url) === 'web') void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  const at = origin;
+  const health = at ? await healthOf(at) : null;
+  if (w.isDestroyed()) return;
+  await w
+    .loadFile(ABOUT, {
+      query: {
+        look: settings.dark ? 'dark' : 'light',
+        version: app.getVersion(),
+        server: aboutServer(app.getVersion(), at, health, at === ownOrigin),
+      },
+    })
+    .catch(() => undefined);
 }
 
 function reveal() {
@@ -904,6 +942,37 @@ ipcMain.on('page:workspaces', async (event, x, y) => {
 ipcMain.handle('page:lend', (event, token) =>
   byHand(event) && isWorkerToken(token) ? lend({ origin, worker: token }) : false,
 );
+/** A forgotten password (D250): only for the Worklyn on this computer, and never a team's. */
+const isHere = () => origin !== null && origin === ownOrigin;
+ipcMain.handle(
+  'page:can-reset',
+  (event) => fromPage(event) && event.sender === win?.webContents && isHere(),
+);
+ipcMain.handle('page:reset', async (event, asked) => {
+  if (!byHand(event) || !isHere()) return null;
+  const email = String(asked).trim().slice(0, 200);
+  const at = origin;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'Worklyn',
+    message: email ? `Choose a new password for ${email}?` : 'Choose a new password for the owner?',
+    detail:
+      'This computer first asks for your password or PIN. The account is then signed out everywhere, and AI tools connected with a token stop. Projects and data stay as they are.',
+    buttons: ['Choose a new password', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return null;
+  const result = await resetOn(ENTRY, email);
+  const problem = resetProblem(result);
+  // Another workspace may be on screen by now: it must never see the link.
+  if (problem || origin !== at || !isHere()) return problem;
+  void win
+    .loadURL(`${at}${desk ? '/desktop' : '/'}#reset=${result.reset.token}`)
+    .catch(() => undefined);
+  return null;
+});
 ipcMain.on('page:open', (event, path) => {
   if (!fromPage(event) || !isPlace(path)) return;
   quick?.hide();
@@ -917,10 +986,10 @@ const byHand = (event) =>
 ipcMain.on('page:builds', (event, yes) => {
   if (!fromPage(event) || event.sender !== win?.webContents) return;
   win.webContents.send('below', below);
-  setBuilds(yes === true);
+  setHasTerminal(yes === true);
 });
 ipcMain.on('page:terminal', (event, project) => {
-  if (!builds || !byHand(event)) return;
+  if (!hasTerminal || !byHand(event)) return;
   if (!project) return toggleTerminal();
   void terminal.startIn({
     key: `${origin} ${String(project.id).slice(0, 80)}`,
@@ -940,28 +1009,42 @@ app.on('second-instance', (_event, argv) => {
   app.quit();
 });
 app.on('window-all-closed', () => undefined);
+/** One question at a time, also when Quit is chosen again. */
+let asking = false;
 app.on('before-quit', (event) => {
   if (quitting) return;
   event.preventDefault();
+  if (asking && !agreed) return;
   void (async () => {
-    if (!agreed && (own.running || workers.size || terminal?.count)) {
-      const { response } = await dialog.showMessageBox({
-        type: 'question',
-        title: 'Worklyn',
-        message: 'Quit Worklyn?',
-        detail: [
-          (own.running || workers.size) &&
-            'Agents on this computer stop. They carry on when you open it again.',
-          terminal?.count && 'Your terminals close, with what runs in them.',
-        ]
-          .filter(Boolean)
-          .join('\n'),
-        buttons: ['Quit', 'Cancel'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response !== 0) return;
+    if (!agreed) {
+      asking = true;
+      try {
+        // Like any program, it just quits, unless that would stop something (D241).
+        const [tasks, terminals] = await Promise.all([
+          Promise.all([own, ...workers.values()].map((w) => w.busy())),
+          terminal?.busy() ?? 0,
+        ]);
+        const detail = quitQuestion(
+          tasks.reduce((sum, n) => sum + n, 0),
+          terminals,
+        );
+        if (detail && !agreed) {
+          const { response } = await dialog.showMessageBox({
+            type: 'question',
+            title: 'Worklyn',
+            message: 'Quit Worklyn?',
+            detail,
+            buttons: ['Quit', 'Cancel'],
+            defaultId: 0,
+            cancelId: 1,
+          });
+          if (response !== 0) return;
+        }
+      } finally {
+        asking = false;
+      }
     }
+    if (quitting) return;
     quitting = true;
     win?.hide();
     dropQuick();

@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aboutServer,
   afterCrash,
   boundsOn,
   goodNode,
+  inStore,
   isOwn,
   isPlace,
   linkIn,
   outsideOf,
   parseAddress,
+  quitQuestion,
+  resetProblem,
 } from './logic.js';
 
 describe('the team address', () => {
@@ -67,6 +71,13 @@ describe('what may open where', () => {
       expect(outsideOf(bad)).toBeNull();
   });
 
+  it("opens Worklyn's Store page in the Store, only in the app from there (D240)", () => {
+    const page = 'https://apps.microsoft.com/detail/9PNKF557VF72';
+    expect(inStore(page, true)).toBe('ms-windows-store://pdp/?productid=9PNKF557VF72');
+    expect(inStore(page, false)).toBe(page);
+    expect(inStore('https://example.com', true)).toBe('https://example.com');
+  });
+
   it('takes only places inside Worklyn from a page', () => {
     expect(isPlace('/chat/1')).toBe(true);
     for (const bad of ['//example.com', '/\\example.com', 'https://example.com', 5, undefined])
@@ -95,4 +106,38 @@ it('puts the window back only on a screen that is there', () => {
   expect(boundsOn(saved, [screen])).toEqual(saved);
   expect(boundsOn({ ...saved, x: 2500 }, [screen])).toBeNull();
   expect(boundsOn(null, [screen])).toBeNull();
+});
+
+it('asks before quitting only when that stops something (D241)', () => {
+  expect(quitQuestion(0, 0)).toBe(null);
+  expect(quitQuestion(1, 0)).toMatch(/^An agent is working/);
+  expect(quitQuestion(3, 0)).toMatch(/^3 agents are working/);
+  expect(quitQuestion(0, 1)).toMatch(/^A program is running/);
+  expect(quitQuestion(1, 2).split('\n\n')).toHaveLength(2);
+});
+
+it('names the server in About only when that says something new (D245)', () => {
+  const here = 'http://127.0.0.1:4317';
+  expect(aboutServer('0.4.6', here, { version: '0.4.6' }, true)).toBe('');
+  expect(aboutServer('0.4.6', here, { version: '0.4.5' }, true)).toBe('Server version 0.4.5');
+  expect(aboutServer('0.4.6', 'https://team.example', { version: '0.4.6' }, false)).toBe(
+    'Connected to team.example',
+  );
+  expect(aboutServer('0.4.6', 'https://team.example', { version: '0.4.5' }, false)).toBe(
+    'Connected to team.example (0.4.5)',
+  );
+  expect(aboutServer('0.4.6', null, null, false)).toBe('');
+});
+
+describe('a forgotten password (D250)', () => {
+  it('has a link only when it is whole, and else says what to do', () => {
+    const made = (token) => resetProblem({ kind: 'made', reset: { token } });
+    expect(made(`rst_${'a'.repeat(43)}`)).toBeNull();
+    expect(made('rst_x&evil=1')).toContain('did not work');
+    expect(resetProblem({ kind: 'who', owners: ['a@example.com'] })).toContain('a@example.com');
+    expect(resetProblem({ kind: 'old_data' })).toContain('older');
+    expect(resetProblem({ kind: 'not_you' })).toContain('Nothing was changed');
+    expect(resetProblem({ kind: 'cannot_ask' })).toContain('reset-password');
+    expect(resetProblem(null)).toContain('did not work');
+  });
 });

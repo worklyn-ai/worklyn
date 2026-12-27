@@ -49,6 +49,7 @@ import type {
   ProfileInput,
   PlanLimits,
   Project,
+  ProjectKnowledge,
   ProjectHarnessInfo,
   ProjectInput,
   ProjectSetupInput,
@@ -65,6 +66,7 @@ import type {
   ExecutionEvent,
   Worker,
   Goal,
+  GoalPage,
   GoalInput,
   Plan,
   Approval,
@@ -92,6 +94,8 @@ import type {
   ProjectBranches,
   ProjectSource,
   ChatChanges,
+  ShipCheck,
+  WorkRequest,
 } from '@worklyn/shared';
 import { isBuilder } from '@worklyn/shared';
 import { clearDrafts } from '@/lib/drafts';
@@ -576,7 +580,7 @@ export function useSetMemberRole() {
   });
 }
 
-/** Reviews requests (a member), or approves large ones (Business) (D218). */
+/** Lead developer: decides on requests; in Business: approver of large ones (D218, D246). */
 export function useSetMemberDecides() {
   const qc = useQueryClient();
   return useMutation({
@@ -702,6 +706,63 @@ export function useUpdateProject() {
   });
 }
 
+/* ---------- What Worklyn knows about a project (D248) ---------- */
+
+/** Starts with "projects", so saving the project refreshes it; an answer in its chat does too. */
+/** Logos of the projects you can open (D249): one small answer, shared by every place. */
+export function useProjectLogos() {
+  return useQuery({
+    queryKey: ['project-logos'],
+    queryFn: () => api<Record<string, string>>('GET', '/api/project-logos'),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSetProjectLogo(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (image: string | null) =>
+      image
+        ? api('PUT', `/api/projects/${projectId}/logo`, { image })
+        : api('DELETE', `/api/projects/${projectId}/logo`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['project-logos'] }),
+  });
+}
+
+export function useFoundLogos(projectId: string) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'found-logos'],
+    queryFn: () => api<string[]>('GET', `/api/projects/${projectId}/found-logos`),
+  });
+}
+
+export function useProjectKnowledge(projectId: string) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'knowledge'],
+    queryFn: () => api<ProjectKnowledge>('GET', `/api/projects/${projectId}/knowledge`),
+    refetchInterval: (q) => (q.state.data?.reading?.busy ? 5_000 : false),
+  });
+}
+
+export function useStudyProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<Conversation>('POST', `/api/projects/${id}/study`, {}),
+    onSuccess: (_, id) => {
+      void qc.invalidateQueries({ queryKey: ['projects', id, 'knowledge'] });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
+  });
+}
+
+export function useSaveStudy(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api('PUT', `/api/projects/${projectId}/study`, { text }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['projects', projectId, 'knowledge'] }),
+  });
+}
+
 /* ---------- Project builder (D162) ---------- */
 
 const setupDone = (qc: ReturnType<typeof useQueryClient>, r: ProjectSetupResult) => {
@@ -817,7 +878,11 @@ export function useDeleteProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<void>('DELETE', `/api/projects/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    onSuccess: () => {
+      // What it had in the Inbox is gone too (D243).
+      void qc.invalidateQueries({ queryKey: automationKeys.inbox });
+      return qc.invalidateQueries({ queryKey: keys.projects });
+    },
   });
 }
 
@@ -1152,6 +1217,20 @@ export function useGoals() {
   return useQuery({ queryKey: goalKeys.all, queryFn: () => api<Goal[]>('GET', '/api/goals') });
 }
 
+/** One page of goals, newest activity first (D248). */
+export function useGoalPage(filter: { page: number; pageSize: number; projectId: string }) {
+  const params = new URLSearchParams({
+    limit: String(filter.pageSize),
+    offset: String(filter.page * filter.pageSize),
+    ...(filter.projectId && { projectId: filter.projectId }),
+  }).toString();
+  return useQuery({
+    queryKey: [...goalKeys.all, 'page', params],
+    queryFn: () => api<GoalPage>('GET', `/api/goals/page?${params}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useGoal(id: string) {
   return useQuery({
     queryKey: goalKeys.detail(id),
@@ -1258,6 +1337,30 @@ export function useReworkTask() {
     mutationFn: ({ id, ...input }: { id: string } & ReworkInput) =>
       api<Task>('POST', `/api/tasks/${id}/rework`, input),
     onSuccess: invalidate,
+  });
+}
+
+/** Whether a finished goal still merges cleanly (D249). */
+export function useShipCheck(goalId: string, enabled: boolean) {
+  return useQuery({
+    enabled,
+    queryKey: [...goalKeys.detail(goalId), 'ship-check'],
+    queryFn: () => api<ShipCheck>('GET', `/api/goals/${goalId}/ship-check`),
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export const useResolveConflicts = () =>
+  useGoalMutation((id: string) => api<Goal>('POST', `/api/goals/${id}/resolve`));
+
+/** The request this work was started for, with its agreed draft (D249). */
+export function useWorkRequest(work: { taskId?: string; goalId?: string }) {
+  const query = new URLSearchParams(work).toString();
+  return useQuery({
+    queryKey: ['requests', 'work', query],
+    queryFn: () => api<{ request: WorkRequest | null }>('GET', `/api/work-request?${query}`),
+    staleTime: 60_000,
   });
 }
 

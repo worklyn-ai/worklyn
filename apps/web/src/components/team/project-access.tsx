@@ -1,5 +1,6 @@
+import { ProjectMark } from '@/components/projects/project-mark';
 import { useState } from 'react';
-import { FolderGit2, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import type { TeamMember } from '@worklyn/shared';
@@ -13,6 +14,7 @@ import { UserAvatar } from '@/components/user-avatar';
 import { errorMessage } from '@/lib/api';
 import { useProjects, useSetMemberProjects, useTeam } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 /*
  * Which projects a member can open (D217). null = all of them, also new ones. Projects someone
@@ -89,7 +91,7 @@ export function ProjectChoice({
                     disabled={disabled}
                     onCheckedChange={(on) => toggle(p.id, on === true)}
                   />
-                  <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+                  <ProjectMark id={p.id} name={p.name} />
                   <span className="min-w-0 truncate">{p.name}</span>
                 </label>
               </li>
@@ -145,6 +147,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
   const team = useTeam();
   const projects = useProjects();
   const save = useSetMemberProjects();
+  const { shown, pager } = usePages(team.data?.members ?? [], 10);
   if (!team.data || !projects.data) return <Shimmer className="h-40 rounded-xl" />;
   const all = projects.data.map((p) => p.id);
 
@@ -173,7 +176,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
         </InfoTip>
       </h2>
       <ul className="mt-2 divide-y">
-        {team.data.members.map((m) => {
+        {shown.map((m) => {
           const owner = m.role === 'owner';
           const on = !m.projectIds || m.projectIds.includes(projectId);
           return (
@@ -201,6 +204,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
           );
         })}
       </ul>
+      <Pager {...pager} />
       {team.data.members.length < 2 && (
         <p className="mt-2 text-xs text-muted-foreground">
           Only you so far.{' '}

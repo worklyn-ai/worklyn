@@ -1,14 +1,18 @@
-import { useState } from 'react';
-import { CheckCircle2, ChevronDown, Frame, SquarePen } from 'lucide-react';
+import { ProjectName } from '@/components/projects/project-mark';
+import { CheckCircle2, Frame, SquarePen } from 'lucide-react';
 import { Link } from 'react-router';
 import type { DraftListItem } from '@worklyn/shared';
+import { toast } from 'sonner';
 import { EmptyMark } from '@/components/effects/empty-mark';
+import { DeleteButton } from '@/components/delete-button';
 import { DEVICE_LABEL, DRAFT_SIZE } from '@/components/requests/draft-frame';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import { ListLoading } from '@/components/ui/loading';
 import { errorMessage } from '@/lib/api';
-import { useDrafts } from '@/lib/requests';
+import { useDeleteDraft, useDrafts } from '@/lib/requests';
+import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 /** Each one is a page of its own, so only a few open at once. */
 const PAGE = 9;
@@ -45,8 +49,9 @@ function Preview({ d }: { d: DraftListItem }) {
 /** Every draft of mine (D220), also those that were never sent. */
 export function BusinessDraftsPage() {
   const drafts = useDrafts();
-  const [shown, setShown] = useState(PAGE);
+  const remove = useDeleteDraft();
   const list = drafts.data ?? [];
+  const { shown, pager } = usePages(list, PAGE);
   return (
     <div className="flex flex-col gap-8">
       <header>
@@ -77,9 +82,9 @@ export function BusinessDraftsPage() {
         </div>
       ) : (
         <>
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {list.slice(0, shown).map((d) => (
-              <li key={d.id}>
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((d) => (
+              <li key={d.id} className="relative min-w-0">
                 <Link
                   to={`/chat/${d.conversationId}?draft=${d.id}`}
                   className="block overflow-hidden rounded-2xl border bg-card outline-none transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -98,25 +103,41 @@ export function BusinessDraftsPage() {
                     <span className="truncate text-xs text-muted-foreground">
                       {DEVICE_LABEL[d.device]}, version {d.version} · {timeAgo(d.createdAt)}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {d.projectName} ·{' '}
+                    <span
+                      className={cn(
+                        'truncate text-xs text-muted-foreground',
+                        !d.request && 'pr-20',
+                      )}
+                    >
+                      <ProjectName id={d.projectId} name={d.projectName} /> ·{' '}
                       {d.request ? `Sent with R-${d.request.number}` : 'Not sent yet'}
                     </span>
                   </span>
                 </Link>
+                {/* One that was sent stays with its request. */}
+                {!d.request && (
+                  <span className="absolute right-2 bottom-2">
+                    <DeleteButton
+                      title="Delete this draft?"
+                      description={
+                        d.version > 1
+                          ? 'All its versions are deleted for good. The chat where you made it stays.'
+                          : 'It is deleted for good. The chat where you made it stays.'
+                      }
+                      pending={remove.isPending}
+                      onConfirm={() =>
+                        remove.mutate(d.id, {
+                          onSuccess: () => toast.success('Draft deleted. Its chat is still there.'),
+                          onError: (err) => toast.error(errorMessage(err)),
+                        })
+                      }
+                    />
+                  </span>
+                )}
               </li>
             ))}
           </ul>
-          {list.length > shown && (
-            <Button
-              variant="ghost"
-              className="self-center text-muted-foreground"
-              onClick={() => setShown(shown + PAGE)}
-            >
-              <ChevronDown className="size-4" />
-              Show more
-            </Button>
-          )}
+          <Pager {...pager} />
         </>
       )}
     </div>

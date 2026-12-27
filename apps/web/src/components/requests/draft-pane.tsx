@@ -9,7 +9,7 @@ import { errorMessage } from '@/lib/api';
 import { useSendMessage } from '@/lib/queries';
 import { useConfirmDraft } from '@/lib/requests';
 import { cn } from '@/lib/utils';
-import { DraftFrame, type Picked } from './draft-frame';
+import { DraftFrame, firstView, useWholeWindow, type DraftView, type Picked } from './draft-frame';
 
 /** The draft beside the chat (D219): look at it, click through it, point at it, confirm it. */
 export function DraftPane({
@@ -31,7 +31,8 @@ export function DraftPane({
 }) {
   const send = useSendMessage();
   const confirm = useConfirmDraft();
-  const [full, setFull] = useState(false);
+  const { full, toggle, place } = useWholeWindow();
+  const [view, setView] = useState<DraftView>(firstView);
   const [pointing, setPointing] = useState(false);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [screen, setScreen] = useState('');
@@ -75,7 +76,7 @@ export function DraftPane({
     await say(`I confirm version ${shown.version} of the draft. Please write the request.`);
   };
 
-  return (
+  return place(
     <aside
       aria-label="Draft"
       className={cn(
@@ -105,7 +106,7 @@ export function DraftPane({
           size="icon"
           className="size-8 max-lg:hidden"
           aria-label={full ? 'Leave full screen' : 'Full screen'}
-          onClick={() => setFull((f) => !f)}
+          onClick={toggle}
         >
           {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
         </Button>
@@ -126,6 +127,8 @@ export function DraftPane({
         onPick={pick}
         screen={screen}
         onScreen={setScreen}
+        view={view}
+        onView={setView}
         className="flex-1 p-4"
       />
       <footer className="border-t px-4 py-3">
@@ -202,6 +205,6 @@ export function DraftPane({
           </div>
         )}
       </footer>
-    </aside>
+    </aside>,
   );
 }

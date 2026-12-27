@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ChevronDown, ChevronUp, SquareTerminal } from 'lucide-react';
 import { AgentAvatar, ROLE_STYLE } from '@/components/agent-avatar';
@@ -13,95 +13,62 @@ const HOUR = 3_600_000;
 const clock = (t: number) =>
   new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/** The team's day along the bottom: a thin line, or a row for each agent. */
-export function Pulse() {
+/** What runs along the bottom: a thin line, or opened to show more. Ctrl+J does both. */
+export function BottomBar({
+  label,
+  hint,
+  counts,
+  line,
+  children,
+}: {
+  label: string;
+  /** For a screen reader: what opening it shows. */
+  hint: string;
+  counts: ReactNode;
+  /** Everything in one thin line, while it is closed. */
+  line: ReactNode;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) === '1');
-  const toggle = () =>
-    setOpen((o) => {
-      localStorage.setItem(KEY, o ? '0' : '1');
-      return !o;
-    });
+  const toggle = useCallback(
+    () =>
+      setOpen((o) => {
+        localStorage.setItem(KEY, o ? '0' : '1');
+        return !o;
+      }),
+    [],
+  );
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'j')
         return;
       e.preventDefault();
-      setOpen((o) => {
-        localStorage.setItem(KEY, o ? '0' : '1');
-        return !o;
-      });
+      toggle();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const work = useRecentWork();
-  const lanes = useMemo(() => lanesOf(work, now), [work, now]);
-  const day = dayOf(lanes, now);
-  const at = (t: number) => `${((t - day.from) / (day.to - day.from)) * 100}%`;
-  const counts = useTaskCounts().data ?? {};
-  const running = (counts.running ?? 0) + (counts.ready ?? 0);
-  const review = counts.review ?? 0;
+  }, [toggle]);
 
   return (
     <footer className="shrink-0 px-2 pb-1.5">
       {open && (
         <div className="mt-1 max-h-56 animate-in overflow-y-auto duration-200 fade-in-0 slide-in-from-bottom-2">
-          {lanes.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              No work yet today. It shows up here as soon as an agent starts.
-            </p>
-          ) : (
-            <Rows lanes={lanes} day={day} now={now} at={at} />
-          )}
+          {children}
         </div>
       )}
       <div className="flex h-7 items-center gap-3 px-2 text-xs text-muted-foreground">
-        <Link
-          to="/tasks?status=running"
-          className="flex shrink-0 items-center gap-1.5 transition-colors hover:text-foreground"
-        >
-          <span className={cn('size-1.5 rounded-full bg-running', running === 0 && 'opacity-30')} />
-          {running} working
-        </Link>
-        <Link
-          to="/tasks?status=review"
-          className="flex shrink-0 items-center gap-1.5 transition-colors hover:text-foreground"
-        >
-          <span className={cn('size-1.5 rounded-full bg-warning', review === 0 && 'opacity-30')} />
-          {review} to review
-        </Link>
+        {counts}
         <button
           type="button"
           onClick={toggle}
           aria-expanded={open}
-          aria-label="Today, hour by hour"
+          aria-label={hint}
           className="flex h-full min-w-0 flex-1 items-center gap-3 transition-colors outline-none hover:text-foreground focus-visible:text-foreground"
         >
           <span className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full">
-            {!open && <span className="absolute inset-0 bg-foreground/7" />}
-            {!open &&
-              lanes.flatMap((l) =>
-                l.runs.map((r) => (
-                  <span
-                    key={r.task.id}
-                    className="absolute inset-y-0 min-w-1 rounded-full opacity-80"
-                    style={{
-                      left: at(r.from),
-                      width: `calc(${at(r.to)} - ${at(r.from)})`,
-                      background: ROLE_STYLE[l.role].glow,
-                    }}
-                  />
-                )),
-              )}
+            {!open && line}
           </span>
-          Today
+          {label}
           <kbd className="font-mono text-[10px]">Ctrl J</kbd>
           {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
         </button>
@@ -118,6 +85,75 @@ export function Pulse() {
         )}
       </div>
     </footer>
+  );
+}
+
+/** How many there are of something, and the way to them. */
+export function Count({ to, dot, n, what }: { to: string; dot: string; n: number; what: string }) {
+  return (
+    <Link
+      to={to}
+      className="flex shrink-0 items-center gap-1.5 transition-colors hover:text-foreground"
+    >
+      <span className={cn('size-1.5 rounded-full', dot, n === 0 && 'opacity-30')} />
+      {n} {what}
+    </Link>
+  );
+}
+
+/** The team's day along the bottom: a thin line, or a row for each agent. */
+export function Pulse() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const work = useRecentWork();
+  const lanes = useMemo(() => lanesOf(work, now), [work, now]);
+  const day = dayOf(lanes, now);
+  const at = (t: number) => `${((t - day.from) / (day.to - day.from)) * 100}%`;
+  const counts = useTaskCounts().data ?? {};
+  const running = (counts.running ?? 0) + (counts.ready ?? 0);
+  const review = counts.review ?? 0;
+
+  return (
+    <BottomBar
+      label="Today"
+      hint="Today, hour by hour"
+      counts={
+        <>
+          <Count to="/tasks?status=running" dot="bg-running" n={running} what="working" />
+          <Count to="/tasks?status=review" dot="bg-warning" n={review} what="to review" />
+        </>
+      }
+      line={
+        <>
+          <span className="absolute inset-0 bg-foreground/7" />
+          {lanes.flatMap((l) =>
+            l.runs.map((r) => (
+              <span
+                key={r.task.id}
+                className="absolute inset-y-0 min-w-1 rounded-full opacity-80"
+                style={{
+                  left: at(r.from),
+                  width: `calc(${at(r.to)} - ${at(r.from)})`,
+                  background: ROLE_STYLE[l.role].glow,
+                }}
+              />
+            )),
+          )}
+        </>
+      }
+    >
+      {lanes.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          No work yet today. It shows up here as soon as an agent starts.
+        </p>
+      ) : (
+        <Rows lanes={lanes} day={day} now={now} at={at} />
+      )}
+    </BottomBar>
   );
 }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PROTOCOL_VERSION,
   SEE_AS_HEADER,
+  type AiOverview,
   type AskingSettings,
   type Conversation,
   type ConversationDetail,
@@ -232,12 +233,14 @@ describe('requests', () => {
       /^\/api\/inbox(\/read)?$/,
       /^\/api\/me\/(profile|password|avatar|asking)$/,
       /^\/api\/avatars\/:id$/,
+      /^\/api\/project-logos(\/:id)?$/,
       /^\/api\/attachments(\/:id)?$/,
       /^\/api\/conversations(\/:id(\/messages(\/:messageId\/choose)?|\/stop)?)?$/,
       /^\/api\/requests(\/:id(\/(act|follow-ups))?)?$/,
       /^\/api\/request-(projects|parts)$/,
       /^\/api\/request-drafts(\/:id(\/confirm)?)?$/,
       /^\/api\/invites\/:token(\/accept)?$/,
+      /^\/api\/password-resets\/(preview|use)$/,
       /^\/api\/public\/share\/:token$/,
       // Workers sign in with their own credential.
       /^\/api\/worker\/ws$/,
@@ -248,9 +251,12 @@ describe('requests', () => {
       return (
         !['HEAD', 'OPTIONS'].includes(method) &&
         /^\/(api|mcp|git|hooks|download)\//.test(url) &&
+        // Read to pick an AI for a chat (D243), never to change the team's.
+        e !== 'GET /api/ai' &&
         !allowed.some((a) => a.test(url))
       );
     });
+    expect(closed).toContain('PUT /api/ai');
     expect(closed.length).toBeGreaterThan(110);
     const reached: string[] = [];
     for (const e of closed) {
@@ -264,6 +270,47 @@ describe('requests', () => {
       if (res.statusCode !== 403) reached.push(`${e} ${res.statusCode}`);
     }
     expect(reached).toEqual([]);
+  });
+
+  it('lets a Business person pick the AI of their chat, without telling whose computers', async () => {
+    const mina = await join('business', 'Mina', [shop.id]);
+    const add = (id: string, engine: string, onlyOwner: number) =>
+      t.handle.db
+        .insertInto('workers')
+        .values({
+          id,
+          organization_id: t.handle.db
+            .selectFrom('users')
+            .select('organization_id')
+            .where('id', '=', mina.id),
+          name: `Machine of ${id}`,
+          engines: JSON.stringify([{ id: engine, version: '1.2.3' }]),
+          only_owner: onlyOwner,
+          token_hash: id,
+          kind: 'remote',
+          max_concurrency: 1,
+          created_at: new Date().toISOString(),
+        } as never)
+        .execute();
+    await add('w1', 'claude', 0);
+    await add('w2', 'claude', 0);
+    await add('w3', 'codex', 1);
+    const ai = await get<AiOverview>('/api/ai', mina.cookie);
+    const of = (id: string) => ai.engines.find((e) => e.id === id)!;
+    expect(of('claude')).toMatchObject({ machines: 1, versions: [], mine: [] });
+    // That machine only does its owner's own work.
+    expect(of('codex').machines).toBe(0);
+    expect(JSON.stringify(ai)).not.toContain('Machine of');
+
+    const { id, taskId } = await talk(mina.cookie, 'Hello.');
+    const engineOf = async (task: string) =>
+      t.handle.db.selectFrom('tasks').select(['engine', 'model']).where('id', '=', task).execute();
+    expect(await engineOf(taskId)).toEqual([{ engine: null, model: null }]);
+    const choice = { engine: 'claude', model: 'opus' };
+    const picked = await call('PATCH', `/api/conversations/${id}`, mina.cookie, { ai: choice });
+    expect(picked.json()).toMatchObject({ ai: choice });
+    const next = await talk(mina.cookie, 'Hello again.', id);
+    expect(await engineOf(next.taskId)).toEqual([choice]);
   });
 
   /* ---------- Clients (D224) ---------- */
@@ -298,6 +345,7 @@ describe('requests', () => {
       /^\w+ \/api\/inbox(\/read)?$/,
       /^\w+ \/api\/me\/(profile|password|avatar|asking)$/,
       /^GET \/api\/avatars\/:id$/,
+      /^GET \/api\/project-logos(\/:id)?$/,
       /^\w+ \/api\/attachments(\/:id)?$/,
       /^GET \/api\/requests(\/:id)?$/,
       /^DELETE \/api\/requests\/:id$/,
@@ -305,6 +353,7 @@ describe('requests', () => {
       /^GET \/api\/request-projects$/,
       /^POST \/api\/request-forms$/,
       /^\w+ \/api\/invites\/:token(\/accept)?$/,
+      /^POST \/api\/password-resets\/(preview|use)$/,
       /^GET \/api\/public\/share\/:token$/,
       /^GET \/api\/worker\/ws$/,
     ];
@@ -787,6 +836,8 @@ describe('requests', () => {
       'GET /api/avatars/:id',
       'GET /api/health',
       'GET /api/me/asking',
+      'GET /api/project-logos',
+      'GET /api/project-logos/:id',
       'GET /api/request-projects',
       'GET /api/requests',
       'GET /api/requests/:id',
@@ -1405,6 +1456,32 @@ describe('requests', () => {
       status: 'review',
       dev: { goalId: null },
     });
+  });
+
+  it('deletes a draft and keeps its chat, but not one that was sent (D247)', async () => {
+    const mina = await join('business', 'Mina');
+    const lee = await join('business', 'Lee');
+    const drafts = () => get<DraftListItem[]>('/api/request-drafts', mina.cookie);
+    const remove = (id: string, as: string) => call('DELETE', `/api/request-drafts/${id}`, as);
+    const first = await talk(mina.cookie, drawn('<h1>One</h1>'));
+    const second = await talk(mina.cookie, drawn('<h1>Two</h1>'), first.id);
+    const { id } = second.message.draft!;
+    for (const other of [lee.cookie, owner]) expect((await remove(id, other)).statusCode).toBe(404);
+    expect((await remove(id, mina.cookie)).statusCode).toBe(204);
+    // Its earlier version too, or that one would take its place.
+    expect(await drafts()).toEqual([]);
+    const chat = await get<ConversationDetail>(`/api/conversations/${first.id}`, mina.cookie);
+    expect(chat.messages).toHaveLength(4);
+    expect(chat.messages.some((m) => m.draft)).toBe(false);
+
+    const again = await talk(mina.cookie, drawn('<h1>Three</h1>'), first.id);
+    const kept = again.message.draft!.id;
+    await call('POST', `/api/request-drafts/${kept}/confirm`, mina.cookie, {});
+    const r = await send(mina.cookie, {}, first.id);
+    const refused = await remove(kept, mina.cookie);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body).toContain(`R-${r.number}`);
+    expect(await drafts()).toHaveLength(1);
   });
 
   it('lists my drafts, and keeps how I want to ask and hear', async () => {

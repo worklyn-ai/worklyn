@@ -70,7 +70,7 @@ export function DesignComposer({
           setDragging(false);
         }}
         className={cn(
-          'rounded-2xl border bg-background/60 px-1.5 pt-1.5 transition-colors focus-within:border-foreground/20',
+          'rounded-2xl border bg-background/60 px-1.5 pt-1.5 transition-colors focus-within:border-foreground/30',
           dragging && 'border-primary/40 bg-primary/5',
         )}
       >

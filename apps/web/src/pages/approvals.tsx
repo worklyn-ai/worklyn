@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -26,6 +27,7 @@ import { errorMessage } from '@/lib/api';
 import { useAcceptTask, useApprovals } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { ListLoading } from '@/components/ui/loading';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const KIND: Record<Approval['kind'], { label: string; icon: LucideIcon; className: string }> = {
   plan: {
@@ -83,6 +85,8 @@ export function ApprovalsPage() {
       onSettled: () => setAcceptingId(null),
     });
   };
+
+  const paged = usePages(shown, 15, whose);
 
   return (
     <div className="flex flex-col gap-8">
@@ -145,111 +149,114 @@ export function ApprovalsPage() {
           </div>
         </SpotlightCard>
       ) : (
-        <SpotlightCard className="divide-y overflow-clip p-0">
-          <AnimatePresence initial={false}>
-            {shown.map((a) => {
-              const yours = !!a.askedBy && a.askedBy === people.me;
-              const kind = KIND[a.kind];
-              const overdue = isOverdue(a.since);
-              const href = a.taskId ? `/tasks/${a.taskId}` : `/goals/${a.goalId}`;
-              return (
-                <motion.div
-                  key={a.id}
-                  layout
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center"
-                >
-                  <AgentAvatar
-                    role={roleOf(a)}
-                    size={38}
-                    state={a.kind === 'conflict' ? 'failed' : 'waiting_review'}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
-                          kind.className,
-                        )}
-                      >
-                        <kind.icon className="h-3 w-3" />
-                        {kind.label}
-                      </span>
-                      {team && yours && (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                          Yours
+        <>
+          <SpotlightCard className="divide-y overflow-clip p-0">
+            <AnimatePresence initial={false}>
+              {paged.shown.map((a) => {
+                const yours = !!a.askedBy && a.askedBy === people.me;
+                const kind = KIND[a.kind];
+                const overdue = isOverdue(a.since);
+                const href = a.taskId ? `/tasks/${a.taskId}` : `/goals/${a.goalId}`;
+                return (
+                  <motion.div
+                    key={a.id}
+                    layout
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center"
+                  >
+                    <AgentAvatar
+                      role={roleOf(a)}
+                      size={38}
+                      state={a.kind === 'conflict' ? 'failed' : 'waiting_review'}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                            kind.className,
+                          )}
+                        >
+                          <kind.icon className="h-3 w-3" />
+                          {kind.label}
                         </span>
-                      )}
-                      {overdue && (
-                        <span className="rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive">
-                          Overdue
-                        </span>
-                      )}
-                    </div>
-                    <Link to={href} className="mt-1 block truncate font-medium hover:underline">
-                      {a.title}
-                    </Link>
-                    <div className="truncate text-xs text-muted-foreground">
-                      {a.projectName}
-                      {a.goalTitle && a.taskId && ` · ${a.goalTitle}`} · waiting{' '}
-                      {timeAgo(a.since).replace(' ago', '')}
-                    </div>
-                  </div>
-                  {/* Whose work it is (D135). */}
-                  {team && a.askedBy && (
-                    <div className="hidden shrink-0 items-center gap-2 text-xs text-muted-foreground sm:flex">
-                      <PersonAvatar
-                        userId={a.askedBy}
-                        label={a.kind === 'plan' || a.kind === 'ship' ? 'Goal by' : 'Asked by'}
-                      />
-                      <span className="max-w-28 truncate">
-                        {yours ? 'You' : people.lookup(a.askedBy).name}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex shrink-0 gap-2">
-                    {(a.kind === 'review' || a.kind === 'conflict') && a.taskId && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setRework({ id: a.taskId!, title: a.title, role: roleOf(a) })
-                        }
-                      >
-                        <MessageSquareReply className="h-3.5 w-3.5" />
-                        Request changes
-                      </Button>
-                    )}
-                    {a.kind === 'review' && (
-                      <Button
-                        size="sm"
-                        disabled={acceptingId === a.taskId}
-                        onClick={() => onAccept(a)}
-                      >
-                        {acceptingId === a.taskId ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <GitMerge className="h-3.5 w-3.5" />
+                        {team && yours && (
+                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                            Yours
+                          </span>
                         )}
-                        {a.goalId ? 'Accept & merge' : 'Accept'}
-                      </Button>
+                        {overdue && (
+                          <span className="rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                            Overdue
+                          </span>
+                        )}
+                      </div>
+                      <Link to={href} className="mt-1 block truncate font-medium hover:underline">
+                        {a.title}
+                      </Link>
+                      <div className="truncate text-xs text-muted-foreground">
+                        <ProjectName id={a.projectId} name={a.projectName} />
+                        {a.goalTitle && a.taskId && ` · ${a.goalTitle}`} · waiting{' '}
+                        {timeAgo(a.since).replace(' ago', '')}
+                      </div>
+                    </div>
+                    {/* Whose work it is (D135). */}
+                    {team && a.askedBy && (
+                      <div className="hidden shrink-0 items-center gap-2 text-xs text-muted-foreground sm:flex">
+                        <PersonAvatar
+                          userId={a.askedBy}
+                          label={a.kind === 'plan' || a.kind === 'ship' ? 'Goal by' : 'Asked by'}
+                        />
+                        <span className="max-w-28 truncate">
+                          {yours ? 'You' : people.lookup(a.askedBy).name}
+                        </span>
+                      </div>
                     )}
-                    {(a.kind === 'plan' || a.kind === 'ship') && (
-                      <Button size="sm" asChild>
-                        <Link to={href}>
-                          {a.kind === 'plan' ? 'Review plan' : 'Ship goal'}
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
-                      </Button>
-                    )}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </SpotlightCard>
+                    <div className="flex shrink-0 gap-2">
+                      {(a.kind === 'review' || a.kind === 'conflict') && a.taskId && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setRework({ id: a.taskId!, title: a.title, role: roleOf(a) })
+                          }
+                        >
+                          <MessageSquareReply className="h-3.5 w-3.5" />
+                          Request changes
+                        </Button>
+                      )}
+                      {a.kind === 'review' && (
+                        <Button
+                          size="sm"
+                          disabled={acceptingId === a.taskId}
+                          onClick={() => onAccept(a)}
+                        >
+                          {acceptingId === a.taskId ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <GitMerge className="h-3.5 w-3.5" />
+                          )}
+                          {a.goalId ? 'Accept & merge' : 'Accept'}
+                        </Button>
+                      )}
+                      {(a.kind === 'plan' || a.kind === 'ship') && (
+                        <Button size="sm" asChild>
+                          <Link to={href}>
+                            {a.kind === 'plan' ? 'Review plan' : 'Ship goal'}
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
+                      )}
+                    </div>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </SpotlightCard>
+          <Pager {...paged.pager} />
+        </>
       )}
 
       <ReworkDialog task={rework} onClose={() => setRework(null)} />

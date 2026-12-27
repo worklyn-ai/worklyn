@@ -275,6 +275,7 @@ export async function runClaude(input: AgentRunInput): Promise<AgentRunResult> {
         input.onEvent(event);
       }
     },
+    answered: () => !!input.readOnly && done !== null,
     onClose: (code, stderr) => {
       live.stop();
       const result = done as RuntimeEvent | null;

@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import { Bug, Check, Pencil, type LucideIcon, PackagePlus } from 'lucide-react';
 import type { RequestKind, RequestSize, RequestStatus } from '@worklyn/shared';
+import { STEP_OF, STEPS } from '@/lib/request-steps';
 import { cn } from '@/lib/utils';
 
 const quiet = { className: 'text-muted-foreground', dot: 'bg-muted-foreground/50' };
@@ -74,17 +75,6 @@ export function KindMark({ kind }: { kind: RequestKind }) {
 }
 
 export const SIZE_LABEL: Record<RequestSize, string> = { S: 'Small', M: 'Medium', L: 'Large' };
-
-const STEPS = ['Sent', 'Accepted', 'Building', 'Try it', 'Done'];
-const STEP_OF: Partial<Record<RequestStatus, number>> = {
-  review: 0,
-  question: 0,
-  approval: 0,
-  accepted: 1,
-  building: 2,
-  try: 3,
-  done: 4,
-};
 
 /** Where a request is, in five steps; nothing when it was set aside or taken back. */
 export function RequestSteps({ status }: { status: RequestStatus }) {

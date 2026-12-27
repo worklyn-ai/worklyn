@@ -79,7 +79,6 @@ npx worklyn stop           # 터미널을 닫았어도 실행 중인 Worklyn 중
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 docker logs worklyn                       # 처음 한 번만 쓰는 Setup 링크 확인
 docker exec -it worklyn add-ai claude     # 코딩 AI 설치 및 로그인
-docker restart worklyn
 ```
 
 `pnpm build`는 전체 프로젝트를 빌드하고 `release/worklyn/`에 npm 패키지를 생성합니다. 팀원이 서버에서 받아 설치할 워커 패키지도 포함됩니다. 릴리스는 GitHub에서 npm으로 게시합니다. 자세한 내용은 영문 README의 [릴리스 절차](../README.md#releasing)를 참고하세요.
@@ -148,7 +147,7 @@ worklyn.office.lan {
 claude mcp add --transport http worklyn http://192.168.1.10:5690/mcp/worklyn --header "Authorization: Bearer wk_…"
 ```
 
-이제 Claude Code나 다른 MCP 도구가 내 계정의 권한으로 프로젝트와 작업 목록을 조회하고, 작업 결과를 읽고, 에이전트에 작업을 맡기고, 수정을 요청할 수 있습니다. 승인, 병합, 삭제는 Worklyn에서만 할 수 있습니다. 토큰은 이 MCP 엔드포인트에서만 작동하고 해시로 저장됩니다. 토큰을 삭제하면 즉시 사용할 수 없게 됩니다.
+이제 Claude Code나 다른 MCP 도구가 내 계정의 권한으로 Worklyn에서 일할 수 있습니다. 에이전트에 작업과 목표를 맡기고, 사용할 AI를 고르고, 진행 상황을 확인하고 검토하고, 비즈니스 담당자와 고객의 요청을 처리하고, 채팅으로 에이전트에게 질문하고, 메모리와 자동화를 관리할 수 있습니다. 기본 브랜치로 배포, 푸시, 삭제, 설정 변경은 Worklyn에서만 할 수 있습니다. 토큰은 이 MCP 엔드포인트에서만 작동하고 해시로 저장됩니다. 토큰을 삭제하면 즉시 사용할 수 없게 됩니다.
 
 ### 프로젝트 명령 설정하기(worklyn.json)
 

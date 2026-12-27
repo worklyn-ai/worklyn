@@ -5,7 +5,7 @@ import { closeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterCrash } from './logic.js';
-import { findNode, letGo, openLog } from './server.js';
+import { busyIn, findNode, letGo, openLog } from './server.js';
 
 /** The worker's exit code for "the server does not take me": trying again won't help. */
 const REFUSED = 78;
@@ -54,6 +54,10 @@ export class LentWorker {
       this.#crashes = crashes;
       setTimeout(() => !this.#stopped && void this.#start(), 5_000);
     });
+  }
+
+  busy() {
+    return busyIn(this.#child);
   }
 
   stop() {

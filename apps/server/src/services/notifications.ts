@@ -93,9 +93,61 @@ export async function settleItems(
   }
 }
 
+/** What an item can be about, and where that is kept. */
+const KEPT_IN = [
+  ['/chat/', 'conversations'],
+  ['/tasks/', 'tasks'],
+  ['/goals/', 'goals'],
+  ['/requests/', 'requests'],
+] as const;
+
+/**
+ * Items about something that was deleted go with it (D243): their link would open nothing. Looked
+ * at when the Inbox is, so it holds however it was deleted, also with its project.
+ */
+async function dropDeleted(scope: Scope, userId: string): Promise<void> {
+  await scope.db
+    .deleteFrom('notifications')
+    .where('user_id', '=', userId)
+    .where('organization_id', '=', scope.orgId)
+    .where((eb) =>
+      eb.or(
+        KEPT_IN.map(([path, table]) =>
+          eb.and([
+            eb('link', 'like', `${path}%`),
+            eb.not(
+              eb.exists(
+                sql`(select 1 from ${sql.table(table)} as kept where ${path} || kept.id = notifications.link)`,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    )
+    .execute();
+}
+
+/** Something was deleted: the open pages of whoever has items about it look again. */
+export async function tellDeleted(
+  db: Kysely<Database>,
+  bus: LiveBus,
+  orgId: string,
+  link: string,
+): Promise<void> {
+  const rows = await db
+    .deleteFrom('notifications')
+    .where('organization_id', '=', orgId)
+    .where('link', '=', link)
+    .returning('user_id')
+    .execute();
+  for (const userId of new Set(rows.map((r) => r.user_id))) {
+    bus.publish(orgId, { type: 'inbox.updated', userId });
+  }
+}
+
 /**
  * Items about work that moved on are read: a result accepted, sent back or merged, a failed task
- * retried, a plan approved, or the task or goal deleted. Looked at when the Inbox is, so it holds
+ * retried or a plan approved. Looked at when the Inbox is, so it holds
  * however the work moved on (the app, Telegram, MCP, a clone).
  */
 async function settleMovedOn(scope: Scope, userId: string): Promise<void> {
@@ -150,6 +202,7 @@ export async function getInbox(
 ): Promise<Inbox> {
   const userId = scope.actor.id;
   if (!userId) return { items: [], unread: 0, needsYou: 0, next: null };
+  await dropDeleted(scope, userId);
   await settleMovedOn(scope, userId);
 
   const mine = scope.db

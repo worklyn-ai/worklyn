@@ -3,6 +3,14 @@
 /** npm's record of the newest published Worklyn. */
 export const NPM_LATEST_URL = 'https://registry.npmjs.org/worklyn/latest';
 
+/** Worklyn in the Microsoft Store, and what Microsoft's public catalog says about it (D240). */
+export const STORE_PAGE = 'https://apps.microsoft.com/detail/9PNKF557VF72';
+export const STORE_LATEST_URL =
+  'https://displaycatalog.mp.microsoft.com/v7.0/products/9PNKF557VF72?market=US&languages=en-us&fieldsTemplate=InstallAgent';
+
+/** Every installer of the newest release. */
+export const RELEASE_PAGE = 'https://github.com/worklyn-ai/worklyn/releases/latest';
+
 /** The command that always runs the newest Worklyn (npx otherwise reuses its saved copy). */
 export const LATEST_COMMAND = 'npx worklyn@latest';
 
@@ -20,6 +28,21 @@ export function isNewerVersion(candidate: string, current: string): boolean {
     if (a.nums[i] !== b.nums[i]) return a.nums[i]! > b.nums[i]!;
   }
   return b.pre && !a.pre;
+}
+
+/**
+ * The newest version the Store has, from its catalog's answer, or null. The Store wants a first
+ * number above 0, so 0.4.6 is 1.4.6.0 there (scripts/store.mjs).
+ */
+export function storeVersion(catalog: string): string | null {
+  let newest: string | null = null;
+  for (const [, major, minor, patch] of catalog.matchAll(
+    /"PackageFullName":\s*"HunSocheat\.Worklyn_(\d+)\.(\d+)\.(\d+)\.\d+_/g,
+  )) {
+    const version = `${Number(major) - 1}.${minor}.${patch}`;
+    if (!newest || isNewerVersion(version, newest)) newest = version;
+  }
+  return newest;
 }
 
 export type InstallKind = 'npx' | 'global' | 'source' | 'app' | 'store' | 'linux' | 'docker';
@@ -40,6 +63,12 @@ export function installKind(
   if (parts.includes('_npx')) return 'npx';
   if (parts.includes('node_modules')) return 'global';
   return 'source';
+}
+
+/** The page that has the update, for the apps people install by hand; the rest use a command. */
+export function updatePage(kind: InstallKind): string | null {
+  if (kind === 'store') return STORE_PAGE;
+  return kind === 'app' || kind === 'linux' ? RELEASE_PAGE : null;
 }
 
 /**

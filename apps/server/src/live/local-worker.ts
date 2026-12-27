@@ -49,6 +49,11 @@ export class LocalWorker {
     });
   }
 
+  /** Tasks running on this machine right now. */
+  busy(): number {
+    return this.handle?.busy() ?? 0;
+  }
+
   async stop(): Promise<void> {
     await this.handle?.stop();
     this.handle = null;

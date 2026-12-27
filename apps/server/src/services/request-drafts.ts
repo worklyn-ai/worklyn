@@ -5,10 +5,11 @@ import {
   type DraftDevice,
   type DraftListItem,
   type RequestDraftView,
+  type WorkRequest,
 } from '@worklyn/shared';
-import { notFound } from '../http/errors.js';
+import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
-import { canOpen } from './access.js';
+import { canOpen, idsIn, requestsSeenBy } from './access.js';
 import { newId, nowIso, type Scope } from './context.js';
 
 /*
@@ -145,6 +146,7 @@ export async function listDrafts(scope: Scope): Promise<DraftListItem[]> {
     const s = requestOf.get(id);
     return {
       ...view(r),
+      projectId: r.project_id,
       projectName: r.project_name,
       conversationId: id,
       createdAt: r.created_at,
@@ -171,8 +173,8 @@ export const confirmedDraft = (db: Kysely<Database>, conversationId: string) =>
     .where('confirmed_at', 'is not', null)
     .executeTakeFirst();
 
-/** "This is what I mean": one draft of a chat is confirmed at a time. */
-export async function confirmDraft(scope: Scope, bus: LiveBus, id: string): Promise<void> {
+/** The chat a draft of mine was drawn in. */
+async function chatOfMine(scope: Scope, id: string): Promise<string> {
   const row = await scope.db
     .selectFrom('request_drafts')
     .innerJoin('conversations', 'conversations.id', 'request_drafts.conversation_id')
@@ -182,7 +184,34 @@ export async function confirmDraft(scope: Scope, bus: LiveBus, id: string): Prom
     .where('conversations.created_by', '=', scope.actor.id)
     .executeTakeFirst();
   if (!row?.conversation_id || !canOpen(scope, row.project_id)) throw notFound('Draft');
-  const conversationId = row.conversation_id;
+  return row.conversation_id;
+}
+
+/**
+ * Remove a draft with its earlier versions (D247). The chat that drew it stays, and so does one
+ * a request was sent with: the developers build what it shows.
+ */
+export async function deleteDraft(scope: Scope, bus: LiveBus, id: string): Promise<void> {
+  const conversationId = await chatOfMine(scope, id);
+  const sent = await scope.db
+    .selectFrom('requests')
+    .select('number')
+    .where('draft_id', '=', id)
+    .executeTakeFirst();
+  if (sent) {
+    throw new HttpError(
+      409,
+      'conflict',
+      `This draft was sent with R-${sent.number}, so it stays with that request.`,
+    );
+  }
+  await dropDrafts(scope.db, conversationId);
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+}
+
+/** "This is what I mean": one draft of a chat is confirmed at a time. */
+export async function confirmDraft(scope: Scope, bus: LiveBus, id: string): Promise<void> {
+  const conversationId = await chatOfMine(scope, id);
   await scope.db.transaction().execute(async (trx) => {
     await trx
       .updateTable('request_drafts')
@@ -198,7 +227,7 @@ export async function confirmDraft(scope: Scope, bus: LiveBus, id: string): Prom
   bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
 }
 
-/** A chat goes: so do its drafts, except those a request was sent with. */
+/** A chat's drafts go, except those a request was sent with. */
 export async function dropDrafts(db: Kysely<Database>, conversationId: string): Promise<void> {
   await db
     .deleteFrom('request_drafts')
@@ -276,6 +305,33 @@ export async function draftForWork(
     )
     .executeTakeFirst();
   return row ? file('agreed-draft.html', row.html) : null;
+}
+
+/** For the person at the goal or task: where it came from and what was agreed (D249). */
+export async function requestOfWork(
+  scope: Scope,
+  work: { taskId: string; goalId: string },
+): Promise<WorkRequest | null> {
+  const row = await scope.db
+    .selectFrom('requests')
+    .select(['id', 'number', 'title', 'draft_id'])
+    .where('organization_id', '=', scope.orgId)
+    .where(requestsSeenBy(scope.actor.id))
+    .$if(scope.projects !== null, (q) => q.where('project_id', 'in', idsIn(scope.projects!)))
+    .where((eb) =>
+      eb.or([
+        eb('requests.task_id', '=', work.taskId || '-'),
+        eb('requests.goal_id', '=', work.goalId || '-'),
+      ]),
+    )
+    .executeTakeFirst();
+  if (!row) return null;
+  return {
+    id: row.id,
+    number: Number(row.number),
+    title: row.title,
+    draft: await draftById(scope.db, row.draft_id),
+  };
 }
 
 /** For a developer's chat about the request (D220). */

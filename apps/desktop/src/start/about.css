@@ -1,0 +1,59 @@
+/* On top of start.css: the About window (D245). */
+main {
+  width: 100%;
+  padding: 0 32px;
+}
+img {
+  border-radius: 20px;
+}
+h1 {
+  margin: 18px 0 2px;
+  font-size: 26px;
+}
+#version {
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+main .what {
+  margin-top: 14px;
+  color: var(--ink);
+}
+#server {
+  margin-top: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+nav {
+  display: flex;
+  gap: 8px;
+  margin-top: 22px;
+}
+nav a {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--pane);
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+nav a:hover {
+  border-color: var(--quiet);
+}
+nav a:focus-visible {
+  outline: 2px solid var(--quiet);
+  outline-offset: 2px;
+}
+footer {
+  margin-top: 26px;
+  font-size: 12px;
+}
+footer p {
+  min-height: 0;
+}
+footer strong {
+  color: var(--ink);
+  font-weight: 600;
+}

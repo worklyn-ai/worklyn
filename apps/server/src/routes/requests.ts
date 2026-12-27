@@ -15,6 +15,7 @@ import {
   type Request,
   type RequestProject,
   type RequestSummary,
+  type WorkRequest,
 } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
 import { parse } from '../http/errors.js';
@@ -22,10 +23,12 @@ import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import {
   confirmDraft,
+  deleteDraft,
   draftPage,
   draftPolicy,
   listDrafts,
   openDraft,
+  requestOfWork,
 } from '../services/request-drafts.js';
 import { askingSettings, discussRequest, setAskingSettings } from '../services/request-people.js';
 import {
@@ -92,6 +95,17 @@ export async function requestRoutes(
     return { ids };
   });
 
+  /** The request a goal or task was started for, or null (D249). */
+  app.get<{ Querystring: { taskId?: string; goalId?: string } }>(
+    '/api/work-request',
+    async (request): Promise<{ request: WorkRequest | null }> => ({
+      request: await requestOfWork(requireScope(request, db), {
+        taskId: String(request.query.taskId ?? ''),
+        goalId: String(request.query.goalId ?? ''),
+      }),
+    }),
+  );
+
   app.get<IdParams>('/api/requests/:id', async (request): Promise<Request> =>
     getRequest(requireScope(request, db), request.params.id),
   );
@@ -128,6 +142,11 @@ export async function requestRoutes(
       .header('Cache-Control', 'private, no-store')
       .type('text/html; charset=utf-8')
       .send(draftPage(draft, nonce));
+  });
+
+  app.delete<IdParams>('/api/request-drafts/:id', async (request, reply) => {
+    await deleteDraft(requireScope(request, db), bus, request.params.id);
+    return reply.code(204).send();
   });
 
   app.post<IdParams>('/api/request-drafts/:id/confirm', async (request, reply) => {

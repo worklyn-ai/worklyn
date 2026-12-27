@@ -1,4 +1,6 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { MODEL_ID, type RuntimeEvent } from '@worklyn/shared';
 import { agentEnv } from './agent-env.js';
 import {
@@ -19,6 +21,7 @@ import {
   type AgentRunResult,
   type Json,
 } from './agent-process.js';
+import { answerLive } from './codex-live.js';
 
 /* ---------- codex exec --json → RuntimeEvent (D96) ---------- */
 
@@ -146,7 +149,9 @@ export function codexParser(cwd: string, model: string | null = null) {
       } catch {
         return line.trim() ? [{ type: 'log', level: 'info', text: clip(line, MAX_PREVIEW) }] : [];
       }
-      if (!isObj(msg)) return [];
+      return isObj(msg) ? this.message(msg) : [];
+    },
+    message(msg: Json): RuntimeEvent[] {
       const item = isObj(msg.item) ? msg.item : null;
       switch (msg.type) {
         case 'thread.started':
@@ -250,6 +255,23 @@ export function codexMcp(servers: Json): {
 }
 
 /**
+ * On Windows Codex refuses every command until it knows which sandbox to use, also reading a file
+ * (D248): it then answers without having seen the project. "unelevated" needs no administrator;
+ * what the person set for themselves stays.
+ */
+export async function windowsSandbox(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string[]> {
+  if (platform !== 'win32') return [];
+  const home = env.CODEX_HOME ?? join(homedir(), '.codex');
+  const own = await readFile(join(home, 'config.toml'), 'utf8').catch(() => '');
+  const table = /^\s*\[windows\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(own)?.[1] ?? '';
+  if (/^\s*sandbox\s*=/m.test(table) || /^\s*windows\.sandbox\s*=/m.test(own)) return [];
+  return ['-c', 'windows.sandbox="unelevated"'];
+}
+
+/**
  * Runs Codex headless (`codex exec --json`). It works in Codex's own sandbox: read-only for
  * answers and plans, the workspace (the task's worktree) for work. The prompt goes on stdin.
  */
@@ -265,6 +287,14 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
     });
   }
   const model = input.model && MODEL_ID.test(input.model) ? input.model : null;
+  const env = agentEnv(process.env, { ...input.env, ...mcp.env }, 'codex');
+  const configArgs = [...(await windowsSandbox(env)), ...mcp.args];
+  // An answer someone waits for shows as it is written; an older Codex tells it at the end.
+  if (input.readOnly && input.onPartial) {
+    const parser = codexParser(input.cwd, model);
+    const answer = await answerLive(input, { configArgs, env, model, parser });
+    if (answer) return answer;
+  }
   const args = [
     'exec',
     '--json',
@@ -275,7 +305,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
     write ? 'workspace-write' : 'read-only',
     ...(model ? ['--model', model] : []),
     ...(input.thinking === 'deep' ? ['-c', 'model_reasoning_effort="high"'] : []),
-    ...mcp.args,
+    ...configArgs,
     // Continue the chat's earlier session (D137): codex exec [options] resume <id> -
     ...(input.resumeSessionId ? ['resume', input.resumeSessionId] : []),
     // The prompt is read from stdin.
@@ -289,7 +319,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
     command: input.command,
     args,
     cwd: input.cwd,
-    env: agentEnv(process.env, { ...input.env, ...mcp.env }, 'codex'),
+    env,
     stdin: input.prompt,
     signal: input.signal,
     background: input.background ?? false,
@@ -299,6 +329,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
         input.onEvent(event);
       }
     },
+    answered: () => !!input.readOnly && done !== null,
     onClose: (code, stderr) => {
       const result = done as RuntimeEvent | null;
       if (result?.type === 'done') {

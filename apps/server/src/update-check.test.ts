@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORKLYN_VERSION } from '@worklyn/shared';
+import { STORE_LATEST_URL, WORKLYN_VERSION } from '@worklyn/shared';
 import {
   availableUpdate,
   latestRelease,
@@ -33,6 +33,23 @@ describe('the check for a newer Worklyn (D188)', () => {
     await latestRelease(fake);
     vi.useRealTimers();
     expect(fake).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the Microsoft Store in the app from there, not npm (D240)', async () => {
+    vi.stubEnv('WORKLYN_DESKTOP', 'store');
+    const store = (version: string) =>
+      vi.fn(
+        async (_url: unknown) =>
+          new Response(JSON.stringify({ PackageFullName: `HunSocheat.Worklyn_${version}_x64__a` })),
+      );
+    const fake = store('99.0.1.0');
+    expect(await availableUpdate(fake as typeof fetch)).toBe('98.0.1');
+    expect(fake.mock.calls[0]![0]).toBe(STORE_LATEST_URL);
+    // npm already has a newer one, the Store does not: nothing to update to yet.
+    resetUpdateCheck();
+    const [major, minor, patch] = WORKLYN_VERSION.split('.');
+    const same = store(`${Number(major) + 1}.${minor}.${patch}.0`);
+    expect(await availableUpdate(same as typeof fetch)).toBeNull();
   });
 
   it('says nothing when offline or turned off', async () => {

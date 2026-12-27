@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { adoptOwnLogo } from '@/lib/logo';
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -48,10 +50,12 @@ import {
   useInspectRepo,
   useProjects,
   useSetupProject,
+  useStudyProject,
   useStartProject,
   useUpdateProject,
 } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
 
 const PUSH_OPTIONS: { value: PushPolicy; label: string; description: string }[] = [
   { value: 'never', label: 'Never', description: 'Merge locally; you push yourself.' },
@@ -219,6 +223,9 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
   const [freshErrors, setFreshErrors] = useState<Record<string, string>>({});
   const [existing, setExisting] = useState<ProjectInput | null>(null);
   const [setup, setSetup] = useState<SetupDraft>(() => emptySetup('fresh'));
+  /** An AI reads code that is moved in once, so it isn't a stranger (D248). */
+  const [reading, setReading] = useState(true);
+  const study = useStudyProject();
   const [browsing, setBrowsing] = useState(false);
   const [remoteOpen, setRemoteOpen] = useState(false);
   const mode = source === 'fresh' ? 'fresh' : 'existing';
@@ -247,8 +254,16 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
     if (Object.keys(errs).length === 0) setStep('agents');
   };
 
+  const qc = useQueryClient();
   const done = (r: ProjectSetupResult) => {
     const first = r.tasks[0];
+    // Its own logo, when its files have one (D249); it can be changed any time.
+    if (source !== 'fresh') {
+      void adoptOwnLogo(r.project.id).then(
+        () => qc.invalidateQueries({ queryKey: ['project-logos'] }),
+        () => undefined,
+      );
+    }
     toast.success(`Project "${r.project.name}" is ready`, {
       description: first
         ? `${r.tasks.length === 1 ? 'Its task has' : `${r.tasks.length} tasks have`} started: ${first.title}`
@@ -291,6 +306,12 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
     if (!existing) return setStep('details');
     create.mutate(existing, {
       onSuccess: (project) => {
+        if (reading) {
+          study.mutate(project.id, {
+            onError: (err) =>
+              toast.error(`The AI could not start reading it: ${errorMessage(err)}`),
+          });
+        }
         if (setupIsEmpty(setup)) return done({ project, tasks: [], files: [] });
         setupProject.mutate(
           { id: project.id, setup: toSetupInput(setup) },
@@ -504,6 +525,24 @@ function NewProjectFlow({ onClose }: { onClose: () => void }) {
       {step === 'agents' && (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="panel-body flex flex-1 flex-col gap-4 overflow-y-auto pb-4 *:shrink-0">
+            {source !== 'fresh' && (
+              <label className="mx-4 mt-4 flex items-start gap-3 rounded-lg border p-3">
+                <Checkbox
+                  checked={reading}
+                  onCheckedChange={(on) => setReading(on === true)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="block text-sm font-medium">
+                    Let an AI read the project first
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    It writes down the screens, parts, words and rules, so drafts and agents fit
+                    what you have. It uses your AI once, for a few minutes, and changes nothing.
+                  </span>
+                </span>
+              </label>
+            )}
             <AgentSetupFields
               mode={mode}
               value={setup}

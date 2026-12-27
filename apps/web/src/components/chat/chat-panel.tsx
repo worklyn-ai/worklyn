@@ -850,7 +850,7 @@ export interface ChatPanelProps {
   projectName?: string;
   /** A task's own chat. */
   taskId?: string | null;
-  /** Asking for work in plain words (D218): no code, no machines, no AI to pick. */
+  /** Asking for work in plain words (D218): no code, no machines. */
   asking?: boolean;
   /** Show a draft the AI drew (D219). */
   onDraft?: (id: string) => void;
@@ -928,7 +928,7 @@ export function ChatPanel({
     if (conversationId) setChatAi.mutate({ id: conversationId, ai });
     else setNewChatAi(ai);
   };
-  const workspaceAi = useAiOverview(!asking).data;
+  const workspaceAi = useAiOverview().data;
   // A role, or "agent:<id>" for a custom agent (D73).
   const [role, setRole] = useState<string>('manager');
   const directory = useAgentDirectory();
@@ -984,7 +984,7 @@ export function ChatPanel({
           ...(chosenAgent && { agentId: chosenAgent.id }),
           attachmentIds: files,
           // A new chat starts with the AI picked before it existed.
-          ...(!conversationId && !asking && { ai: newChatAi }),
+          ...(!conversationId && { ai: newChatAi }),
         },
       });
       if (mode === 'change') setMode('ask');
@@ -1133,7 +1133,7 @@ export function ChatPanel({
             setDragging(false);
           }}
           className={cn(
-            'relative mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/20',
+            'relative mx-auto max-w-3xl rounded-3xl border bg-card px-3 pt-2 pb-2 transition-colors focus-within:border-foreground/30',
             dragging && 'border-primary/50 bg-primary/5',
           )}
         >
@@ -1202,20 +1202,21 @@ export function ChatPanel({
                 </button>
               ))}
             </div>
-            {!asking && (
-              <AiPicker
-                value={chatAi}
-                onChange={pickAi}
-                title="AI for this chat"
-                automatic={
-                  workspaceAi?.choice.engine
-                    ? `The workspace's: ${aiLabel(workspaceAi.choice)}`
-                    : workspaceAi?.automatic
-                      ? `Now ${ENGINES[workspaceAi.automatic].name}`
+            <AiPicker
+              value={chatAi}
+              onChange={pickAi}
+              title="AI for this chat"
+              asking={asking}
+              automatic={
+                workspaceAi?.choice.engine
+                  ? `The ${asking ? 'team' : 'workspace'}'s: ${aiLabel(workspaceAi.choice)}`
+                  : workspaceAi?.automatic
+                    ? `Now ${ENGINES[workspaceAi.automatic].name}`
+                    : asking
+                      ? "The team's AI"
                       : 'Whatever each machine has'
-                }
-              />
-            )}
+              }
+            />
             {mode === 'change' && !taskId && !designing && (
               <Pick
                 size="sm"

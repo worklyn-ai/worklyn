@@ -8,6 +8,7 @@ import type { Logger } from '@worklyn/shared/log';
 import { buildApp } from './app.js';
 import { needsSetup } from './services/identity.js';
 import type { ServerConfig } from './config.js';
+import { lockData } from './data-lock.js';
 import { allowedHostsFor } from './http/security.js';
 import { LocalWorker } from './live/local-worker.js';
 import { Backups } from './services/backups.js';
@@ -31,11 +32,15 @@ export interface RunningServer {
    * token). Open this instead of `url`.
    */
   setupUrl: string | null;
+  /** Tasks the built-in worker runs right now. */
+  busy: () => number;
   close: () => Promise<void>;
 }
 
 export async function startServer(options: StartOptions): Promise<RunningServer> {
   await mkdir(options.dataDir, { recursive: true });
+  // Before the database: a second, newer Worklyn must not even upgrade it.
+  const unlock = await lockData(options.dataDir);
   const handle = connect(options.db);
   let app: FastifyInstance | undefined;
   try {
@@ -108,12 +113,14 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
         : loopback
           ? []
           : [`http://${options.host}:${port}`],
+      busy: () => localWorker.busy(),
       close: async () => {
         keepAwake?.stop();
         backups?.stop();
         await localWorker.stop();
         await built.close();
         await handle.destroy();
+        unlock();
       },
     };
   } catch (err) {
@@ -121,6 +128,7 @@ export async function startServer(options: StartOptions): Promise<RunningServer>
     // they fire into a closed database and crash the process (e.g. when the port is busy).
     await app?.close().catch(() => undefined);
     await handle.destroy();
+    unlock();
     throw err;
   }
 }

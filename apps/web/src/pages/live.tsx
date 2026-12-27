@@ -1,3 +1,4 @@
+import { ProjectName } from '@/components/projects/project-mark';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ListTree, Maximize2, MonitorPlay, Pin, PinOff, SquareTerminal, X } from 'lucide-react';
@@ -97,7 +98,8 @@ function Pane({
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold">{task.title}</div>
             <div className="truncate text-[11px] text-muted-foreground">
-              <AgentName role={task.role} agentId={task.agentId} /> · {task.projectName}
+              <AgentName role={task.role} agentId={task.agentId} /> ·{' '}
+              <ProjectName id={task.projectId} name={task.projectName} />
               {task.latestExecution?.workerName && ` · ${task.latestExecution.workerName}`}
             </div>
           </div>

@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { ProjectMark } from '@/components/projects/project-mark';
+import { useRef, type ReactNode } from 'react';
 import { FolderKanban, ListChecks, MessageSquare, Target, type LucideIcon } from 'lucide-react';
 import {
   CommandDialog,
@@ -17,6 +18,8 @@ import { useRecentWork } from './crew';
 import { matchOf } from './match';
 
 interface Hit {
+  /** Instead of the icon: a project's own logo. */
+  mark?: ReactNode;
   icon: LucideIcon;
   label: string;
   hint: string;
@@ -124,6 +127,7 @@ function BuilderResults({ onPick }: { onPick: Pick }) {
     [
       'Projects',
       projects.map((p) => ({
+        mark: <ProjectMark id={p.id} name={p.name} className="size-5 text-[9px]" />,
         icon: FolderKanban,
         label: p.name,
         hint: '',
@@ -162,7 +166,7 @@ function Results({ groups, onPick }: { groups: [string, Hit[]][]; onPick: Pick }
                     keywords={[i.label, i.hint]}
                     onSelect={() => onPick(i.path, beside.current)}
                   >
-                    <i.icon />
+                    {i.mark ?? <i.icon />}
                     <span className="max-w-[60%] truncate">{i.label}</span>
                     <span className="ml-auto truncate text-xs text-muted-foreground">{i.hint}</span>
                   </CommandItem>

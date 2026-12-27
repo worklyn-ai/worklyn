@@ -86,6 +86,42 @@ export function letGo(child) {
   });
 }
 
+/** How many tasks run in a program of ours right now; 0 when it can't say soon. */
+export function busyIn(child, patience = 1_500) {
+  if (!child?.connected) return Promise.resolve(0);
+  return new Promise((resolve) => {
+    const done = (count) => {
+      clearTimeout(timer);
+      child.off('message', hear);
+      resolve(count);
+    };
+    const hear = (msg) => msg?.type === 'busy' && done(Number(msg.count) || 0);
+    const timer = setTimeout(done, patience, 0);
+    child.on('message', hear);
+    child.send({ type: 'busy' }, (err) => err && done(0));
+  });
+}
+
+/**
+ * A one-time link to choose a new password (D250), made in this computer's own data. The answer
+ * comes back between the two programs only: never printed, never in the log.
+ */
+export async function resetOn(entry, email) {
+  const node = await findNode();
+  return new Promise((resolve) => {
+    const child = spawn(node.path, [entry, 'reset-password', ...(email ? ['--', email] : [])], {
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      windowsHide: true,
+      // Time for the person to type their password when the computer asks (D251).
+      timeout: 5 * 60_000,
+      env: { ...process.env, ...node.env, WORKLYN_DESKTOP: '1' },
+    });
+    child.once('message', resolve);
+    child.once('error', () => resolve(null));
+    child.once('exit', () => resolve(null));
+  });
+}
+
 /** Our own server: started again after a crash, and stopped cleanly with the app. */
 export class OwnServer {
   #child = null;
@@ -145,6 +181,10 @@ export class OwnServer {
       this.#crashes = crashes;
       setTimeout(() => !this.#stopping && void this.start({ team }), 2_000);
     });
+  }
+
+  busy() {
+    return busyIn(this.#child);
   }
 
   stop() {

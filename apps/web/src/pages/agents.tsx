@@ -15,6 +15,7 @@ import { useAgents, useIsOwner, useTaskPage } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { useListView, ViewSwitch, type ListView } from '@/components/ui/view-switch';
 import { CardsLoading } from '@/components/ui/loading';
+import { Pager, usePages } from '@/components/ui/pager';
 
 function Abilities({ tools }: { tools: string[] }) {
   return (
@@ -185,27 +186,30 @@ function Team({
     running.data?.items.find((t) =>
       a.custom ? t.agentId === a.id : t.agentId === null && t.role === a.role,
     );
-  if (view === 'list') {
-    return (
-      <SpotlightCard className="divide-y overflow-clip p-0">
-        {agents.map((a) => (
-          <AgentRow key={a.id} agent={a} task={taskOf(a)} onOpen={() => onOpen(a)} />
-        ))}
-      </SpotlightCard>
-    );
-  }
+  const { shown, pager } = usePages(agents, 10);
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {agents.map((agent, i) => (
-        <motion.div
-          key={agent.id}
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: i * 0.06, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <AgentCard agent={agent} task={taskOf(agent)} onOpen={() => onOpen(agent)} />
-        </motion.div>
-      ))}
+    <div className="flex flex-col gap-3">
+      {view === 'list' ? (
+        <SpotlightCard className="divide-y overflow-clip p-0">
+          {shown.map((a) => (
+            <AgentRow key={a.id} agent={a} task={taskOf(a)} onOpen={() => onOpen(a)} />
+          ))}
+        </SpotlightCard>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {shown.map((agent, i) => (
+            <motion.div
+              key={agent.id}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: i * 0.06, duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <AgentCard agent={agent} task={taskOf(agent)} onOpen={() => onOpen(agent)} />
+            </motion.div>
+          ))}
+        </div>
+      )}
+      <Pager {...pager} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, clipboard, dialog, ipcMain, shell, utilityProcess, WebContentsView } from 'electron';
 import { envFor, heightFor, jetbrains, localFolder, shellsOf } from './parts.js';
+import { newestPath } from './path.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PAGE = join(here, 'index.html');
@@ -76,6 +77,22 @@ export class TerminalPanel {
   get count() {
     return this.#open.size;
   }
+  /** How many of them run something now, not just wait for a command (D241). */
+  busy(patience = 1_500) {
+    const host = this.#host;
+    if (!host || !this.#open.size) return Promise.resolve(0);
+    return new Promise((resolve) => {
+      const done = (count) => {
+        clearTimeout(timer);
+        host.off('message', hear);
+        resolve(count);
+      };
+      const hear = (m) => m?.type === 'busy' && done(m.count);
+      const timer = setTimeout(done, patience, 0);
+      host.on('message', hear);
+      host.postMessage({ type: 'busy' });
+    });
+  }
   get shown() {
     return this.#shown;
   }
@@ -127,7 +144,7 @@ export class TerminalPanel {
       file: shell.file,
       args: shell.args,
       cwd,
-      env: envFor(process.env),
+      env: { ...envFor(process.env), ...newestPath() },
       cols: 100,
       rows: 20,
     });

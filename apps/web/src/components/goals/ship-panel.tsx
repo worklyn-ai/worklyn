@@ -8,9 +8,11 @@ import {
   GitPullRequest,
   Loader2,
   Rocket,
+  TriangleAlert,
+  Wand2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Goal } from '@worklyn/shared';
+import type { Goal, ShipCheck } from '@worklyn/shared';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -20,6 +22,8 @@ import {
   useIsOwner,
   useMyConnections,
   useOpenPullRequest,
+  useResolveConflicts,
+  useShipCheck,
   usePushGoal,
   useShipGoal,
 } from '@/lib/queries';
@@ -61,6 +65,63 @@ function Done({
 /** An opened pull/merge request (GitHub, GitLab, Gitea/Forgejo, Bitbucket) rather than a form link. */
 const OPENED_REQUEST = /\/(pull|pulls|merge_requests|pull-requests)\/\d+/;
 
+/**
+ * Whether it still fits the branch it goes into (D249), before anything is merged. With a
+ * conflict, an agent settles it on the goal's own branch and the result is reviewed first.
+ */
+function Fits({ goal, check }: { goal: Goal; check: ShipCheck | undefined }) {
+  const resolve = useResolveConflicts();
+  if (!check || check.state === 'unknown') return null;
+  if (check.state === 'clean') {
+    return (
+      <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <CheckCircle2 className="size-3.5 shrink-0 text-success" />
+        No conflicts with {goal.defaultBranch}
+        {check.behind > 0 &&
+          `, which got ${check.behind} new ${check.behind === 1 ? 'commit' : 'commits'} meanwhile`}
+      </p>
+    );
+  }
+  const shown = check.files.slice(0, 5);
+  return (
+    <div className="mt-4 rounded-xl border border-warning/40 bg-warning/5 p-4">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <TriangleAlert className="size-4 shrink-0 text-warning" />
+        {goal.defaultBranch} changed in the same places
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Nothing is merged yet and nothing is lost. An agent can fit both together on the goal’s own
+        branch. You check the result, then merge.
+      </p>
+      <ul className="mt-2 flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
+        {shown.map((f) => (
+          <li key={f} className="truncate" title={f}>
+            {f}
+          </li>
+        ))}
+        {check.files.length > shown.length && <li>+{check.files.length - shown.length} more</li>}
+      </ul>
+      <Button
+        className="mt-3"
+        disabled={resolve.isPending}
+        onClick={() =>
+          resolve.mutate(goal.id, {
+            onSuccess: () => toast.success('An agent is settling the conflict'),
+            onError: (err) => toast.error(errorMessage(err)),
+          })
+        }
+      >
+        {resolve.isPending ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <Wand2 className="size-4" />
+        )}
+        Let an agent settle it
+      </Button>
+    </div>
+  );
+}
+
 /** Final approval for a completed goal, and what happened after (D27, D29, D64). */
 export function ShipPanel({ goal }: { goal: Goal }) {
   const isOwner = useIsOwner();
@@ -74,6 +135,8 @@ export function ShipPanel({ goal }: { goal: Goal }) {
   const [alsoPush, setAlsoPush] = useState(goal.pushPolicy !== 'never');
   const busy = ship.isPending || push.isPending || pr.isPending;
   const { delivery } = goal;
+  const check = useShipCheck(goal.id, goal.status === 'completed').data;
+  const conflict = check?.state === 'conflict';
 
   /* ---------- Shipped as a pull request ---------- */
   if (goal.status === 'shipped' && delivery.prUrl !== null && delivery.pushedRef === goal.branch) {
@@ -207,6 +270,7 @@ export function ShipPanel({ goal }: { goal: Goal }) {
       { id: goal.id, push: goal.pushPolicy === 'ask' && alsoPush },
       {
         onSuccess: () => toast.success(`Merged into ${goal.defaultBranch}`),
+        // A conflict that came up this second shows in the panel, with what to do about it.
         onError: (err) => toast.error(errorMessage(err)),
       },
     );
@@ -232,9 +296,15 @@ export function ShipPanel({ goal }: { goal: Goal }) {
             )}
           </p>
 
+          <Fits goal={goal} check={check} />
+
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {canPR && (
-              <Button disabled={busy || memberBlocked} onClick={openPR}>
+              <Button
+                variant={conflict ? 'outline' : 'default'}
+                disabled={busy || memberBlocked}
+                onClick={openPR}
+              >
                 {pr.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
@@ -244,7 +314,11 @@ export function ShipPanel({ goal }: { goal: Goal }) {
               </Button>
             )}
             {isOwner && (
-              <Button variant={canPR ? 'outline' : 'default'} disabled={busy} onClick={merge}>
+              <Button
+                variant={canPR ? 'outline' : 'default'}
+                disabled={busy || conflict}
+                onClick={merge}
+              >
                 {ship.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (

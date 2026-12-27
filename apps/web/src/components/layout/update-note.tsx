@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowUpCircle } from 'lucide-react';
-import { LATEST_COMMAND } from '@worklyn/shared';
+import { ArrowUpCircle, ExternalLink } from 'lucide-react';
+import { LATEST_COMMAND, STORE_PAGE } from '@worklyn/shared';
 import { Command } from '@/components/tasks/command-block';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -57,6 +58,14 @@ export function UpdateNote({ compact = false }: { compact?: boolean }) {
                 On the computer that runs Worklyn: {info.updateSteps}. Your data is kept.
               </p>
               {npx && <Command text={`${LATEST_COMMAND} stop\n${LATEST_COMMAND}`} />}
+              {info.updatePage && (
+                <Button asChild className="mt-2 self-start">
+                  <a href={info.updatePage} target="_blank" rel="noreferrer">
+                    <ExternalLink />
+                    {info.updatePage === STORE_PAGE ? 'Open Microsoft Store' : 'Download'}
+                  </a>
+                </Button>
+              )}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">

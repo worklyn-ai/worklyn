@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { deleteTask } from '../services/deletion.js';
+import { tellDeleted } from '../services/notifications.js';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
@@ -127,6 +128,7 @@ export async function taskRoutes(
   app.delete<IdParams>('/api/tasks/:id', async (request, reply) => {
     const scope = requireScope(request, db);
     await deleteTask(scope, (id) => hub.cancel(id), request.params.id);
+    await tellDeleted(db, bus, scope.orgId, `/tasks/${request.params.id}`);
     bus.publish(scope.orgId, { type: 'task.updated', taskId: request.params.id });
     return reply.code(204).send();
   });

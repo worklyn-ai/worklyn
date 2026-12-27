@@ -221,12 +221,65 @@ describe('running each AI (D96)', () => {
     expect(answer).toMatchObject({ summary: expect.stringContaining('model_reasoning_effort') });
     expect(answer).toMatchObject({ summary: expect.stringContaining('prompt=yes') });
 
-    const ask = input(FAKE_CODEX, { readOnly: true });
+    const ask = input(FAKE_CODEX, { readOnly: true, onPartial: undefined });
     expect(await runCodex(ask.run)).toEqual({ ok: true, reason: null });
     expect(existsSync(join(ask.cwd, 'codex.txt'))).toBe(false);
     expect(ask.events.find((e) => e.type === 'done')).toMatchObject({
       summary: expect.stringContaining('sandbox=read-only'),
     });
+  });
+
+  it('shows Codex’s answer as it is written, and is ready with its last word (D247)', async () => {
+    const ask = input(FAKE_CODEX, { readOnly: true, model: 'gpt-6.2-sol', thinking: 'deep' });
+    const from = Date.now();
+    expect(await runCodex(ask.run)).toEqual({ ok: true, reason: null });
+    // Its program takes three more seconds to close.
+    expect(Date.now() - from).toBeLessThan(2_900);
+    expect(ask.partials[0]).toBe('Live: ');
+    expect(ask.partials.at(-1)).toContain(
+      'sandbox=read-only ask=never model=gpt-6.2-sol effort=high resumed=no prompt=yes',
+    );
+    expect(ask.events.map((e) => e.type)).toEqual([
+      'started',
+      'tool_use',
+      'tool_result',
+      'message',
+      'done',
+    ]);
+    expect(ask.events[0]).toMatchObject({ sessionId: 'thread-1' });
+    expect(ask.events[2]).toMatchObject({ ok: true, preview: 'README.md\n' });
+    expect(doneOf(ask.events)).toMatchObject({ ok: true, tokensIn: 1200, tokensOut: 90 });
+
+    const more = input(FAKE_CODEX, { readOnly: true, resumeSessionId: 'thread-1' });
+    await runCodex(more.run);
+    expect(doneOf(more.events)).toMatchObject({
+      summary: expect.stringContaining('resumed=thread-1'),
+    });
+  });
+
+  it('answers at the end with a Codex that can’t do it live, and says why it failed', async () => {
+    process.env.FAKE_CODEX_OLD = '1';
+    try {
+      const ask = input(FAKE_CODEX, { readOnly: true });
+      expect(await runCodex(ask.run)).toEqual({ ok: true, reason: null });
+      expect(ask.partials).toEqual([]);
+      expect(ask.events.filter((e) => e.type === 'started')).toHaveLength(1);
+      expect(doneOf(ask.events)).toMatchObject({
+        summary: expect.stringContaining('Codex: sandbox=read-only'),
+      });
+    } finally {
+      delete process.env.FAKE_CODEX_OLD;
+    }
+    process.env.FAKE_FAIL_REASON = 'You have hit your usage limit';
+    try {
+      const ask = input(FAKE_CODEX, { readOnly: true });
+      expect(await runCodex(ask.run)).toEqual({
+        ok: false,
+        reason: 'You have hit your usage limit',
+      });
+    } finally {
+      delete process.env.FAKE_FAIL_REASON;
+    }
   });
 
   it('runs Gemini CLI with yolo for work and streams its answer', async () => {
@@ -271,7 +324,7 @@ describe('running each AI (D96)', () => {
     const probe = await probeEngines(only({ claude: FAKE_CLAUDE, codex: FAKE_CODEX }));
     expect(probe.installed.map((e) => e.id)).toEqual(['claude', 'codex']);
     expect(probe.installed.find((e) => e.id === 'codex')?.version).toBe('0.99.0');
-    expect([...probe.streamsText]).toEqual(['claude']);
+    expect([...probe.streamsText].sort()).toEqual(['claude', 'codex']);
     expect(allowedEngines({ WORKLYN_ENGINES: 'gemini, nope' })).toEqual(new Set(['gemini']));
   });
 

@@ -1,3 +1,4 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useState } from 'react';
 import { ArrowUp, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -81,7 +82,7 @@ export function Line({ onSent }: { onSent: (path: string) => void }) {
             setChosen(id);
             localStorage.setItem(LAST, id);
           }}
-          options={projects.map((p) => ({ value: p.id, label: p.name }))}
+          options={projects.map((p) => projectOption(p))}
           className="h-7 border-0 bg-transparent text-xs"
         />
         <kbd className="ml-auto px-1 font-mono text-[10px] text-muted-foreground">Esc</kbd>

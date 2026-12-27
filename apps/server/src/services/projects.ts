@@ -1,8 +1,11 @@
 import { canOpen, idsIn } from './access.js';
 import type { Project as ProjectRow } from '@worklyn/db';
 import {
+  brandIsEmpty,
+  brandSchema,
   projectScriptsSchema,
   type AiChoice,
+  type Brand,
   type EngineId,
   type Project,
   type ProjectHarness,
@@ -29,6 +32,7 @@ export interface ProjectData {
   references?: string[];
   /** Only read by other projects' agents (D164). */
   referenceOnly?: boolean;
+  brand?: Brand | null;
 }
 
 const list = (json: string | null) => (json ? (JSON.parse(json) as string[]) : null);
@@ -42,6 +46,20 @@ const parseScripts = (json: string | null): ProjectScripts | null => {
   } catch {
     return null;
   }
+};
+
+/** The brand guide (D248), or null when there is none or it can't be read. */
+export const parseBrand = (json: string | null): Brand | null => {
+  if (!json) return null;
+  try {
+    return brandSchema.safeParse(JSON.parse(json)).data ?? null;
+  } catch {
+    return null;
+  }
+};
+const brandJson = (brand: unknown): string | null => {
+  const parsed = brandSchema.safeParse(brand);
+  return parsed.success && !brandIsEmpty(parsed.data) ? JSON.stringify(parsed.data) : null;
 };
 
 const toDto = (row: ProjectRow): Project => ({
@@ -68,6 +86,7 @@ const toDto = (row: ProjectRow): Project => ({
   scripts: parseScripts(row.scripts),
   references: list(row.reference_ids) ?? [],
   referenceOnly: Number(row.reference_only) === 1,
+  brand: parseBrand(row.brand),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -162,6 +181,10 @@ export async function createProject(scope: Scope, data: ProjectData): Promise<Pr
     scripts: null,
     reference_ids: data.references?.length ? JSON.stringify([...new Set(data.references)]) : null,
     reference_only: data.referenceOnly ? 1 : 0,
+    brand: brandJson(data.brand),
+    study: null,
+    study_at: null,
+    logo_id: null,
     created_at: now,
     updated_at: now,
   };
@@ -226,6 +249,7 @@ export async function updateProject(
       ...(data.scripts !== undefined && {
         scripts: data.scripts && JSON.stringify(data.scripts),
       }),
+      ...(data.brand !== undefined && { brand: brandJson(data.brand) }),
       ...(data.referenceOnly !== undefined && { reference_only: data.referenceOnly ? 1 : 0 }),
       ...(data.references !== undefined && {
         reference_ids: data.references.length

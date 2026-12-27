@@ -167,6 +167,8 @@ describe('project access', () => {
       /^\/api\/agents\/:id/,
       /^\/api\/attachments\/:id$/,
       /^\/api\/avatars\/:id$/,
+      // Checked against the person's own projects, tested below.
+      /^\/api\/project-logos\/:id$/,
       /^\/api\/connectors\/:id/,
       /^\/api\/invites\/:token/,
       /^\/api\/me\//,
@@ -185,6 +187,63 @@ describe('project access', () => {
     expect(routes.length).toBeGreaterThan(40);
     const unknown = routes.filter((r) => !isGated(r) && !free.some((f) => f.test(r)));
     expect(unknown).toEqual([]);
+  });
+
+  it('shows a logo and a request only to people of its project (D249)', async () => {
+    const { cookie, id } = await join(null);
+    const image =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const put = await call('PUT', `/api/projects/${hidden.id}/logo`, owner, { image });
+    expect(put.statusCode).toBe(204);
+    // Only owners change it.
+    expect(
+      (await call('PUT', `/api/projects/${hidden.id}/logo`, cookie, { image })).statusCode,
+    ).toBe(403);
+    const url = (await call('GET', '/api/project-logos', cookie)).json<Record<string, string>>()[
+      hidden.id
+    ]!;
+    expect((await call('GET', url, cookie)).statusCode).toBe(200);
+    await setProjects(id, [open.id]);
+    expect((await call('GET', '/api/project-logos', cookie)).json()).toEqual({});
+    expect((await call('GET', url, cookie)).statusCode).toBe(404);
+
+    const now = new Date().toISOString();
+    const task = (
+      await call('POST', '/api/tasks', owner, {
+        projectId: hidden.id,
+        title: 'Secretplans',
+        description: 'x',
+        role: 'backend',
+      })
+    ).json<{ id: string }>();
+    const { orgId } = await t.handle.db
+      .selectFrom('projects')
+      .select('organization_id as orgId')
+      .where('id', '=', hidden.id)
+      .executeTakeFirstOrThrow();
+    await t.handle.db
+      .insertInto('requests')
+      .values({
+        id: 'r-hidden',
+        organization_id: orgId,
+        project_id: hidden.id,
+        number: 1,
+        kind: 'change',
+        title: 'Secretplans page',
+        why: 'x',
+        done_when: '[]',
+        dev_notes: '{}',
+        size: 's',
+        status: 'building',
+        task_id: task.id,
+        created_at: now,
+        updated_at: now,
+      } as never)
+      .execute();
+    const of = async (who: string) =>
+      (await call('GET', `/api/work-request?taskId=${task.id}`, who)).json<{ request: unknown }>();
+    expect((await of(owner)).request).toMatchObject({ id: 'r-hidden', number: 1, draft: null });
+    expect((await of(cookie)).request).toBeNull();
   });
 
   it('gates chats, automations and memories by their project', async () => {

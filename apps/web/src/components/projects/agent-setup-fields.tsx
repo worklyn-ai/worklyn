@@ -1,3 +1,4 @@
+import { projectOption } from '@/components/projects/project-mark';
 import { useRef, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -537,10 +538,7 @@ export function AgentSetupFields({
         <Pick
           value={value.harnessFrom}
           onChange={(v) => set('harnessFrom', v)}
-          options={[
-            { value: '', label: 'None' },
-            ...others.map((p) => ({ value: p.id, label: p.name })),
-          ]}
+          options={[{ value: '', label: 'None' }, ...others.map((p) => projectOption(p))]}
           aria-label="Copy the harness from"
           className="w-full sm:w-72"
         />

@@ -69,6 +69,7 @@ A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around i
 npx worklyn@latest         # try it: downloads and starts the newest Worklyn
 npm install -g worklyn     # or install it, then run: worklyn
 npx worklyn stop           # stop it, even if its terminal was closed
+npx worklyn@latest reset-password  # forgot your password: choose a new one, on this PC
 ```
 
 Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first time. Worklyn also tells you, in the terminal and in the app, when a newer version is out (`WORKLYN_UPDATE_CHECK=off` turns that check off).
@@ -85,7 +86,6 @@ Then open http://127.0.0.1:5690, create your workspace, add a project, and give 
 docker run -d --name worklyn --restart unless-stopped -p 127.0.0.1:5690:5690 -v worklyn-data:/data ghcr.io/worklyn-ai/worklyn
 docker logs worklyn                       # open the newest Setup link it prints, to create your workspace
 docker exec -it worklyn add-ai claude     # or codex, gemini, opencode, copilot: installs it, then you sign in
-docker restart worklyn                    # agents can use it now
 ```
 
 - **Your data, the coding AIs and their sign-ins** are in the `worklyn-data` volume. To update, run `docker pull ghcr.io/worklyn-ai/worklyn` and `docker rm -f worklyn`, then the first command again.
@@ -158,7 +158,7 @@ In **Settings → Your AI tools**, create a token and copy the command it shows,
 claude mcp add --transport http worklyn http://192.168.1.10:5690/mcp/worklyn --header "Authorization: Bearer wk_…"
 ```
 
-Your Claude Code (or any MCP tool) can then list projects and tasks, read a task's result, give an agent a task, and request changes, as you and with your access. Approving, merging and deleting stay in Worklyn. The token works only for this MCP endpoint, is stored as a hash, and stops working when you remove it.
+Your Claude Code (or any MCP tool) can then work in Worklyn as you and with your access: give agents tasks and goals, pick their AI, follow and review the work, decide on requests from Business and clients, ask the agents in chat, and manage memory and automations. Shipping to the default branch, pushing, deleting and settings stay in Worklyn. The token works only for this MCP endpoint, is stored as a hash, and stops working when you remove it.
 
 ### Project commands (worklyn.json)
 
@@ -209,7 +209,7 @@ Configuration (environment variables):
 | ----------------------- | ------------ | -------------------------------------------------------------------------------------------- |
 | `WORKLYN_PORT`          | `5690`       |                                                                                              |
 | `WORKLYN_HOST`          | `127.0.0.1`  | Set `0.0.0.0` to expose on your network                                                      |
-| `WORKLYN_DATA_DIR`      | `~/.worklyn` | Database file, logs                                                                          |
+| `WORKLYN_DATA_DIR`      | `~/.worklyn` | Database file, logs; one Worklyn at a time uses it                                           |
 | `WORKLYN_DB_TYPE`       | `sqlite`     | or `postgres`                                                                                |
 | `WORKLYN_DB_URL`        |              | PostgreSQL connection URL                                                                    |
 | `WORKLYN_PUBLIC_URL`    |              | The address people use, e.g. `https://worklyn.example.com` (sign-in redirects, allowed host) |
@@ -220,7 +220,7 @@ Configuration (environment variables):
 | `WORKLYN_KEEP_AWAKE`    | `true`       | `false` to let this computer sleep while agents work                                         |
 | `WORKLYN_BACKUPS`       | `true`       | `false` to stop the daily database copies in `<data>/backups`                                |
 | `WORKLYN_SUPERVISE`     | `true`       | `false` to not restart the server by itself after a crash                                    |
-| `WORKLYN_UPDATE_CHECK`  | `on`         | `off` to not ask npm (at most every 6 hours) whether a newer Worklyn is out                  |
+| `WORKLYN_UPDATE_CHECK`  | `on`         | `off` to not ask npm or the Microsoft Store (at most every 6 hours) for a newer Worklyn      |
 
 ## Coding AIs
 
@@ -235,9 +235,9 @@ Each worker finds the coding AIs installed on its machine and uses them with tha
 | Antigravity CLI    | [Google's installer](https://antigravity.google/docs/cli) | Whatever your Google account has |
 | GitHub Copilot CLI | `npm install -g @github/copilot`                          | Every model your plan has        |
 
-Sign in once (run `claude`, `codex`, `gemini`, `agy`, `copilot login` or `opencode auth login`), then restart Worklyn. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too. Worklyn asks each AI for its models when it starts, so a new one shows up after a restart.
+Sign in once (run `claude`, `codex`, `gemini`, `agy`, `copilot login` or `opencode auth login`). Worklyn finds it by itself within about half a minute, also while it runs. The logo next to the theme button shows which AI and model new work uses, what each machine has, and which account each AI is signed in with on your own machines. Choose the workspace AI and model under **Settings → AI** (automatic picks Claude Code, then Codex, then Gemini CLI on each machine). A custom agent, a task (on its page) or a chat (next to Ask/Make changes) can choose its own AI and model; any other model id works too. Worklyn asks each AI for its models when it finds it and then every hour, so new ones show up by themselves.
 
-**Hugging Face, API keys and local models** work through [OpenCode](https://opencode.ai) (version 2; the older `opencode-ai` package is not supported). Add a provider with `opencode auth login`, or run Ollama or LM Studio, then restart Worklyn and pick one of the models that machine reports. Keys stay with OpenCode on that machine; Worklyn never stores them. Automatic never picks OpenCode, because API models can charge per run. A local model needs a context of 64k tokens or more to do agent work.
+**Hugging Face, API keys and local models** work through [OpenCode](https://opencode.ai) (version 2; the older `opencode-ai` package is not supported). Add a provider with `opencode auth login`, or run Ollama or LM Studio, then pick one of the models that machine reports (within an hour, or right after a restart of Worklyn). Keys stay with OpenCode on that machine; Worklyn never stores them. Automatic never picks OpenCode, because API models can charge per run. A local model needs a context of 64k tokens or more to do agent work.
 
 **Antigravity CLI** (1.5.8 or newer) and **GitHub Copilot CLI** run on the Google or GitHub account signed in on the machine. Copilot runs count toward that plan's premium requests. Like OpenCode, they run only when you pick them. Copilot never gets a `GH_TOKEN` or `GITHUB_TOKEN`, from the machine or a project's secrets, as it would sign in with it.
 
@@ -285,7 +285,7 @@ Any git repository can be a project. Agents always follow the repo's `CLAUDE.md`
 
 Already have specialist agents in `.claude/agents`? Open a project's **Harness agents** (card menu) and pick one for a Worklyn role: that role then follows it on this project's tasks, either added to the default instructions or replacing them.
 
-Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it under **Required plugins** on the project. Workers report the plugins they have (see **Workers**); only those with every required plugin take the project's tasks, and the plugin is switched on for those runs. Install it on a worker with `claude plugin install …`, then restart the worker.
+Harness installed as a Claude Code plugin (for example `my-plugin`)? Add it under **Required plugins** on the project. Workers report the plugins they have (see **Workers**); only those with every required plugin take the project's tasks, and the plugin is switched on for those runs. Install it on a worker with `claude plugin install …`; it shows by itself.
 
 ## Repository layout
 

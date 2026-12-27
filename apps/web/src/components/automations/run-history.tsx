@@ -9,6 +9,7 @@ import type { AutomationRun, AutomationRunStatus } from '@worklyn/shared';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { timeAgo } from '@/components/tasks/task-status';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 export const RUN_STYLE: Record<AutomationRunStatus, { label: string; dot: string; text: string }> =
   {
@@ -200,86 +201,90 @@ function Timeline({ run }: { run: AutomationRun }) {
 
 export function RunHistory({ runs, focus }: { runs: AutomationRun[]; focus?: string | null }) {
   const [open, setOpen] = useState<string | null>(focus ?? null);
+  const { shown, pager } = usePages(runs, 10);
   return (
-    <ul className="flex flex-col divide-y rounded-xl border">
-      {runs.map((r) => {
-        const flowRun = r.steps !== null;
-        const link = flowRun ? null : runLink(r);
-        const style = RUN_STYLE[r.status];
-        const expanded = flowRun && (open === r.id || !!r.approval);
-        const body = (
-          <>
-            {r.status === 'running' ? (
-              <Loader2 className={cn('size-3.5 shrink-0 animate-spin', style.text)} aria-hidden />
-            ) : (
-              <span className={cn('size-2 shrink-0 rounded-full', style.dot)} />
-            )}
-            <span className={cn('w-16 shrink-0 text-xs font-medium', style.text)}>
-              {r.approval ? 'Waiting' : style.label}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-              {[r.event, r.note].filter(Boolean).join(' · ') ||
-                (r.status === 'running' ? 'In progress…' : '')}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {[
-                r.trigger === 'manual' ? 'Run now' : null,
-                r.endedAt && r.status !== 'skipped' ? took(r.startedAt, r.endedAt) : null,
-                r.costUsd
-                  ? `$${r.costUsd < 0.01 ? r.costUsd.toFixed(3) : r.costUsd.toFixed(2)}`
-                  : null,
-                timeAgo(r.startedAt),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            {link && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-foreground/80">
-                Open
-                <ArrowUpRight className="size-3.5" aria-hidden />
+    <div className="flex flex-col gap-2">
+      <ul className="flex flex-col divide-y rounded-xl border">
+        {shown.map((r) => {
+          const flowRun = r.steps !== null;
+          const link = flowRun ? null : runLink(r);
+          const style = RUN_STYLE[r.status];
+          const expanded = flowRun && (open === r.id || !!r.approval);
+          const body = (
+            <>
+              {r.status === 'running' ? (
+                <Loader2 className={cn('size-3.5 shrink-0 animate-spin', style.text)} aria-hidden />
+              ) : (
+                <span className={cn('size-2 shrink-0 rounded-full', style.dot)} />
+              )}
+              <span className={cn('w-16 shrink-0 text-xs font-medium', style.text)}>
+                {r.approval ? 'Waiting' : style.label}
               </span>
-            )}
-            {flowRun && (
-              <ChevronDown
-                className={cn(
-                  'size-4 shrink-0 text-muted-foreground transition-transform',
-                  expanded && 'rotate-180',
-                )}
-                aria-hidden
-              />
-            )}
-          </>
-        );
-        return (
-          <li key={r.id}>
-            {link ? (
-              <Link
-                to={link}
-                className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/50"
-              >
-                {body}
-              </Link>
-            ) : flowRun ? (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                onClick={() => setOpen(open === r.id ? null : r.id)}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/50"
-              >
-                {body}
-              </button>
-            ) : (
-              <div className="flex items-center gap-3 px-4 py-2.5">{body}</div>
-            )}
-            {expanded && (
-              <>
-                <Approval run={r} />
-                <Timeline run={r} />
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+              <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+                {[r.event, r.note].filter(Boolean).join(' · ') ||
+                  (r.status === 'running' ? 'In progress…' : '')}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {[
+                  r.trigger === 'manual' ? 'Run now' : null,
+                  r.endedAt && r.status !== 'skipped' ? took(r.startedAt, r.endedAt) : null,
+                  r.costUsd
+                    ? `$${r.costUsd < 0.01 ? r.costUsd.toFixed(3) : r.costUsd.toFixed(2)}`
+                    : null,
+                  timeAgo(r.startedAt),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              {link && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-foreground/80">
+                  Open
+                  <ArrowUpRight className="size-3.5" aria-hidden />
+                </span>
+              )}
+              {flowRun && (
+                <ChevronDown
+                  className={cn(
+                    'size-4 shrink-0 text-muted-foreground transition-transform',
+                    expanded && 'rotate-180',
+                  )}
+                  aria-hidden
+                />
+              )}
+            </>
+          );
+          return (
+            <li key={r.id}>
+              {link ? (
+                <Link
+                  to={link}
+                  className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/50"
+                >
+                  {body}
+                </Link>
+              ) : flowRun ? (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setOpen(open === r.id ? null : r.id)}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/50"
+                >
+                  {body}
+                </button>
+              ) : (
+                <div className="flex items-center gap-3 px-4 py-2.5">{body}</div>
+              )}
+              {expanded && (
+                <>
+                  <Approval run={r} />
+                  <Timeline run={r} />
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Pager {...pager} />
+    </div>
   );
 }

@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { errorMessage } from '@/lib/api';
 import { useIsOwner, useMe, useUsage, useWorkers } from '@/lib/queries';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 /*
  * Usage (D131): what the AI ran and what it cost, from Worklyn's own records, below how much of
@@ -194,6 +195,7 @@ function Breakdown({
   icon?: (key: string) => React.ReactNode;
 }) {
   const max = Math.max(...rows.map((r) => r.costUsd), 0.01);
+  const { shown, pager } = usePages(rows, 8);
   return (
     <SpotlightCard className="p-4">
       <div className="text-sm font-medium">{title}</div>
@@ -201,7 +203,7 @@ function Breakdown({
         <p className="mt-3 text-xs text-muted-foreground">Nothing in this period.</p>
       ) : (
         <ul className="mt-3 flex flex-col gap-2.5">
-          {rows.slice(0, 8).map((r) => (
+          {shown.map((r) => (
             <li key={r.key} className="text-sm">
               <div className="flex items-center gap-2">
                 {icon?.(r.key)}
@@ -227,6 +229,9 @@ function Breakdown({
           ))}
         </ul>
       )}
+      <div className="mt-3 empty:hidden">
+        <Pager {...pager} />
+      </div>
     </SpotlightCard>
   );
 }

@@ -7,6 +7,7 @@ import {
   planSchema,
   validatePlan,
   type Goal,
+  type GoalPage,
   type Plan,
   type PlanTask,
   type PlanVersion,
@@ -190,6 +191,25 @@ function goalQuery(scope: Scope) {
 export async function listGoals(scope: Scope): Promise<Goal[]> {
   const rows = await goalQuery(scope).orderBy('goals.updated_at', 'desc').limit(100).execute();
   return Promise.all(rows.map((r) => toDto(scope, r)));
+}
+
+/** One page of goals with the total (D248): older ones never fall off the list. */
+export async function pageGoals(
+  scope: Scope,
+  { projectId, limit, offset }: { projectId?: string; limit: number; offset: number },
+): Promise<GoalPage> {
+  const of = goalQuery(scope).$if(!!projectId, (q) => q.where('goals.project_id', '=', projectId!));
+  const { total } = await of
+    .clearSelect()
+    .select((eb) => eb.fn.countAll<number>().as('total'))
+    .executeTakeFirstOrThrow();
+  const rows = await of
+    .orderBy('goals.updated_at', 'desc')
+    .orderBy('goals.id')
+    .limit(limit)
+    .offset(offset)
+    .execute();
+  return { items: await Promise.all(rows.map((r) => toDto(scope, r))), total: Number(total) };
 }
 
 export async function getGoal(scope: Scope, id: string): Promise<Goal> {
@@ -670,7 +690,12 @@ export async function insertGoalTask(
   goal: Pick<Goal, 'id' | 'projectId'>,
   t: PlanTask,
   specialist: Specialist | undefined,
-  { ready, now, attachments = [] }: { ready: boolean; now: string; attachments?: string[] },
+  {
+    ready,
+    now,
+    attachments = [],
+    syncBranch,
+  }: { ready: boolean; now: string; attachments?: string[]; syncBranch?: string },
 ): Promise<string> {
   const id = newId();
   // Named after who runs the goal's work now (D213), as its machines are picked (D183). Files
@@ -723,7 +748,7 @@ export async function insertGoalTask(
   if (ready)
     await trx
       .insertInto('executions')
-      .values(newExecution(scope.orgId, id, 1))
+      .values(newExecution(scope.orgId, id, 1, { ...(syncBranch && { syncBranch }) }))
       .execute();
   return id;
 }

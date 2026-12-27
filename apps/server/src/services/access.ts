@@ -365,6 +365,8 @@ const BUSINESS_ROUTES = new Set([
   'PUT /api/me/avatar',
   'DELETE /api/me/avatar',
   'GET /api/avatars/:id',
+  'GET /api/project-logos',
+  'GET /api/project-logos/:id',
   'POST /api/attachments',
   'GET /api/attachments/:id',
   'GET /api/conversations',
@@ -375,6 +377,8 @@ const BUSINESS_ROUTES = new Set([
   'POST /api/conversations/:id/messages',
   'POST /api/conversations/:id/messages/:messageId/choose',
   'POST /api/conversations/:id/stop',
+  // Which AI answers in their chat (D243), without machines or accounts.
+  'GET /api/ai',
   'GET /api/requests',
   'POST /api/requests',
   'POST /api/request-parts',
@@ -385,10 +389,13 @@ const BUSINESS_ROUTES = new Set([
   'GET /api/request-projects',
   'GET /api/request-drafts',
   'GET /api/request-drafts/:id',
+  'DELETE /api/request-drafts/:id',
   'POST /api/request-drafts/:id/confirm',
   // Open to anyone with the link, signed in or not.
   'GET /api/invites/:token',
   'POST /api/invites/:token/accept',
+  'POST /api/password-resets/preview',
+  'POST /api/password-resets/use',
   'GET /api/public/share/:token',
 ]);
 
@@ -412,6 +419,8 @@ const CLIENT_ROUTES = new Set([
   'PUT /api/me/avatar',
   'DELETE /api/me/avatar',
   'GET /api/avatars/:id',
+  'GET /api/project-logos',
+  'GET /api/project-logos/:id',
   'POST /api/attachments',
   'GET /api/attachments/:id',
   'GET /api/requests',
@@ -423,6 +432,8 @@ const CLIENT_ROUTES = new Set([
   'GET /api/request-projects',
   'GET /api/invites/:token',
   'POST /api/invites/:token/accept',
+  'POST /api/password-resets/preview',
+  'POST /api/password-resets/use',
   'GET /api/public/share/:token',
 ]);
 
@@ -436,6 +447,8 @@ export const SEE_AS_ROUTES = new Set([
   'GET /api/auth/me',
   'GET /api/me/asking',
   'GET /api/avatars/:id',
+  'GET /api/project-logos',
+  'GET /api/project-logos/:id',
   'GET /api/attachments/:id',
   'GET /api/requests',
   'GET /api/requests/:id',
