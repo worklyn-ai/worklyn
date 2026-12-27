@@ -57,7 +57,7 @@ export function resetProblem(result) {
   if (result?.kind === 'not_you')
     return 'This computer did not confirm that it is you. Nothing was changed.';
   if (result?.kind === 'cannot_ask')
-    return 'This computer could not ask for your password. Open a terminal and run: npx worklyn reset-password';
+    return 'This computer could not ask for your password. Open a terminal and run: npx worklyn@latest reset-password';
   if (result?.kind === 'who')
     return `Go back, write your email, and try again. Owners here: ${result.owners.join(', ')}`;
   if (result?.kind === 'old_data')

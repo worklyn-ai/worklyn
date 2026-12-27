@@ -69,6 +69,7 @@ A coding AI in a chat box is one very fast cook. Worklyn is the kitchen around i
 npx worklyn@latest         # try it: downloads and starts the newest Worklyn
 npm install -g worklyn     # or install it, then run: worklyn
 npx worklyn stop           # stop it, even if its terminal was closed
+npx worklyn@latest reset-password  # forgot your password: choose a new one, on this PC
 ```
 
 Use `@latest`: plain `npx worklyn` keeps running the copy npx saved the first time. Worklyn also tells you, in the terminal and in the app, when a newer version is out (`WORKLYN_UPDATE_CHECK=off` turns that check off).

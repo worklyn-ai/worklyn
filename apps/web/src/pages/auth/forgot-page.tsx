@@ -70,7 +70,7 @@ export function ForgotPage({ email, onBack }: { email: string; onBack: () => voi
             ) : (
               <div className="mt-1 text-muted-foreground">
                 On that computer, use “Forgot password?” in the Worklyn app, or a terminal:
-                <Command>npx worklyn reset-password</Command>
+                <Command>npx worklyn@latest reset-password</Command>
                 <p className="mt-2.5">With Docker:</p>
                 <Command>docker exec -it worklyn worklyn reset-password</Command>
               </div>
