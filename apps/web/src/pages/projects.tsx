@@ -47,6 +47,7 @@ import {
 import { errorMessage } from '@/lib/api';
 import { useDeleteProject, useIsOwner, useProjects, useUpdateProject } from '@/lib/queries';
 import { CardsLoading } from '@/components/ui/loading';
+import { Pager, usePages } from '@/components/ui/pager';
 
 /** Monogram accents (ring + letter color), picked by name. */
 const TONES = [
@@ -251,6 +252,7 @@ function ReferenceProjects({
   onDelete: (p: Project) => void;
 }) {
   const navigate = useNavigate();
+  const paged = usePages(refs, 10);
   const [open, setOpen] = useState(false);
   return (
     <section className="flex flex-col gap-3">
@@ -277,7 +279,7 @@ function ReferenceProjects({
               Other projects’ agents read these, and never change them.
             </p>
             <ul className="divide-y rounded-xl border">
-              {refs.map((p) => {
+              {paged.shown.map((p) => {
                 const readers = work.filter((w) => w.references.includes(p.id));
                 return (
                   <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -332,6 +334,9 @@ function ReferenceProjects({
                 );
               })}
             </ul>
+            <div className="mt-3">
+              <Pager {...paged.pager} />
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -380,6 +385,7 @@ export function ProjectsPage() {
   const all = projects.data ?? [];
   const work = all.filter((p) => !p.referenceOnly);
   const refs = all.filter((p) => p.referenceOnly);
+  const paged = usePages(work, 12);
   const setReferenceOnly = (p: Project, referenceOnly: boolean) =>
     update.mutate(
       { id: p.id, input: { referenceOnly } },
@@ -442,7 +448,7 @@ export function ProjectsPage() {
       ) : (
         <motion.div layout className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence initial={false}>
-            {work.map((p, i) => (
+            {paged.shown.map((p, i) => (
               <motion.div
                 key={p.id}
                 layout
@@ -466,6 +472,8 @@ export function ProjectsPage() {
           </AnimatePresence>
         </motion.div>
       )}
+
+      <Pager {...paged.pager} />
 
       {refs.length > 0 && (
         <ReferenceProjects

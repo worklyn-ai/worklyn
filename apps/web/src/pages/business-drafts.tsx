@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { CheckCircle2, ChevronDown, Frame, SquarePen } from 'lucide-react';
+import { CheckCircle2, Frame, SquarePen } from 'lucide-react';
 import { Link } from 'react-router';
 import type { DraftListItem } from '@worklyn/shared';
 import { toast } from 'sonner';
@@ -12,6 +11,7 @@ import { ListLoading } from '@/components/ui/loading';
 import { errorMessage } from '@/lib/api';
 import { useDeleteDraft, useDrafts } from '@/lib/requests';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 /** Each one is a page of its own, so only a few open at once. */
 const PAGE = 9;
@@ -49,8 +49,8 @@ function Preview({ d }: { d: DraftListItem }) {
 export function BusinessDraftsPage() {
   const drafts = useDrafts();
   const remove = useDeleteDraft();
-  const [shown, setShown] = useState(PAGE);
   const list = drafts.data ?? [];
+  const { shown, pager } = usePages(list, PAGE);
   return (
     <div className="flex flex-col gap-8">
       <header>
@@ -81,9 +81,9 @@ export function BusinessDraftsPage() {
         </div>
       ) : (
         <>
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {list.slice(0, shown).map((d) => (
-              <li key={d.id} className="relative">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((d) => (
+              <li key={d.id} className="relative min-w-0">
                 <Link
                   to={`/chat/${d.conversationId}?draft=${d.id}`}
                   className="block overflow-hidden rounded-2xl border bg-card outline-none transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -136,16 +136,7 @@ export function BusinessDraftsPage() {
               </li>
             ))}
           </ul>
-          {list.length > shown && (
-            <Button
-              variant="ghost"
-              className="self-center text-muted-foreground"
-              onClick={() => setShown(shown + PAGE)}
-            >
-              <ChevronDown className="size-4" />
-              Show more
-            </Button>
-          )}
+          <Pager {...pager} />
         </>
       )}
     </div>

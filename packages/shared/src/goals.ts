@@ -186,6 +186,11 @@ export const goalSchema = z.object({
 });
 export type Goal = z.infer<typeof goalSchema>;
 
+export interface GoalPage {
+  items: Goal[];
+  total: number;
+}
+
 export const approvePlanSchema = z.object({
   plan: planSchema.optional(),
   /** Merge each finished task into the goal branch automatically (D85). */

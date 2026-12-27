@@ -33,6 +33,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Pick } from '@/components/ui/select';
 import { CardsLoading } from '@/components/ui/loading';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const MAX_AGENTS = 8;
 
@@ -399,6 +400,8 @@ export function WorkersPage() {
     setRevoking(null);
   };
 
+  const paged = usePages(workers.data ?? [], 10);
+
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -427,7 +430,7 @@ export function WorkersPage() {
         <p className="text-sm text-destructive">{errorMessage(workers.error)}</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {workers.data.map((w, i) => (
+          {paged.shown.map((w, i) => (
             <motion.div
               key={w.id}
               initial={{ opacity: 0, y: 12 }}
@@ -444,6 +447,8 @@ export function WorkersPage() {
           ))}
         </div>
       )}
+
+      <Pager {...paged.pager} />
 
       <AddWorkerSheet open={adding} onOpenChange={setAdding} />
 

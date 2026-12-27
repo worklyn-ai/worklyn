@@ -12,6 +12,7 @@ export * from './goals.js';
 export * from './requests.js';
 export * from './chat.js';
 export * from './memory.js';
+export * from './look.js';
 export * from './connectors.js';
 export * from './automations.js';
 export * from './flows.js';

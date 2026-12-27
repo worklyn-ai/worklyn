@@ -38,6 +38,7 @@ import { accessLabel, MemberProjects, ProjectChoice } from './project-access';
 import { Shimmer } from '@/components/ui/loading';
 import { UserAvatar } from '@/components/user-avatar';
 import { copyText } from '@/lib/clipboard';
+import { Pager, usePages } from '@/components/ui/pager';
 
 export const ROLE_LABEL: Record<UserRole, string> = {
   owner: 'Owner',
@@ -501,6 +502,8 @@ function ClientsFirst({ team }: { team: Team }) {
 /** Who is in the workspace, and inviting more people (D63). */
 export function TeamPane() {
   const team = useTeam();
+  const members = usePages(team.data?.members ?? [], 10);
+  const invites = usePages(team.data?.invites ?? [], 10);
   const me = useMe();
   const revoke = useRevokeInvite();
   const isOwner = me.data?.user.role === 'owner';
@@ -540,11 +543,12 @@ export function TeamPane() {
           <p className="mt-2 text-sm text-destructive">{errorMessage(team.error)}</p>
         ) : (
           <ul className="mt-1 divide-y">
-            {team.data.members.map((m) => (
+            {members.shown.map((m) => (
               <MemberRow key={m.id} m={m} isMe={m.id === me.data?.user.id} canManage={isOwner} />
             ))}
           </ul>
         )}
+        <Pager {...members.pager} />
       </section>
 
       {isOwner && team.data && <BusinessMessages team={team.data} />}
@@ -554,7 +558,7 @@ export function TeamPane() {
         <section>
           <h3 className="text-sm font-semibold">Open invites</h3>
           <ul className="mt-1 divide-y">
-            {team.data.invites.map((i) => (
+            {invites.shown.map((i) => (
               <li key={i.id} className="flex items-center gap-3 py-2.5 text-sm">
                 <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
@@ -584,6 +588,7 @@ export function TeamPane() {
               </li>
             ))}
           </ul>
+          <Pager {...invites.pager} />
         </section>
       )}
     </SettingsPane>

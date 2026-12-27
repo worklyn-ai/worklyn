@@ -170,7 +170,13 @@ export const chatMessageSchema = z.object({
 });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
-export const conversationPurposeSchema = z.enum(['chat', 'agent', 'automation', 'request']);
+export const conversationPurposeSchema = z.enum([
+  'chat',
+  'agent',
+  'automation',
+  'request',
+  'study',
+]);
 export type ConversationPurpose = z.infer<typeof conversationPurposeSchema>;
 
 export const conversationSchema = z.object({
@@ -187,7 +193,8 @@ export const conversationSchema = z.object({
   ai: aiChoiceSchema,
   /**
    * "agent": designing a new agent with the AI (D100). "request": asking for work in plain
-   * words (D218), kept out of the developers' chat list.
+   * words (D218), kept out of the developers' chat list. "study": the AI gets to know the
+   * project (D248); its last answer is kept for every agent.
    */
   purpose: conversationPurposeSchema,
   /** The request a developer talks through here (D220). */

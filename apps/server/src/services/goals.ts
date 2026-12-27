@@ -7,6 +7,7 @@ import {
   planSchema,
   validatePlan,
   type Goal,
+  type GoalPage,
   type Plan,
   type PlanTask,
   type PlanVersion,
@@ -190,6 +191,25 @@ function goalQuery(scope: Scope) {
 export async function listGoals(scope: Scope): Promise<Goal[]> {
   const rows = await goalQuery(scope).orderBy('goals.updated_at', 'desc').limit(100).execute();
   return Promise.all(rows.map((r) => toDto(scope, r)));
+}
+
+/** One page of goals with the total (D248): older ones never fall off the list. */
+export async function pageGoals(
+  scope: Scope,
+  { projectId, limit, offset }: { projectId?: string; limit: number; offset: number },
+): Promise<GoalPage> {
+  const of = goalQuery(scope).$if(!!projectId, (q) => q.where('goals.project_id', '=', projectId!));
+  const { total } = await of
+    .clearSelect()
+    .select((eb) => eb.fn.countAll<number>().as('total'))
+    .executeTakeFirstOrThrow();
+  const rows = await of
+    .orderBy('goals.updated_at', 'desc')
+    .orderBy('goals.id')
+    .limit(limit)
+    .offset(offset)
+    .execute();
+  return { items: await Promise.all(rows.map((r) => toDto(scope, r))), total: Number(total) };
 }
 
 export async function getGoal(scope: Scope, id: string): Promise<Goal> {

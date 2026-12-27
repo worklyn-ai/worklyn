@@ -49,6 +49,7 @@ import type {
   ProfileInput,
   PlanLimits,
   Project,
+  ProjectKnowledge,
   ProjectHarnessInfo,
   ProjectInput,
   ProjectSetupInput,
@@ -65,6 +66,7 @@ import type {
   ExecutionEvent,
   Worker,
   Goal,
+  GoalPage,
   GoalInput,
   Plan,
   Approval,
@@ -702,6 +704,36 @@ export function useUpdateProject() {
   });
 }
 
+/* ---------- What Worklyn knows about a project (D248) ---------- */
+
+/** Starts with "projects", so saving the project refreshes it; an answer in its chat does too. */
+export function useProjectKnowledge(projectId: string) {
+  return useQuery({
+    queryKey: ['projects', projectId, 'knowledge'],
+    queryFn: () => api<ProjectKnowledge>('GET', `/api/projects/${projectId}/knowledge`),
+    refetchInterval: (q) => (q.state.data?.reading?.busy ? 5_000 : false),
+  });
+}
+
+export function useStudyProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<Conversation>('POST', `/api/projects/${id}/study`, {}),
+    onSuccess: (_, id) => {
+      void qc.invalidateQueries({ queryKey: ['projects', id, 'knowledge'] });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
+  });
+}
+
+export function useSaveStudy(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api('PUT', `/api/projects/${projectId}/study`, { text }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['projects', projectId, 'knowledge'] }),
+  });
+}
+
 /* ---------- Project builder (D162) ---------- */
 
 const setupDone = (qc: ReturnType<typeof useQueryClient>, r: ProjectSetupResult) => {
@@ -1154,6 +1186,20 @@ export const goalKeys = {
 
 export function useGoals() {
   return useQuery({ queryKey: goalKeys.all, queryFn: () => api<Goal[]>('GET', '/api/goals') });
+}
+
+/** One page of goals, newest activity first (D248). */
+export function useGoalPage(filter: { page: number; pageSize: number; projectId: string }) {
+  const params = new URLSearchParams({
+    limit: String(filter.pageSize),
+    offset: String(filter.page * filter.pageSize),
+    ...(filter.projectId && { projectId: filter.projectId }),
+  }).toString();
+  return useQuery({
+    queryKey: [...goalKeys.all, 'page', params],
+    queryFn: () => api<GoalPage>('GET', `/api/goals/page?${params}`),
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useGoal(id: string) {

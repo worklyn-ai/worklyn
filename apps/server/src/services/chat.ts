@@ -34,6 +34,7 @@ import { ACTIVE_EXECUTION, createTask, getTask, queueAttempt, setTaskAi } from '
 import { listSpecialists } from './agents.js';
 import { discussContext } from './request-people.js';
 import { startInChat, type Make } from './requests.js';
+import { extractStudy, saveStudy } from './project-study.js';
 import { draftsOfChat, dropDrafts, extractDraft, saveDraft } from './request-drafts.js';
 import { assertMayAsk, requestContext, withoutDevNotes } from './request-chat.js';
 
@@ -215,7 +216,10 @@ const toConversation = (
   ai: toChoice(r.engine, r.model),
   ...(r.request_id && { requestId: r.request_id }),
   purpose:
-    r.purpose === 'agent' || r.purpose === 'automation' || r.purpose === 'request'
+    r.purpose === 'agent' ||
+    r.purpose === 'automation' ||
+    r.purpose === 'request' ||
+    r.purpose === 'study'
       ? r.purpose
       : 'chat',
 });
@@ -296,7 +300,9 @@ export async function createConversation(
           ? 'New agent'
           : purpose === 'automation'
             ? 'New automation'
-            : 'New chat'),
+            : purpose === 'study'
+              ? 'Getting to know the project'
+              : 'New chat'),
       purpose,
       created_by: scope.actor.id,
       created_at: now,
@@ -562,7 +568,8 @@ export async function sendMessage(
   // Drafting an agent (D100) or an automation (D110): always an answer with the updated draft.
   const designing = conv.purpose === 'agent' || conv.purpose === 'automation';
   const asking = conv.purpose === 'request';
-  if (designing) input = { ...input, mode: 'ask' };
+  const studying = conv.purpose === 'study';
+  if (designing || studying) input = { ...input, mode: 'ask' };
   // Asking for work (D218) only talks: the Manager answers, with the chat's AI (D243).
   if (asking) {
     input = { content: input.content, mode: 'ask', role: 'manager' };
@@ -685,6 +692,7 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
       'messages.id',
       'messages.conversation_id',
       'conversations.organization_id',
+      'conversations.project_id',
       'conversations.purpose',
     ])
     .where('messages.task_id', '=', taskId)
@@ -703,7 +711,13 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
   if (!e) return;
   if (e.status === 'succeeded') {
     const { purpose } = msg;
-    const answer = splitRemember(e.summary ?? '').text;
+    let answer = splitRemember(e.summary ?? '').text;
+    // What the AI wrote down about the project (D248) is kept with the project.
+    if (purpose === 'study') {
+      const { shown, study } = extractStudy(answer);
+      answer = shown;
+      if (study) await saveStudy(db, msg.project_id, study);
+    }
     // A request's chat may draw a draft (D219); it is kept beside the message, not in it.
     const { rest, draft } =
       purpose === 'request' ? extractDraft(answer) : { rest: answer, draft: null };

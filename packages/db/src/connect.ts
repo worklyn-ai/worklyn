@@ -63,6 +63,7 @@ import { m0059_base_branch } from './migrations/0059_base_branch.js';
 import { m0060_follow_ups } from './migrations/0060_follow_ups.js';
 import { m0061_start_branch } from './migrations/0061_start_branch.js';
 import { m0062_business_first } from './migrations/0062_business_first.js';
+import { m0063_project_knowledge } from './migrations/0063_project_knowledge.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -147,6 +148,7 @@ const MIGRATIONS = {
   '0060_follow_ups': m0060_follow_ups,
   '0061_start_branch': m0061_start_branch,
   '0062_business_first': m0062_business_first,
+  '0063_project_knowledge': m0063_project_knowledge,
 };
 
 const provider: MigrationProvider = {

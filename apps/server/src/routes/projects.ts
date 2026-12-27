@@ -10,10 +10,14 @@ import {
   projectUpdateSchema,
   referenceAddSchema,
   repoInspectInputSchema,
+  studySchema,
+  studyStartSchema,
   type ChatCommand,
+  type Conversation,
   type FolderListing,
   type PluginSkill,
   type ProjectHarnessInfo,
+  type ProjectKnowledge,
   type ProjectSetupResult,
   type RepoInspection,
   type HarnessAgentsResponse,
@@ -30,6 +34,9 @@ import { detectHarness, setupProject, startProject } from '../services/project-s
 import { chatCommands, workflowOptions } from '../services/chat-commands.js';
 import { warmReferences } from '../services/references.js';
 import { addReferenceProject } from '../services/folder-snapshots.js';
+import { audit } from '../services/context.js';
+import { projectKnowledge, startStudy } from '../services/project-knowledge.js';
+import { saveStudy } from '../services/project-study.js';
 import { inspectRepo, listFolders } from '../services/local-repos.js';
 import {
   assignProjectAgent,
@@ -198,6 +205,31 @@ export async function projectRoutes(
     // New reference projects (D163): get the server's copies ready before the first run.
     if (changes.references) warmReferences(db, repos, scope.orgId, changes.references);
     return updated;
+  });
+
+  /* ---------- What Worklyn knows about it (D248) ---------- */
+
+  app.get<IdParams>('/api/projects/:id/knowledge', async (request): Promise<ProjectKnowledge> =>
+    projectKnowledge(requireScope(request, db), repos, request.params.id),
+  );
+
+  /** An AI reads the whole project once, so every agent and draft starts from that. */
+  app.post<IdParams>('/api/projects/:id/study', async (request, reply): Promise<Conversation> => {
+    const { ai } = parse(studyStartSchema, request.body ?? {});
+    const chat = await startStudy(requireScope(request, db), bus, request.params.id, ai);
+    dispatch();
+    reply.code(201);
+    return chat;
+  });
+
+  /** Correct it by hand; empty forgets it. */
+  app.put<IdParams>('/api/projects/:id/study', async (request, reply) => {
+    const scope = requireScope(request, db);
+    const { text } = parse(studySchema, request.body);
+    const project = await getProject(scope, request.params.id);
+    await saveStudy(db, project.id, text);
+    await audit(scope, 'project.study_edited', { type: 'project', id: project.id });
+    return reply.code(204).send();
   });
 
   app.delete<IdParams>('/api/projects/:id', async (request, reply) => {

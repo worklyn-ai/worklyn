@@ -62,6 +62,10 @@ export async function chatRoutes(
     if (input.purpose === 'agent' && request.me!.user.role !== 'owner') {
       throw new HttpError(403, 'forbidden', 'Only workspace owners create agents');
     }
+    // Reading a project (D248) is started from its page, one at a time.
+    if (input.purpose === 'study') {
+      throw new HttpError(400, 'validation_error', 'Start this from the project’s page');
+    }
     reply.code(201);
     // Business people only ask for work (D218).
     if (onlyAsks(request)) {

@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { ProjectLook } from '@worklyn/shared';
 import { git } from './git.js';
+import { lookText, readLook } from './project-look.js';
 
 /*
  * The project map (D106): a short, factual briefing built from the repository itself
@@ -129,23 +131,38 @@ const KEY_FILES = [
   'composer.json',
 ];
 
-const cache = new Map<string, string>();
+interface Known {
+  map: string;
+  look: ProjectLook;
+}
+const NOTHING: Known = { map: '', look: { files: 0, apps: [] } };
+const cache = new Map<string, Known>();
 
-/** The map for the checkout at `dir`; '' when it can't be read. */
-export async function buildProjectMap(dir: string): Promise<string> {
+/** What the checkout at `dir` tells about itself; empty when it can't be read. */
+async function know(dir: string): Promise<Known> {
   const tree = (await git(dir, ['rev-parse', 'HEAD^{tree}']).catch(() => '')).trim();
   if (tree && cache.has(tree)) return cache.get(tree)!;
   const out = await git(dir, ['ls-files', '-z'], 60_000).catch(() => '');
   const files = out.split('\0').filter(Boolean);
-  if (!files.length) return '';
-  const map = await describe(dir, files);
+  if (!files.length) return NOTHING;
+  const [map, look] = await Promise.all([
+    describe(dir, files),
+    readLook(dir, files).catch(() => ({ files: files.length, apps: [] })),
+  ]);
+  const known = { map: [map, lookText(look)].filter(Boolean).join('\n\n'), look };
   if (tree) {
-    cache.set(tree, map);
+    cache.set(tree, known);
     // Keep the last few commits only.
     if (cache.size > 24) cache.delete(cache.keys().next().value!);
   }
-  return map;
+  return known;
 }
+
+/** The map for the checkout at `dir`; '' when it can't be read. */
+export const buildProjectMap = async (dir: string): Promise<string> => (await know(dir)).map;
+
+/** Its colours, fonts and screens (D248), for the project's page. */
+export const projectLook = async (dir: string): Promise<ProjectLook> => (await know(dir)).look;
 
 const read = (dir: string, file: string) => readFile(join(dir, file), 'utf8').catch(() => null);
 

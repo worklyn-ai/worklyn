@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { motion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { Link } from 'react-router';
@@ -8,6 +7,7 @@ import { UserAvatar } from '@/components/user-avatar';
 import { addDays, daysUntil, dueState, formatDay, shortDay } from '@/lib/due';
 import { spanIn, WINDOW_DAYS, type Span } from '@/lib/plan';
 import { cn } from '@/lib/utils';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const at = (days: number) => `${(days / WINDOW_DAYS) * 100}%`;
 /** More than this and the page gets long; the rest is a click away. */
@@ -73,14 +73,13 @@ export function Timeline({
   from: string;
   today: string;
 }) {
-  const [all, setAll] = useState(false);
   const lines = items
     .flatMap((r) => {
       const span = spanIn(r, from, today);
       return span ? [{ r, span }] : [];
     })
     .sort((a, b) => a.r.dueOn!.localeCompare(b.r.dueOn!) || a.r.number - b.r.number);
-  const shown = all ? lines : lines.slice(0, SHOWN);
+  const { shown, pager } = usePages(lines, SHOWN);
   const now = daysUntil(today, from);
   const weeks = Array.from({ length: WINDOW_DAYS / 7 }, (_, w) => addDays(from, w * 7));
 
@@ -165,13 +164,9 @@ export function Timeline({
         </p>
       )}
       {lines.length > SHOWN && (
-        <button
-          type="button"
-          onClick={() => setAll(!all)}
-          className="w-full border-t py-2.5 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:bg-accent"
-        >
-          {all ? 'Show fewer' : `Show ${lines.length - SHOWN} more`}
-        </button>
+        <div className="border-t px-4 py-2">
+          <Pager {...pager} />
+        </div>
       )}
     </div>
   );

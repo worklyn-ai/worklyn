@@ -8,6 +8,7 @@ import { Command } from '@/components/tasks/command-block';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, errorMessage } from '@/lib/api';
+import { Pager, usePages } from '@/components/ui/pager';
 
 const KEY = ['me', 'tokens'];
 
@@ -35,6 +36,7 @@ export const useAccessTokens = () =>
 /** Use Worklyn from your own Claude Code, Codex or other MCP tool (D146). */
 export function AiToolsPane() {
   const tokens = useAccessTokens().data ?? [];
+  const paged = usePages(tokens, 10);
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [created, setCreated] = useState<CreatedAccessToken | null>(null);
@@ -119,7 +121,7 @@ export function AiToolsPane() {
           {tokens.length === 0 && (
             <li className="px-4 py-6 text-center text-sm text-muted-foreground">No tokens yet</li>
           )}
-          {tokens.map((t) => (
+          {paged.shown.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-3 py-2.5">
               <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-muted/40 text-muted-foreground">
                 <KeyRound className="size-4" />
@@ -143,6 +145,7 @@ export function AiToolsPane() {
             </li>
           ))}
         </ul>
+        <Pager {...paged.pager} />
       </section>
     </SettingsPane>
   );

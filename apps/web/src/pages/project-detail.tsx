@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  BookOpenCheck,
   Brain,
   GitBranch,
   MessageSquare,
@@ -33,6 +34,7 @@ import {
 import { cn } from '@/lib/utils';
 import { repoLabel } from './projects';
 import { DetailLoading, Shimmer } from '@/components/ui/loading';
+import { KnowledgePanel, UnreadProject } from '@/components/projects/knowledge-panel';
 
 /** One project: how it works (map) and what the team knows about it (memory), D70. */
 export function ProjectDetailPage() {
@@ -42,7 +44,7 @@ export function ProjectDetailPage() {
   const projects = useProjects();
   const map = useProjectMap(id);
   const memories = useMemories(id);
-  const [tab, setTab] = useState<'map' | 'memory' | 'people'>('map');
+  const [tab, setTab] = useState<'map' | 'look' | 'memory' | 'people'>('map');
   const [running, setRunning] = useState(false);
   const project = projects.data?.find((p) => p.id === id);
   const readers = (projects.data ?? []).filter((p) => p.references.includes(id));
@@ -145,16 +147,22 @@ export function ProjectDetailPage() {
       ) : (
         <>
           {/* This project on your own computer (D132): set it up once, then open it from here. */}
+          {project && tab !== 'look' && (
+            <UnreadProject key={`unread-${project.id}`} project={project} />
+          )}
           {project && <SetupOnComputer key={project.id} project={project} />}
           {/* What agents get from the repository, and setting it up now or later (D162). */}
           {project && <AgentSetupCard key={`setup-${project.id}`} project={project} />}
         </>
       )}
 
-      <div role="tablist" aria-label="Project view" className="flex gap-1 border-b">
+      <div role="tablist" aria-label="Project view" className="flex gap-1 overflow-x-auto border-b">
         {(
           [
             ['map', 'Map', Network],
+            ...(project?.referenceOnly
+              ? []
+              : [['look', 'Look and knowledge', BookOpenCheck] as const]),
             ['memory', 'Memory', Brain],
             ...(isOwner ? [['people', 'People', Users] as const] : []),
           ] as const
@@ -166,7 +174,7 @@ export function ProjectDetailPage() {
             aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={cn(
-              '-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
+              'inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors',
               tab === key
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -200,6 +208,8 @@ export function ProjectDetailPage() {
             </p>
           )}
         </SpotlightCard>
+      ) : tab === 'look' ? (
+        project && <KnowledgePanel key={project.id} project={project} />
       ) : tab === 'memory' ? (
         <MemoryPanel projectId={id} />
       ) : (

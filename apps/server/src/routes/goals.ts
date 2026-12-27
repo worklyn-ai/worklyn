@@ -14,6 +14,7 @@ import {
   goalUpdateSchema,
   regeneratePlanSchema,
   type Goal,
+  type GoalPage,
   type Task,
   assignInputSchema,
 } from '@worklyn/shared';
@@ -35,6 +36,7 @@ import {
   createGoal,
   getGoal,
   listGoals,
+  pageGoals,
   regeneratePlan,
   type GoalEffects,
 } from '../services/goals.js';
@@ -67,6 +69,18 @@ export async function goalRoutes(
   });
 
   app.get('/api/goals', async (request): Promise<Goal[]> => listGoals(requireScope(request, db)));
+
+  app.get<{ Querystring: { projectId?: string; limit?: string; offset?: string } }>(
+    '/api/goals/page',
+    async (request): Promise<GoalPage> => {
+      const { projectId, limit, offset } = request.query;
+      return pageGoals(requireScope(request, db), {
+        ...(projectId && { projectId }),
+        limit: Math.min(100, Math.max(1, Math.trunc(Number(limit)) || 10)),
+        offset: Math.max(0, Math.trunc(Number(offset)) || 0),
+      });
+    },
+  );
 
   app.post('/api/goals', async (request, reply): Promise<Goal> => {
     const scope = requireScope(request, db);

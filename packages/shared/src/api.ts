@@ -1,3 +1,4 @@
+import { brandSchema } from './look.js';
 import { z } from 'zod';
 import { signInSchema } from './protocol.js';
 import { BRANCH } from './git.js';
@@ -437,6 +438,8 @@ export const projectInputSchema = z.object({
    * work starts (task, chat, goal and automation pickers, filters, the project cards).
    */
   referenceOnly: z.boolean().default(false),
+  /** The short brand guide (D248) every agent and every draft keeps to; null = none. */
+  brand: brandSchema.nullable().default(null),
 });
 export type ProjectInput = z.input<typeof projectInputSchema>;
 
@@ -586,6 +589,7 @@ export const projectSchema = z.object({
   references: z.array(z.string()),
   /** Only read by other projects' agents (D164). */
   referenceOnly: z.boolean(),
+  brand: brandSchema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

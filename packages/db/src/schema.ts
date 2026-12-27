@@ -286,6 +286,11 @@ export interface ProjectsTable {
   worker_ids: string | null;
   /** Approved commands from worklyn.json (D144), JSON; null = none. */
   scripts: string | null;
+  /** The team's short brand guide (D248), JSON; null = none. */
+  brand: string | null;
+  /** What the AI wrote down after reading the whole project (D248), and when. */
+  study: string | null;
+  study_at: string | null;
   created_at: string;
   updated_at: string;
 }
