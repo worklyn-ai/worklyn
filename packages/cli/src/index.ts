@@ -39,6 +39,7 @@ import {
   cliName,
   forgetRunning,
   recordRunning,
+  runningOn,
   stopRequested,
   stopWorklyn,
   worklynOnPort,
@@ -90,6 +91,15 @@ async function reportStartFailure(
       log.error(`Port ${port} is already in use by another app.`);
       log.info(`Start on another port: ${cli} --port ${port + 1}`);
     }
+  } else if (err instanceof Error && err.name === 'DataInUseError') {
+    const other = await runningOn(where.dataDir);
+    log.error(
+      other
+        ? `Worklyn${other.version ? ` v${other.version}` : ''} is already running on port ${other.port} with the same data (${where.dataDir}). Two at once could damage it, so this one did not start.`
+        : `Another Worklyn is already using the data in ${where.dataDir}. Two at once could damage it, so this one did not start.`,
+    );
+    if (other) log.info(`Open http://localhost:${other.port}, or stop that one first: ${cli} stop`);
+    log.info('For a separate one, give it its own folder: WORKLYN_DATA_DIR=<another folder>');
   } else if (code === 'EACCES') {
     log.error(`Not allowed to use port ${port}. Try another one: ${cli} --port 5690`);
   } else if (err instanceof Error && err.name === 'NewerDatabaseError') {
@@ -158,7 +168,8 @@ program
           ? Promise.resolve()
           : playIntro(`v${WORKLYN_VERSION}`);
       // Loaded only here, so the supervisor above stays small (it just watches).
-      const { availableUpdate, loadConfig, startServer } = await import('@worklyn/server');
+      const { availableUpdate, DataInUseError, loadConfig, startServer } =
+        await import('@worklyn/server');
       const config = loadConfig({
         ...process.env,
         ...(opts.port !== undefined && { WORKLYN_PORT: opts.port }),
@@ -169,6 +180,8 @@ program
       });
       let server: Awaited<ReturnType<typeof startServer>>;
       try {
+        // One from before D242 holds no lock, but says where it runs.
+        if (await runningOn(config.dataDir)) throw new DataInUseError(config.dataDir);
         server = await startServer({
           ...config,
           log,

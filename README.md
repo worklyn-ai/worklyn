@@ -208,7 +208,7 @@ Configuration (environment variables):
 | ----------------------- | ------------ | -------------------------------------------------------------------------------------------- |
 | `WORKLYN_PORT`          | `5690`       |                                                                                              |
 | `WORKLYN_HOST`          | `127.0.0.1`  | Set `0.0.0.0` to expose on your network                                                      |
-| `WORKLYN_DATA_DIR`      | `~/.worklyn` | Database file, logs                                                                          |
+| `WORKLYN_DATA_DIR`      | `~/.worklyn` | Database file, logs; one Worklyn at a time uses it                                           |
 | `WORKLYN_DB_TYPE`       | `sqlite`     | or `postgres`                                                                                |
 | `WORKLYN_DB_URL`        |              | PostgreSQL connection URL                                                                    |
 | `WORKLYN_PUBLIC_URL`    |              | The address people use, e.g. `https://worklyn.example.com` (sign-in redirects, allowed host) |

@@ -95,6 +95,13 @@ export async function worklynOnPort(port: number): Promise<{ version: string } |
   }
 }
 
+/** The other server that uses this data folder and answers now, if there is one (D242). */
+export async function runningOn(dataDir: string): Promise<RunningServer | null> {
+  const record = readRecord(dataDir);
+  if (!record || record.pid === process.pid || !isAlive(record.pid)) return null;
+  return (await worklynOnPort(record.port)) ? record : null;
+}
+
 /** The process listening on a TCP port, from `netstat -ano` (Windows). */
 export function pidFromNetstat(output: string, port: number): number | null {
   for (const line of output.split(/\r?\n/)) {

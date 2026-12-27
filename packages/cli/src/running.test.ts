@@ -12,6 +12,7 @@ import {
   pidFromNetstat,
   readRecord,
   recordRunning,
+  runningOn,
   stopRequested,
   stopWorklyn,
 } from './running.js';
@@ -88,6 +89,17 @@ describe('worklyn stop (D178)', () => {
     expect(isAlive(pid)).toBe(false);
     expect(readRecord(dir)).toBeNull();
     expect(stopRequested(dir, pid)).toBe(false);
+  });
+
+  it('finds the server that already uses a data folder, also an older one (D242)', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'worklyn-stop-'));
+    expect(await runningOn(dir)).toBeNull();
+    const { pid, port } = await fakeWorklyn();
+    recordRunning(dir, { pid, supervisor: null, port, version: '9.9.9', service: false });
+    expect(await runningOn(dir)).toMatchObject({ port, version: '9.9.9' });
+    // Left by one that is gone.
+    recordRunning(dir, { pid, supervisor: null, port: 1, version: '9.9.9', service: false });
+    expect(await runningOn(dir)).toBeNull();
   });
 
   it('stops a server that does not answer the request in time', async () => {
