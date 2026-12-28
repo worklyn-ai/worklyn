@@ -1,4 +1,4 @@
-# Worklyn for Windows and Linux
+# Worklyn for Windows, Mac and Linux
 
 The Worklyn app: a window around the screens your own server delivers at `/desktop`, with a
 terminal, Quick ask over any program (Ctrl Shift Space), and an icon near the clock.
@@ -17,6 +17,9 @@ app's sandbox, so use the `.deb` there. Check that a file is ours:
 ```sh
 gh attestation verify Worklyn-<version>-linux-x64.deb -R worklyn-ai/worklyn
 ```
+
+**Mac** (macOS 13 or later): download the `.dmg` for your Mac (`arm64` for Apple silicon, `x64` for
+Intel), open it, and drag Worklyn to Applications.
 
 ## Build and open it
 
@@ -50,6 +53,18 @@ node scripts/desktop.mjs ~/electron/45.8.2
 node scripts/linux.mjs                # the .deb; for the AppImage too, add a folder with
                                       # `appimagetool` and `runtime` from github.com/AppImage
 sh apps/desktop/linux/test.sh release/desktop/linux/Worklyn/worklyn-desktop
+```
+
+## Make the Mac app
+
+On a Mac (`.github/workflows/mac-app.yml` does the same, and says which secrets it signs with): unpack
+`electron-v45.8.2-darwin-arm64.zip` with `ditto -x -k`, then
+
+```sh
+pnpm install && pnpm build && node scripts/release.mjs
+node scripts/desktop.mjs ~/electron/45.8.2
+node scripts/mac.mjs                  # the .dmg; without a certificate, for this Mac only
+sh apps/desktop/mac/test.sh release/desktop/mac/Worklyn.app
 ```
 
 ## Make the installer
@@ -119,6 +134,6 @@ list or from the icon near the clock.
 | `linux/`              | The menu entry, the AppImage's start, and a test that opens it |
 | `installer/`          | What the installer does; `scripts/installer.mjs` makes it      |
 
-Why it is built this way: D231 to D239 in `docs/decisions/decision-log.md`.
+Why it is built this way: D231 to D255 in `docs/decisions/decision-log.md`.
 
-Not done yet: signing on Windows, automatic updates, Mac.
+Not done yet: signing on Windows, automatic updates.

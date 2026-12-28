@@ -77,7 +77,9 @@ function walk(folder) {
   }
 }
 walk(join(app, 'Contents'));
-for (const file of programs) if (!/\.app\/Contents\/MacOS\/[^/]+$/.test(file)) sign(file);
+/** The one a bundle is for is signed with that bundle, after everything else in it. */
+const ofBundle = /\.app\/Contents\/MacOS\/[^/]+$|\/([^/]+)\.framework\/Versions\/[^/]+\/\1$/;
+for (const file of programs) if (!ofBundle.test(file)) sign(file);
 for (const bundle of bundles) sign(bundle, bundle.endsWith('.app'));
 sign(app, true);
 run('codesign', '--verify', '--deep', '--strict', app);
