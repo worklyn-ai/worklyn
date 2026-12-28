@@ -1,9 +1,13 @@
-# Makes the Windows installer (D234), to download from the run's page. Started by hand; it
-# publishes nothing.
+# Makes the Windows installer (D234) and the package for the Microsoft Store (D237), to download
+# from the run's page. Started by hand; it publishes nothing.
 name: Windows app
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'The tag to make, for example v0.4.7 (empty: the branch it runs on)'
+        required: false
 
 permissions:
   contents: read
@@ -18,6 +22,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.version || github.ref }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -25,6 +31,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # The npm package holds the worker that teammates install from this app's server.
+      - run: node scripts/release.mjs
       - name: Electron, checked
         shell: pwsh
         run: |
@@ -33,10 +41,19 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:ELECTRON_SHA256) { throw 'Electron does not match its checksum' }
           Expand-Archive $zip "$env:RUNNER_TEMP\electron"
       - run: node scripts/desktop.mjs "${{ runner.temp }}/electron"
+      - name: The worker is in it
+        run: if (!(Test-Path release/desktop/Worklyn/resources/app/server/worklyn-worker.tgz)) { throw 'No worker' }
+      # The runner has the Windows SDK it needs.
+      - run: node scripts/store.mjs
       - run: winget install --id JRSoftware.InnoSetup --version 6.7.3 -e --silent --accept-source-agreements --accept-package-agreements
       - run: node scripts/installer.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: worklyn-windows
           path: release/desktop/Worklyn-Setup-*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worklyn-store
+          path: release/desktop/Worklyn-Store-*.msix
           if-no-files-found: error
