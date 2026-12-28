@@ -16,6 +16,7 @@ const PAGE_URL = pathToFileURL(PAGE).href;
 const ABOVE = 220;
 
 const WINDOWS = process.platform === 'win32';
+const FOLDERS = { win32: 'File Explorer', darwin: 'Finder' };
 const wt = join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps', 'wt.exe');
 /** Windows keeps it as a kind of link, which only counts as there when it isn't followed. */
 const hasWt = () => {
@@ -47,7 +48,7 @@ const PLACES = [
   { id: 'cursor', name: 'Cursor' },
   { id: 'idea', name: 'IntelliJ IDEA', has: () => !!jetbrains('idea', process.env, list) },
   { id: 'webstorm', name: 'WebStorm', has: () => !!jetbrains('webstorm', process.env, list) },
-  { id: 'folder', name: WINDOWS ? 'File Explorer' : 'Files', has: () => true },
+  { id: 'folder', name: FOLDERS[process.platform] ?? 'Files', has: () => true },
 ];
 
 export class TerminalPanel {

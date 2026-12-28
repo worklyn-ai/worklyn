@@ -84,6 +84,11 @@ it('knows folders and shells on Linux', () => {
     expect(localFolder(bad, folder, 'linux')).toBeNull();
   const ids = (env, there) => shellsOf(env, there, 'linux').map((s) => s.id);
   expect(ids({ SHELL: '/usr/bin/zsh' }, () => true)).toEqual(['zsh', 'bash', 'fish']);
+  // On a Mac they are login shells, as in its own Terminal: that is where PATH is made.
+  expect(shellsOf({}, (f) => f !== '/usr/bin/fish', 'darwin')).toMatchObject([
+    { id: 'zsh', args: ['-l'] },
+    { id: 'bash', args: ['-l'] },
+  ]);
   expect(ids({ SHELL: 'evil' }, (f) => f === '/bin/sh')).toEqual(['sh']);
 });
 

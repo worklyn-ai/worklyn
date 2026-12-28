@@ -5,6 +5,7 @@ import { LogoMark } from '@/components/layout/logo';
 import { ViewToggle } from '@/components/layout/view-toggle';
 import { appWindow } from '@/lib/app-window';
 import { useBusinessView } from '@/lib/business-view';
+import { isMac, keysHere } from '@/lib/keyboard-shortcuts';
 import { seen } from '@/lib/see-as';
 import { cn } from '@/lib/utils';
 import { placeOf, type Desk } from './desk';
@@ -36,7 +37,11 @@ export function TitleBar({
       <div
         className={cn(
           'flex shrink-0 items-center gap-1',
-          sidebar && 'w-[max(13.5rem,calc(var(--menu-now)-1rem))]',
+          sidebar &&
+            // A Mac has the menu at the top of the screen, and the window's buttons here.
+            (appWindow && isMac
+              ? 'w-[max(5rem,calc(var(--menu-now)-1rem-env(titlebar-area-x,0px)))]'
+              : 'w-[max(13.5rem,calc(var(--menu-now)-1rem))]'),
         )}
       >
         <LogoMark size={34} />
@@ -120,7 +125,7 @@ export function TitleBar({
         <span className="hidden flex-1 text-left whitespace-nowrap lg:block">
           Search or jump to…
         </span>
-        <kbd className="hidden font-mono text-[10px] lg:block">Ctrl K</kbd>
+        <kbd className="hidden font-mono text-[10px] lg:block">{keysHere('Ctrl K')}</kbd>
       </button>
       <ViewToggle stay className="hidden h-8 lg:flex" />
       {!business && <AiStatus />}

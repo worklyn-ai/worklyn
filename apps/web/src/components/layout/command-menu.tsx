@@ -12,11 +12,9 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
-import { shouldOpenShortcutsDialog } from '@/lib/keyboard-shortcuts';
+import { isMac, shouldOpenShortcutsDialog } from '@/lib/keyboard-shortcuts';
 import { NAV_ITEMS } from '@/lib/nav';
 import { useTheme } from '@/lib/theme';
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function CommandMenu() {
   const [open, setOpen] = useState(false);

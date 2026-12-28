@@ -39,10 +39,14 @@ import { TerminalPanel } from './terminal/panel.js';
 import { hasDesk, healthOf, OwnServer, resetOn, runningHere } from './server.js';
 import { LentWorker } from './worker.js';
 import { openAtLogin, opensAtLogin, shellPath } from './linux.js';
+import { macMenu } from './mac.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const LINUX = process.platform === 'linux';
-const ICON = join(here, '..', 'assets', LINUX ? 'worklyn.png' : 'worklyn.ico');
+const MAC = process.platform === 'darwin';
+const ICON = join(here, '..', 'assets', LINUX || MAC ? 'worklyn.png' : 'worklyn.ico');
+/** A Mac draws it in the colour of its menu bar, and finds the sharper one beside it. */
+const TRAY = MAC ? join(here, '..', 'assets', 'trayTemplate.png') : ICON;
 const START = join(here, 'start', 'index.html');
 const ABOUT = join(here, 'start', 'about.html');
 const PRELOAD = join(here, 'preload.cjs');
@@ -140,9 +144,9 @@ const own = new OwnServer({
 });
 
 const colours = (dark) => ({
-  color: '#00000000',
-  symbolColor: dark ? '#b4b4b4' : '#555555',
   height: BAR - 1,
+  // A Mac has its own colours for them.
+  ...(!MAC && { color: '#00000000', symbolColor: dark ? '#b4b4b4' : '#555555' }),
 });
 /** Menus in the same colours. Someone who follows Windows must go on hearing from Windows. */
 const menusLook = (dark, system) => {
@@ -350,7 +354,7 @@ async function lend({ origin: address, worker: token }) {
       message: 'This computer has no place to keep the link safe.',
       detail: LINUX
         ? 'Install a keyring (GNOME Keyring or KWallet), sign in to the computer again, and open the link once more.'
-        : 'Windows could not encrypt it. Restart the computer and try again.',
+        : `${MAC ? 'macOS' : 'Windows'} could not encrypt it. Restart the computer and try again.`,
       buttons: ['OK'],
     });
     return false;
@@ -484,24 +488,25 @@ function guard(contents) {
   contents.on('before-input-event', (event, key) => {
     // Alt by itself, or F10, opens the menu, as in other Windows programs.
     if (key.type === 'keyUp') {
-      if (key.key === 'Alt' && altAlone && contents === win?.webContents) openMenu();
+      if (key.key === 'Alt' && altAlone && !MAC && contents === win?.webContents) openMenu();
       altAlone = false;
       return;
     }
     if (key.type !== 'keyDown') return;
     altAlone = key.key === 'Alt' && !key.control && !key.shift;
     const k = key.key.toLowerCase();
+    const main = MAC ? key.meta : key.control;
     if (key.control && key.code === 'Backquote' && contents === win?.webContents) {
       if (!hasTerminal) return;
       if (key.shift) terminal.start({});
       toggleTerminal();
-    } else if (k === 'f10' && contents === win?.webContents) openMenu();
+    } else if (k === 'f10' && !MAC && contents === win?.webContents) openMenu();
     else if (k === 'f11' && contents === win?.webContents) win.setFullScreen(!win.isFullScreen());
-    else if (k === 'f5' || (key.control && key.shift && k === 'r')) contents.reload();
-    else if (key.control && key.shift && k === 'i') contents.toggleDevTools();
-    else if (key.control && !key.alt && (k === '=' || k === '+')) zoom(contents, 0.5);
-    else if (key.control && !key.alt && k === '-') zoom(contents, -0.5);
-    else if (key.control && k === '0') zoom(contents, 0);
+    else if (k === 'f5' || (main && key.shift && k === 'r')) contents.reload();
+    else if (main && key.shift && k === 'i') contents.toggleDevTools();
+    else if (main && !key.alt && (k === '=' || k === '+')) zoom(contents, 0.5);
+    else if (main && !key.alt && k === '-') zoom(contents, -0.5);
+    else if (main && k === '0') zoom(contents, 0);
     else return;
     event.preventDefault();
   });
@@ -575,6 +580,7 @@ function openWindow(show) {
     backgroundColor: back(settings.dark),
     titleBarStyle: 'hidden',
     titleBarOverlay: colours(settings.dark),
+    ...(MAC && { trafficLightPosition: { x: 14, y: (BAR - 14) / 2 } }),
     webPreferences: safe,
   });
   if (settings.max) win.once('show', () => win.maximize());
@@ -605,6 +611,7 @@ function openWindow(show) {
   win.on('responsive', () => stuck?.abort());
   win.webContents.on('dom-ready', () => {
     const url = win.webContents.getURL();
+    screenMenu();
     if (!isOwn(url, origin)) return;
     overKey = null;
     void learnName();
@@ -620,6 +627,7 @@ function openWindow(show) {
     if (quitting) return;
     // It stays near the clock: the agents and Quick ask go on.
     event.preventDefault();
+    if (MAC) return hideOnMac();
     win.hide();
     if (settings.told) return;
     save({ told: true });
@@ -644,6 +652,13 @@ function openWindow(show) {
     void own.stop();
     for (const w of workers.values()) void w.stop();
   });
+}
+
+/** As every Mac app does. One in full screen leaves that first, or its black screen stays. */
+function hideOnMac() {
+  if (!win.isFullScreen()) return win.hide();
+  win.once('leave-full-screen', () => win?.hide());
+  win.setFullScreen(false);
 }
 
 /** The page doesn't answer: wait for it, or open it again. The question goes when it answers. */
@@ -703,6 +718,7 @@ function setHasTerminal(yes) {
     wasOpen = terminal.shown;
     terminal.hide();
   } else if (wasOpen) terminal.show();
+  screenMenu();
 }
 const toggleTerminal = () => hasTerminal && terminal.toggle();
 
@@ -727,6 +743,10 @@ function menuNow() {
     },
     { connected, terminal: hasTerminal, desk: connected && new URL(url).pathname === '/desktop' },
   );
+}
+/** A Mac's menu is at the top of the screen, made again when what can be chosen changes. */
+function screenMenu() {
+  if (MAC && win) Menu.setApplicationMenu(Menu.buildFromTemplate(macMenu(menuNow())));
 }
 function openMenu() {
   const url = win.webContents.getURL();
@@ -867,9 +887,10 @@ async function changeTeam() {
 
 function buildTray() {
   if (!tray) {
-    tray = new Tray(ICON);
+    tray = new Tray(TRAY);
     tray.setToolTip('Worklyn');
-    tray.on('click', reveal);
+    // On a Mac a click opens its menu.
+    if (!MAC) tray.on('click', reveal);
   }
   const login = LINUX
     ? opensAtLogin()
@@ -955,14 +976,15 @@ onStart('log', () => showLog());
 
 ipcMain.on('page:look', (event, dark, system) => {
   if (!fromPage(event) || event.sender !== win?.webContents) return;
-  win.setTitleBarOverlay(colours(dark === true));
+  if (!MAC) win.setTitleBarOverlay(colours(dark === true));
   win.setBackgroundColor(back(dark === true));
   menusLook(dark === true, system === true);
   if (settings.dark !== dark || settings.system !== system)
     save({ dark: dark === true, system: system === true });
 });
 ipcMain.handle('page:menu', (event) =>
-  fromPage(event) && event.sender === win?.webContents ? forPage(menuNow()) : [],
+  // A Mac has it at the top of the screen.
+  !MAC && fromPage(event) && event.sender === win?.webContents ? forPage(menuNow()) : [],
 );
 ipcMain.on('page:choose', (event, id) => {
   // Only for a person: a page can't read what was copied, or quit, by itself.
@@ -1049,6 +1071,17 @@ app.on('second-instance', (_event, argv) => {
   app.quit();
 });
 app.on('window-all-closed', () => undefined);
+// A Mac says these to the app that runs, and doesn't start it with them.
+app.on('activate', reveal);
+let early = null;
+let ready = false;
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  const link = linkIn([url]);
+  if (!link) return;
+  if (ready) void openLink(link);
+  else early = link;
+});
 /** One question at a time, also when Quit is chosen again. */
 let asking = false;
 app.on('before-quit', (event) => {
@@ -1108,12 +1141,14 @@ void app.whenReady().then(async () => {
     (_contents, what, from) => allowed.has(what) && isOwn(from, origin),
   );
   quickKeys = globalShortcut.register(QUICK_KEYS, toggleQuick);
-  const seen = !process.argv.includes('--hidden');
+  const seen =
+    !process.argv.includes('--hidden') && !(MAC && app.getLoginItemSettings().wasOpenedAtLogin);
   openWindow(seen);
   if (seen && settings.mode) {
     drawn = new Promise((r) => win.once('show', () => setTimeout(r, DRAW_MS)));
   }
-  if (LINUX) {
+  screenMenu();
+  if (LINUX || MAC) {
     // Shutting down: finish without a question.
     powerMonitor.on('shutdown', () => {
       agreed = true;
@@ -1124,6 +1159,7 @@ void app.whenReady().then(async () => {
   }
   void begin();
   for (const l of settings.lends) if (l.on) startWorker(l);
-  const link = linkIn(process.argv);
+  ready = true;
+  const link = linkIn(process.argv) ?? early;
   if (link) void drawn.then(() => openLink(link));
 });

@@ -1,4 +1,4 @@
-// What Linux does differently (D239). No Electron here, so it can be tested.
+// What Linux does differently (D239); a Mac needs the PATH of the shell too (D255). No Electron here, so it can be tested.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

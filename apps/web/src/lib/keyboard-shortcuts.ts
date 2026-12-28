@@ -14,6 +14,12 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { macKeys: 'Esc', keys: 'Esc', description: 'Close a dialog or menu' },
 ];
 
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Keys as this computer writes them. Those with a backtick or Space stay: macOS has its own there. */
+export const keysHere = (keys: string, mac = isMac) =>
+  mac && !/`|Space/.test(keys) ? keys.replace('Ctrl', '⌘') : keys;
+
 export const shortcutKeys = (shortcut: KeyboardShortcut, isMac: boolean) =>
   isMac ? shortcut.macKeys : shortcut.keys;
 

@@ -42,6 +42,7 @@ describe('is a newer Worklyn out? (D188)', () => {
     expect(updatePage('store')).toBe(STORE_PAGE);
     expect(updatePage('app')).toBe(RELEASE_PAGE);
     expect(updatePage('linux')).toBe(RELEASE_PAGE);
+    expect(updatePage(installKind('/x', { WORKLYN_DESKTOP: 'mac' }))).toBe(RELEASE_PAGE);
     for (const kind of ['npx', 'global', 'source', 'docker'] as const)
       expect(updatePage(kind)).toBeNull();
   });

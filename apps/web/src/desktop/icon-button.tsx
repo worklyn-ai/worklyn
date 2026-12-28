@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { keysHere } from '@/lib/keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 
 export function IconButton({
@@ -35,7 +36,7 @@ export function IconButton({
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={6}>
         {label}
-        {keys && <span className="ml-2 opacity-60">{keys}</span>}
+        {keys && <span className="ml-2 opacity-60">{keysHere(keys)}</span>}
       </TooltipContent>
     </Tooltip>
   );

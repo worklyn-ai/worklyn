@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, SquareTerminal } from 'lucide-react';
 import { AgentAvatar, ROLE_STYLE } from '@/components/agent-avatar';
 import { useAgentLabel } from '@/lib/agent-directory';
 import { appWindow } from '@/lib/app-window';
+import { keysHere } from '@/lib/keyboard-shortcuts';
 import { useTaskCounts } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { dayOf, lanesOf, useRecentWork, type Lane } from './crew';
@@ -69,7 +70,7 @@ export function BottomBar({
             {!open && line}
           </span>
           {label}
-          <kbd className="font-mono text-[10px]">Ctrl J</kbd>
+          <kbd className="font-mono text-[10px]">{keysHere('Ctrl J')}</kbd>
           {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
         </button>
         {appWindow?.terminal && (

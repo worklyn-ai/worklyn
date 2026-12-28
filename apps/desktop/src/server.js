@@ -152,9 +152,7 @@ export class OwnServer {
           ...node.env, // Also says how it is updated.
           WORKLYN_DESKTOP: process.windowsStore
             ? 'store'
-            : process.platform === 'linux'
-              ? 'linux'
-              : '1',
+            : ({ linux: 'linux', darwin: 'mac' }[process.platform] ?? '1'),
           NO_COLOR: '1',
         },
       },

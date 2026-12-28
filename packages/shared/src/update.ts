@@ -45,7 +45,8 @@ export function storeVersion(catalog: string): string | null {
   return newest;
 }
 
-export type InstallKind = 'npx' | 'global' | 'source' | 'app' | 'store' | 'linux' | 'docker';
+export type InstallKind =
+  'npx' | 'global' | 'source' | 'app' | 'store' | 'linux' | 'mac' | 'docker';
 
 /**
  * How this Worklyn was started: by the desktop app or in our Docker image, which say so in the
@@ -57,6 +58,7 @@ export function installKind(
 ): InstallKind {
   if (env.WORKLYN_DESKTOP === 'store') return 'store';
   if (env.WORKLYN_DESKTOP === 'linux') return 'linux';
+  if (env.WORKLYN_DESKTOP === 'mac') return 'mac';
   if (env.WORKLYN_DESKTOP) return 'app';
   if (env.WORKLYN_DOCKER) return 'docker';
   const parts = script.split(/[\\/]/);
@@ -68,7 +70,7 @@ export function installKind(
 /** The page that has the update, for the apps people install by hand; the rest use a command. */
 export function updatePage(kind: InstallKind): string | null {
   if (kind === 'store') return STORE_PAGE;
-  return kind === 'app' || kind === 'linux' ? RELEASE_PAGE : null;
+  return kind === 'app' || kind === 'linux' || kind === 'mac' ? RELEASE_PAGE : null;
 }
 
 /**
@@ -80,6 +82,8 @@ export function updateSteps(kind: InstallKind): string {
     return 'download the newest Windows installer from github.com/worklyn-ai/worklyn/releases and open it';
   if (kind === 'linux')
     return 'download the newest .deb or AppImage from github.com/worklyn-ai/worklyn/releases and open it';
+  if (kind === 'mac')
+    return 'download the newest .dmg from github.com/worklyn-ai/worklyn/releases, open it, and drag Worklyn to Applications again';
   if (kind === 'store') return 'the Microsoft Store updates it, or open the Store and get updates';
   if (kind === 'docker')
     return 'pull the newest image, then remove the container and start it again with the same volume (docker compose pull, then docker compose up -d)';
