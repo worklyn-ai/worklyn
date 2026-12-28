@@ -63,7 +63,7 @@ export const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}â
 
 export const MAX_TEXT = 4000;
 /** The final answer can carry structured output (e.g. the Manager's plan JSON). */
-export const MAX_RESULT = 60_000;
+export const MAX_RESULT = 320_000;
 export const MAX_PREVIEW = 400;
 /** A tool's output, folded in the console (D124): enough to read a test failure. */
 export const MAX_OUTPUT = 3_000;

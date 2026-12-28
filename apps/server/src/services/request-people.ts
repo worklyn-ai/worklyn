@@ -1,5 +1,5 @@
 import type { AskingSettings, Conversation, RequestLanguage } from '@worklyn/shared';
-import { requestLanguageSchema, requestNotesSchema, REQUEST_LANGUAGES } from '@worklyn/shared';
+import { keptNotesSchema, requestLanguageSchema, REQUEST_LANGUAGES } from '@worklyn/shared';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import { HttpError, notFound } from '../http/errors.js';
@@ -79,6 +79,8 @@ export async function discussRequest(scope: Scope, id: string): Promise<Conversa
   );
 }
 
+const FENCE = '```';
+
 /** What the AI knows in that chat, with each question: how the request is now. */
 export async function discussContext(scope: Scope, requestId: string): Promise<string> {
   const r = await scope.db
@@ -101,7 +103,7 @@ export async function discussContext(scope: Scope, requestId: string): Promise<s
     .where('request_events.removed_at', 'is', null)
     .orderBy('request_events.created_at')
     .execute();
-  const n = requestNotesSchema.parse(JSON.parse(r.dev_notes));
+  const n = keptNotesSchema.parse(JSON.parse(r.dev_notes));
   return [
     `## The request this chat is about
 R-${r.number}, from ${r.by_name ?? 'a former member'}${r.client_name ? ` (client: ${r.client_name})` : ''}, who doesn't build software. It is ${r.status}. The person you talk with is the developer who decides how to build it.`,
@@ -111,7 +113,7 @@ R-${r.number}, from ${r.by_name ?? 'a former member'}${r.client_name ? ` (client
     (r.due_on ?? r.due) && `### Wanted by\n${r.due_on ?? r.due}`,
     await aroundIt(scope.db, r),
     (n.touches || n.plan || n.risks) &&
-      `### First look (check it against the code)\n${[n.touches, n.plan, n.risks].filter(Boolean).join('\n')}`,
+      `### ${n.agreed ? 'The solution a developer saved' : 'First look (check it against the code)'}\n${[n.touches, n.plan, n.risks].filter(Boolean).join('\n')}`,
     talk.length > 0 &&
       `### What was said about it\n${talk
         .map((t) => `- ${t.name ?? 'Someone'}: ${t.text}`)
@@ -119,6 +121,15 @@ R-${r.number}, from ${r.by_name ?? 'a former member'}${r.client_name ? ` (client
         .slice(-6_000)}`,
     r.draft_id && 'The draft the person confirmed is attached as agreed-draft.html.',
     `Help the developer understand it, check it against the code and find the best way to build it. When they want it built, propose one goal, or one task when it is small: never several separate tasks, because this request follows what is started here. Put every "done when" point in it.`,
+    `Nothing you say here reaches the request by itself. Two more blocks are for that; the developer reads them, edits them and presses the button. Only one block in a reply, at its very end.
+- When you two settled how to build it, or they ask to write the solution down: short Markdown with what changes, where and in what order, so another developer or agent can build it without this chat. size: S, M or L. sensitive: true for payments, personal data, access or legal rules.
+${FENCE}worklyn-proposal
+{"kind":"solution","solution":"…","touches":"main files or screens","risks":"what could go wrong","size":"M","sensitive":false}
+${FENCE}
+- When only the person who asked can answer something: one short message to them in plain words, without code or technical names, in the language they wrote the request in.
+${FENCE}worklyn-proposal
+{"kind":"question","text":"…"}
+${FENCE}`,
   ]
     .filter(Boolean)
     .join('\n\n');

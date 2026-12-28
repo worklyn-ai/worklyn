@@ -6,6 +6,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import '@fontsource-variable/outfit';
 import './desktop.css';
+import { ProblemGuard } from '@/components/problem-guard';
 import { Toaster } from '@/components/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { setupToken } from '@/lib/setup-token';
@@ -33,7 +34,7 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={client}>
         <ThemeProvider>
           <TooltipProvider delayDuration={400}>
-            {quick ? <QuickWindow /> : <Desktop />}
+            <ProblemGuard>{quick ? <QuickWindow /> : <Desktop />}</ProblemGuard>
             <Toaster />
           </TooltipProvider>
         </ThemeProvider>

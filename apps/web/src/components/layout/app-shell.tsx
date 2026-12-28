@@ -12,6 +12,7 @@ import { MobileMenu } from '@/components/layout/mobile-menu';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
 import { ViewToggle } from '@/components/layout/view-toggle';
 import { AiStatus } from '@/components/ai/ai-status';
+import { ProblemGuard } from '@/components/problem-guard';
 import { StatusPill } from '@/components/status-pill';
 import { useHealth } from '@/hooks/use-health';
 import { useLiveEvents } from '@/hooks/use-live-events';
@@ -121,7 +122,7 @@ export function ShellFrame({
                 fullBleed ? 'w-full' : 'mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10'
               }
             >
-              {outlet}
+              <ProblemGuard at={location.pathname}>{outlet}</ProblemGuard>
             </motion.div>
           </AnimatePresence>
         </main>

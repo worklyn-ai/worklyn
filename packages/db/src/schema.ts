@@ -24,6 +24,8 @@ export interface OrganizationsTable {
   business_messages: Generated<number | null>;
   /** Who gets a client's request first (D230): 'developers' or 'business'. */
   client_requests: Generated<string>;
+  /** Who handles a request (D253): 'suggest', 'auto' or 'anyone'. */
+  request_assign: Generated<string>;
   created_at: string;
 }
 
@@ -109,6 +111,8 @@ export interface ConversationsTable {
   purpose: Generated<string>;
   /** The request a developer talks through here (D220). */
   request_id: Generated<string | null>;
+  /** The app whose UI kit is made here (D254). */
+  kit_app: Generated<string | null>;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -157,7 +161,12 @@ export interface RequestsTable {
   attachments: Generated<string>;
   conversation_id: string | null;
   created_by: string | null;
+  /** Who handles it; before it is accepted, who it was given to (D253). */
   accepted_by: Generated<string | null>;
+  /** Who accepted it: they can't approve it as well. */
+  reviewed_by: Generated<string | null>;
+  /** The owners were told that nobody answered. */
+  reminded_at: Generated<string | null>;
   goal_id: Generated<string | null>;
   task_id: Generated<string | null>;
   work_done_at: Generated<string | null>;
@@ -214,6 +223,34 @@ export interface RequestDraftsTable {
   device: string;
   html: string;
   confirmed_at: Generated<string | null>;
+  created_at: string;
+}
+
+/** The UI kit of one app of a project (D254). */
+export interface ProjectKitsTable {
+  id: string;
+  organization_id: string;
+  project_id: string;
+  app: string;
+  title: string;
+  library: string;
+  device: string;
+  html: string;
+  files: string;
+  pictures: string;
+  conversation_id: string | null;
+  created_at: string;
+  approved_at: Generated<string | null>;
+  approved_by: Generated<string | null>;
+}
+
+/** A project's logo or font as its drawings show it (D254). */
+export interface DrawingAssetsTable {
+  id: string;
+  organization_id: string;
+  mime: string;
+  /** base64 */
+  data: string;
   created_at: string;
 }
 
@@ -768,6 +805,8 @@ export interface Database {
   request_supporters: RequestSupportersTable;
   request_helpers: RequestHelpersTable;
   request_drafts: RequestDraftsTable;
+  project_kits: ProjectKitsTable;
+  drawing_assets: DrawingAssetsTable;
   user_connections: UserConnectionsTable;
   conversations: ConversationsTable;
   memories: MemoriesTable;

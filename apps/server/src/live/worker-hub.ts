@@ -52,6 +52,13 @@ import {
 } from '../services/request-drafts.js';
 import { languageLine } from '../services/request-people.js';
 import { knowledgeBlock, studyInstructions } from '../services/project-study.js';
+import {
+  approvedKits,
+  kitFiles,
+  kitInstructions,
+  kitNote,
+  kitOfChat,
+} from '../services/project-kit.js';
 import { requestInstructions } from '../services/request-chat.js';
 import {
   endingQuestion,
@@ -195,6 +202,8 @@ export interface HubSocket {
 const CHAT_TURNS = 50;
 /** Reading a whole project (D248) opens many files. */
 const STUDY_TURNS = 90;
+/** Drawing the UI kit (D254): a theme, some parts and one screen, not the whole project. */
+const KIT_TURNS = 40;
 const CHAT_CHANGE_TURNS = 80;
 const PING_MS = 20_000;
 
@@ -2009,6 +2018,8 @@ export class WorkerHub {
       designing: 'agent' | 'automation' | null;
       /** Getting to know the project (D248). */
       study: boolean;
+      /** Drawing the UI kit (D254). */
+      kit: boolean;
       /** Someone asking for work in plain words (D218). */
       request: boolean;
       /** A shadow clone's first-pass review (D185): its own instructions, on the task's branch. */
@@ -2044,6 +2055,7 @@ export class WorkerHub {
         clone: clone?.instructions ?? null,
         request: about?.purpose === 'request',
         study: about?.purpose === 'study',
+        kit: about?.purpose === 'kit',
         // Drafting an agent (D100) or an automation (D110) with the AI.
         designing:
           about?.purpose === 'agent' || about?.purpose === 'automation' ? about.purpose : null,
@@ -2085,7 +2097,8 @@ export class WorkerHub {
 
     // Flow for the agent (D75), as the person who asked (or the workspace).
     // Someone asking for work (D218) reaches no connected service and no other project's code.
-    const bare = check !== null || chat?.request === true || chat?.study === true;
+    const bare =
+      check !== null || chat?.request === true || chat?.study === true || chat?.kit === true;
     const flow = bare
       ? null
       : ((await this.flowFor?.(row.executionId, row.org_id, row.goal_creator ?? row.created_by)) ??
@@ -2180,6 +2193,9 @@ export class WorkerHub {
         : chat
           ? await draftForDiscussion(this.db, row.taskId)
           : null);
+    // The UI kit (D254): the one being drawn, or the approved ones a draft is made from.
+    const kitChat = chat?.kit ? await kitOfChat(this.db, row.taskId) : null;
+    const kits = chat?.request ? await approvedKits(this.db, row.projectId) : [];
     const asker = row.goal_creator ?? row.created_by;
     // Someone else handles it now (D213): moved to their machine, or assigned to them.
     const handler = row.pinned_user_id ?? row.assignee_id ?? row.goal_assignee;
@@ -2219,6 +2235,7 @@ export class WorkerHub {
           ? await this.loadAttachments(row.org_id, JSON.parse(row.attachments) as string[])
           : []),
         ...(draft ? [draft] : []),
+        ...(kitChat?.files ?? kitFiles(kits)),
       ],
       feedback: row.feedback,
       syncBranch: row.sync_branch,
@@ -2239,11 +2256,19 @@ export class WorkerHub {
                 ? agentDesignerInstructions(row.project_name)
                 : chat.designing === 'automation'
                   ? automationDesignerInstructions(row.project_name, chat.agents)
-                  : chat.study
-                    ? [studyInstructions(row.project_name), memory].filter(Boolean).join('\n\n')
+                  : chat.study || kitChat
+                    ? [
+                        kitChat
+                          ? kitInstructions(row.project_name, kitChat.app)
+                          : studyInstructions(row.project_name),
+                        memory,
+                      ]
+                        .filter(Boolean)
+                        .join('\n\n')
                     : chat.request
                       ? [
                           requestInstructions(row.project_name),
+                          kitNote(kits),
                           await languageLine(this.db, row.created_by),
                           memory,
                         ]
@@ -2270,16 +2295,18 @@ export class WorkerHub {
             // A draft needs only a quick look at the repo.
             maxTurns: chat.study
               ? STUDY_TURNS
-              : chat.clone
-                ? 12
-                : chat.designing
+              : chat.kit
+                ? KIT_TURNS
+                : chat.clone
                   ? 12
-                  : specialist
-                    ? Math.min(Math.max(specialist.maxTurns, CHAT_TURNS), CHAT_CHANGE_TURNS)
-                    : // Room for a few changes in a service (D169); bigger work becomes a task.
-                      chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
-                      ? CHAT_CHANGE_TURNS
-                      : CHAT_TURNS,
+                  : chat.designing
+                    ? 12
+                    : specialist
+                      ? Math.min(Math.max(specialist.maxTurns, CHAT_TURNS), CHAT_CHANGE_TURNS)
+                      : // Room for a few changes in a service (D169); bigger work becomes a task.
+                        chatChanges !== 'suggest' && (flowWrite || connectors.some((c) => c.write))
+                        ? CHAT_CHANGE_TURNS
+                        : CHAT_TURNS,
             engine,
             model,
             thinking: specialist ? thinking(specialist.thinking) : ('normal' as const),

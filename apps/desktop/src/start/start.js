@@ -17,6 +17,7 @@ const SAY = {
   starting: ['', ''],
   offline: ["Can't reach your team's Worklyn", `${address} doesn't answer. I keep trying.`],
   stopped: ['Worklyn has stopped', 'Start it again to go on.'],
+  broken: ['This page keeps closing', 'Your work is safe. Try again, or restart Worklyn.'],
   failed: ['Worklyn could not start', 'The log says why.'],
 };
 
@@ -27,7 +28,7 @@ function show(name) {
   document.body.dataset.state = name;
   $('choose').hidden = !['choose', 'switch'].includes(name);
   $('team').hidden = name !== 'team';
-  $('actions').hidden = !['offline', 'stopped', 'failed', 'lent'].includes(name);
+  $('actions').hidden = !['offline', 'stopped', 'broken', 'failed', 'lent'].includes(name);
   $('own-too').hidden = name !== 'lent';
   $('again').hidden = $('other').hidden = name === 'lent';
   $('log').hidden = name !== 'failed';

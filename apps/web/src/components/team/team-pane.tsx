@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import {
   BUSINESS_MESSAGES,
   type ClientRequests,
+  type RequestAssign,
   type CreatedInvite,
   type Team,
   type TeamMember,
@@ -27,6 +28,7 @@ import {
   useRevokeInvite,
   useSetBusinessMessages,
   useSetClientRequests,
+  useSetRequestAssign,
   useSetMemberDecides,
   useSetMemberRole,
   useTeam,
@@ -484,6 +486,57 @@ function ClientsFirst({ team }: { team: Team }) {
   );
 }
 
+const ASSIGN: Record<RequestAssign, { label: string; says: string }> = {
+  suggest: {
+    label: 'Suggest someone',
+    says: 'Worklyn suggests a developer. Whoever accepts it confirms, or picks another.',
+  },
+  auto: {
+    label: 'Assign by itself',
+    says: 'Worklyn gives each one to a developer at once, who then decides about it.',
+  },
+  anyone: { label: 'Anyone takes it', says: 'Whoever accepts a request handles it.' },
+};
+
+/** Shown once someone can ask for work (D253). */
+function NewRequests({ team }: { team: Team }) {
+  const save = useSetRequestAssign();
+  const any = [...team.members, ...team.invites].some(
+    (p) => p.role === 'business' || p.role === 'client',
+  );
+  const now = team.requestAssign;
+  if (!any && now === 'suggest') return null;
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
+      <div className="min-w-0 flex-1 basis-56">
+        <h3 className="flex items-center gap-1 text-sm font-semibold">
+          Who handles a new request
+          <InfoTip about="who handles a request">
+            First whoever built what it follows, then who has the fewest open requests, then who
+            finished one in that project. Only developers who can open the project. Owners hear
+            about a request nobody answers for a working day.
+          </InfoTip>
+        </h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">{ASSIGN[now].says}</p>
+      </div>
+      <Pick
+        size="sm"
+        aria-label="Who handles a new request"
+        className="w-40"
+        value={now}
+        disabled={save.isPending}
+        onChange={(v) =>
+          save.mutate(v as RequestAssign, {
+            onSuccess: () => toast.success('Saved'),
+            onError: (err) => toast.error(errorMessage(err)),
+          })
+        }
+        options={Object.entries(ASSIGN).map(([value, { label }]) => ({ value, label }))}
+      />
+    </section>
+  );
+}
+
 /** Who is in the workspace, and inviting more people (D63). */
 export function TeamPane() {
   const team = useTeam();
@@ -537,6 +590,7 @@ export function TeamPane() {
       </section>
 
       {isOwner && team.data && <BusinessMessages team={team.data} />}
+      {isOwner && team.data && <NewRequests team={team.data} />}
       {isOwner && team.data && <ClientsFirst team={team.data} />}
 
       {isOwner && team.data && team.data.invites.length > 0 && (

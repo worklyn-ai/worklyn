@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query';
 import type {
   ClientRequests,
+  RequestAssign,
   AiChoice,
   Clone,
   CloneInput,
@@ -49,6 +50,7 @@ import type {
   ProfileInput,
   PlanLimits,
   Project,
+  KitStartInput,
   ProjectKnowledge,
   ProjectHarnessInfo,
   ProjectInput,
@@ -543,6 +545,18 @@ export function useSetBusinessMessages() {
   });
 }
 
+/** Who handles a new request (D253). */
+export function useSetRequestAssign() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (assign: RequestAssign) => api<Team>('PUT', '/api/team/request-assign', { assign }),
+    onSuccess: (team) => {
+      qc.setQueryData(['team'], team);
+      void qc.invalidateQueries({ queryKey: ['requests'] });
+    },
+  });
+}
+
 export function useSetClientRequests() {
   const qc = useQueryClient();
   return useMutation({
@@ -740,7 +754,32 @@ export function useProjectKnowledge(projectId: string) {
   return useQuery({
     queryKey: ['projects', projectId, 'knowledge'],
     queryFn: () => api<ProjectKnowledge>('GET', `/api/projects/${projectId}/knowledge`),
-    refetchInterval: (q) => (q.state.data?.reading?.busy ? 5_000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.reading?.busy || q.state.data?.kitChats.some((c) => c.busy) ? 5_000 : false,
+  });
+}
+
+/** The UI kit (D254): an AI draws it, someone approves it. */
+export function useMakeKit(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: KitStartInput) =>
+      api<Conversation>('POST', `/api/projects/${projectId}/kits`, input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['projects', projectId, 'knowledge'] });
+      void qc.invalidateQueries({ queryKey: ['conversations'] });
+    },
+  });
+}
+
+export function useKitAction(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'remove' }) =>
+      action === 'approve'
+        ? api('POST', `/api/projects/${projectId}/kits/${id}/approve`, {})
+        : api('DELETE', `/api/projects/${projectId}/kits/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['projects', projectId, 'knowledge'] }),
   });
 }
 

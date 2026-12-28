@@ -11,6 +11,8 @@ import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import { canOpen, idsIn, requestsSeenBy } from './access.js';
 import { newId, nowIso, type Scope } from './context.js';
+import { withAssets } from './drawing-assets.js';
+import { withKit, withoutKit } from './project-kit.js';
 
 /*
  * Drafts (D219): the AI draws the screen (or a flow, a table, an API as a picture) as one HTML
@@ -25,6 +27,8 @@ interface Drawn {
   title: string;
   device: DraftDevice;
   html: string;
+  /** The UI kit it is made from (D254). */
+  kit?: string | null;
 }
 
 /** Split an answer into its text and the draft it drew, if any. */
@@ -71,7 +75,7 @@ export async function saveDraft(
       version: Number(last ?? 0) + 1,
       title: drawn.title,
       device: drawn.device,
-      html: drawn.html,
+      html: await withKit(db, chat.project_id, drawn),
       created_at: nowIso(),
     })
     .execute();
@@ -265,7 +269,7 @@ export async function openDraft(
   if (!row || !canOpen(scope, row.project_id) || !(mine || row.request_id)) {
     throw notFound('Draft');
   }
-  return { title: row.title, html: row.html };
+  return { title: row.title, html: await withAssets(scope.db, scope.orgId, row.html) };
 }
 
 /* ---------- For the agents ---------- */
@@ -285,7 +289,7 @@ export async function draftForChat(db: Kysely<Database>, taskId: string) {
     .where('messages.task_id', '=', taskId)
     .orderBy('request_drafts.version', 'desc')
     .executeTakeFirst();
-  return row ? file('draft.html', row.html) : null;
+  return row ? file('draft.html', withoutKit(row.html)) : null;
 }
 
 /** The draft someone confirmed, for every agent that builds or plans its request. */
@@ -304,7 +308,8 @@ export async function draftForWork(
       ]),
     )
     .executeTakeFirst();
-  return row ? file('agreed-draft.html', row.html) : null;
+  // The kit's styles are left out: they build with the project's own parts (D254).
+  return row ? file('agreed-draft.html', withoutKit(row.html)) : null;
 }
 
 /** For the person at the goal or task: where it came from and what was agreed (D249). */
@@ -344,7 +349,7 @@ export async function draftForDiscussion(db: Kysely<Database>, taskId: string) {
     .select('request_drafts.html')
     .where('messages.task_id', '=', taskId)
     .executeTakeFirst();
-  return row ? file('agreed-draft.html', row.html) : null;
+  return row ? file('agreed-draft.html', withoutKit(row.html)) : null;
 }
 
 export const AGREED_DRAFT_NOTE = `## The agreed draft

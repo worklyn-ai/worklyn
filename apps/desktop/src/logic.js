@@ -138,3 +138,12 @@ export function aboutServer(version, at, health, own) {
   const { host } = new URL(at);
   return `Connected to ${host}` + (health.version === version ? '' : ` (${health.version})`);
 }
+
+/**
+ * The page broke (D252): open it again, the second time without its tabs, since one of them may
+ * be what breaks it. A third time within a minute, stop trying and say so.
+ */
+export function afterPageCrash(before, now) {
+  const crashes = [...before.filter((t) => now - t < 60_000), now];
+  return { crashes, next: ['again', 'fresh'][crashes.length - 1] ?? 'stop' };
+}

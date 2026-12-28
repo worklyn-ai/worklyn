@@ -77,7 +77,9 @@ import {
   type GoalEffects,
 } from './services/goals.js';
 import { postTaskResult } from './services/chat-results.js';
+import { RequestReminders } from './services/request-assign.js';
 import { alertSettled } from './services/work-alerts.js';
+import { projectFileReader } from './services/drawing-assets.js';
 import { referencesFor } from './services/references.js';
 import { requestRoutes } from './routes/requests.js';
 import { requestWorkMoved } from './services/requests.js';
@@ -165,7 +167,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   };
   hub.onTaskSettled = async (taskId) => {
     await handleTaskSettled(db, fx, taskId);
-    await handleChatSettled(db, bus, taskId);
+    await handleChatSettled(db, bus, taskId, projectFileReader(db, repos));
     // A skill session that asked a question (D176) waits for the answer: never merged meanwhile.
     const asked = await postSkillQuestion(db, bus, taskId);
     // Notes queued while it ran go back to the agent right away (D148), before any auto-merge.
@@ -304,6 +306,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.addHook('onReady', async () => flowSync.start());
   app.addHook('onClose', async () => flowSync.stop());
+  // A request nobody answers reaches the owners (D253).
+  const reminders = new RequestReminders(db, bus, log.child('requests'));
+  app.addHook('onReady', async () => reminders.start());
+  app.addHook('onClose', async () => reminders.stop());
   hub.flowFor = async (executionId, orgId, userId) =>
     (await flowSync.hasFlow(orgId, userId))
       ? { path: FLOW_AGENT_PATH, token: flowRunToken(secrets, executionId) }

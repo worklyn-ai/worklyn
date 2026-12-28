@@ -17,13 +17,14 @@ const STYLE_FILES = 6;
 const MAX_TEXT = 6_000;
 
 const MANIFEST =
-  /(^|\/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Package\.swift|composer\.json|Gemfile|manage\.py)$/;
+  /(^|\/)(package\.json|pubspec\.yaml|build\.gradle(\.kts)?|Package\.swift|composer\.json|Gemfile|manage\.py|pyproject\.toml|Cargo\.toml|pom\.xml|[^/]+\.(csproj|vbproj|pro))$/;
 /** Not what people see: tests, documentation, built or borrowed files. */
 const ASIDE =
   /(^|\/)(node_modules|vendor|dist|build|out|docs?|tests?|__tests__|e2e|spec|fixtures|examples?|infra|\.[^/]+)\/|\.(test|spec|stories|min)\.[a-z]+$|_test\.dart$/i;
 const STYLE =
-  /(^|\/)(tailwind\.config\.[cm]?[jt]s|colou?rs\.xml|[^/]*(global|theme|tokens|variable|palette|colou?rs?)[^/]*\.(css|scss|sass|less|dart|kt|swift|ts|js)|(app|index|main|styles?|base|root)\.(css|scss|sass|less))$/i;
-const CODE = /\.(tsx|jsx|vue|svelte|dart|kt|swift|html|php|erb|blade\.php|astro)$/i;
+  /(^|\/)(tailwind\.config\.[cm]?[jt]s|colou?rs\.xml|[^/]*(global|theme|tokens|variable|palette|colou?rs?)[^/]*\.(css|scss|sass|less|dart|kt|swift|ts|js|xaml|axaml|qml|qss)|(app|index|main|styles?|base|root)\.(css|scss|sass|less|xaml|axaml|qss))$/i;
+const CODE =
+  /\.(tsx|jsx|vue|svelte|dart|kt|java|swift|html|php|erb|blade\.php|astro|xaml|axaml|qml|ui|fxml|razor|cshtml|jsp|twig|hbs|ejs|slint)$/i;
 const FRAME =
   /^(app[-_]?)?(layout|shell|sidebar|side[-_]?nav|nav|navbar|nav[-_]?bar|navigation|header|top[-_]?bar|topnav|menu|tab[-_]?bar|bottom[-_]?nav|bottom[-_]?bar)([-_](bar|menu|screen))?$/i;
 const LOGO = /(^|\/)[^/]*(logo|brand|wordmark|favicon)[^/]*\.(svg|png|webp|ico)$/i;
@@ -91,12 +92,18 @@ export function colorsIn(file: string, text: string): LookColor[] {
   const add = (name: string, value: string | null) => {
     if (value) found.push({ name: tidy(name), value });
   };
-  if (/\.(css|scss|sass|less)$/i.test(file)) {
+  if (/\.(css|scss|sass|less|qss)$/i.test(file)) {
     for (const m of text.matchAll(/(--[\w-]+|[$@][\w-]+)\s*:\s*([^;{}\n]{3,60})/g)) {
       // Three plain numbers are a colour only where the name says so.
       if (/^[\d.\s,%]+$/.test(m[2]!) && /radius|space|shadow|size|z-/i.test(m[1]!)) continue;
       add(m[1]!.replace(/^[$@]/, ''), toHex(m[2]!));
     }
+  } else if (/\.a?xaml$/i.test(file)) {
+    // <Color x:Key="Brand">#FF1F3BDB</Color> and <SolidColorBrush x:Key="Brand" Color="#1F3BDB"/>
+    for (const m of text.matchAll(
+      /<(?:Color|SolidColorBrush)\s+x:Key="([\w.]+)"(?:\s+Color="|\s*>\s*)#(?:[0-9a-f]{2})?([0-9a-f]{6})\b/gi,
+    ))
+      add(m[1]!, `#${m[2]!.toLowerCase()}`);
   } else if (/\.xml$/i.test(file)) {
     for (const m of text.matchAll(/<color name="([\w.]+)">\s*#(?:[0-9a-f]{2})?([0-9a-f]{6})\s*</gi))
       add(m[1]!, `#${m[2]!.toLowerCase()}`);
@@ -146,7 +153,7 @@ function fontsIn(text: string): string[] {
   for (const m of text.matchAll(/(?:font-family|--font-[\w-]+)\s*:\s*([^;{}\n]+)/g)) first(m[1]!);
   for (const m of text.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]next\/font\/google['"]/g))
     for (const n of m[1]!.split(',')) first(n.split(/\s+as\s+/)[0]!);
-  for (const m of text.matchAll(/fontFamily:\s*['"]([^'"]+)['"]/g)) first(m[1]!);
+  for (const m of text.matchAll(/fontFamily(?::\s*|=)['"]([^'"]+)['"]/gi)) first(m[1]!);
   for (const m of text.matchAll(/GoogleFonts\.([a-z]\w+?)(?:TextTheme)?\(/g))
     first(m[1]!.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()));
   for (const m of text.matchAll(/fonts\.googleapis\.com\/css2?\?family=([\w+]+)/g))
@@ -162,7 +169,10 @@ function cornersIn(text: string): string[] {
     out.push(m[1]!);
   for (const m of text.matchAll(/\brounded(?:-(sm|md|lg|xl|2xl|3xl|full))?(?=[\s"'`])/g))
     out.push(m[1] ? `rounded-${m[1]}` : 'rounded');
-  for (const m of text.matchAll(/BorderRadius\.circular\((\d+)\)/g)) out.push(`${m[1]}px`);
+  for (const m of text.matchAll(
+    /(?:BorderRadius\.circular\(|RoundedCornerShape\(|\bcornerRadius(?:\(|:\s*)|CornerRadius=")(\d+)/g,
+  ))
+    out.push(`${m[1]}px`);
   return out;
 }
 
@@ -197,7 +207,7 @@ export function screenOf(path: string): string | null {
   m = /(?:^|\/)routes\/((?:.*\/)?)\+page\.svelte$/.exec(path);
   if (m) return route(m[1]!);
   m =
-    /(?:^|\/)(?:pages|screens|views|routes)\/(?:.*\/)?([^/]+)\.(?:tsx|jsx|vue|svelte|dart|kt|swift|astro|php)$/i.exec(
+    /(?:^|\/)(?:pages|screens|views|routes)\/(?:.*\/)?([^/]+)\.(?:tsx|jsx|vue|svelte|dart|kt|swift|astro|php|xaml|axaml|qml|fxml|razor|cshtml|jsp|erb|twig|hbs|ejs|slint)$/i.exec(
       path,
     );
   if (m) {
@@ -207,8 +217,11 @@ export function screenOf(path: string): string | null {
   }
   m = /(?:^|\/)([^/]+)_(?:screen|page)\.dart$/.exec(path);
   if (m) return words(m[1]!);
-  m = /(?:^|\/)([^/]+)\.html$/i.exec(path);
-  return m ? words(m[1]!) : null;
+  m =
+    /(?:^|\/)([^/]+(?:Window|Page|View|Screen|Dialog))\.(?:xaml|axaml|qml|fxml)$/.exec(path) ??
+    /(?:^|\/)([^/]+(?:Activity|Fragment|Screen))\.(?:kt|java)$/.exec(path) ??
+    /(?:^|\/)([^/]+)\.(?:html|ui)$/i.exec(path);
+  return m ? words(m[1]!.replace(/(Page|View|Screen|Activity|Fragment)$/, '')) || null : null;
 }
 
 /* ---------- One app ---------- */

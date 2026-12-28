@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -40,6 +42,7 @@ import {
   type ChatProposal,
 } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
+import { ProblemGuard } from '@/components/problem-guard';
 import { AgentDraftCard } from '@/components/agents/agent-draft-card';
 import { AgentSheet } from '@/components/agents/agent-sheet';
 import { AutomationSheet } from '@/components/automations/automation-sheet';
@@ -52,6 +55,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { readDraft, writeDraft } from '@/lib/drafts';
+import { blockBeingWritten, hasLostDraft, readable } from '@/lib/answer-text';
 import { clearLiveText, useLiveText } from '@/lib/live-text';
 import {
   useAcceptProposal,
@@ -121,6 +125,8 @@ function PendingReply({
   asking: boolean;
 }) {
   const live = useLiveText(taskId);
+  const words = live ? readable(live) : '';
+  const block = live ? blockBeingWritten(live) : null;
   useEffect(() => () => clearLiveText(taskId), [taskId]);
   // Someone asking for work (D218) isn't shown what the agent reads.
   const events = useTaskEvents(taskId, !asking).data?.events ?? [];
@@ -146,15 +152,21 @@ function PendingReply({
       <div className="flex gap-3">
         <AgentAvatar role="manager" state="thinking" size={30} badge={false} />
         <div className="min-w-0 flex-1">
-          <div className="streaming-text">
-            <Markdown text={live} />
-          </div>
+          {words && (
+            <div className="streaming-text">
+              <Markdown text={words} />
+            </div>
+          )}
           <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
             <motion.span
               animate={{ opacity: [0.4, 1, 0.4] }}
               transition={{ duration: 1.4, repeat: Infinity }}
             >
-              Writing…
+              {block === 'draft'
+                ? 'Drawing the draft…'
+                : block === 'kit'
+                  ? 'Drawing the UI kit…'
+                  : 'Writing…'}
             </motion.span>
             {stop}
           </p>
@@ -204,6 +216,8 @@ type WorkProposal = Exclude<
   | { kind: 'agent' }
   | { kind: 'automation' }
   | { kind: 'choices' }
+  | { kind: 'solution' }
+  | { kind: 'question' }
   | { kind: 'request' }
   | { kind: 'split' }
   | { kind: 'existing' }
@@ -285,6 +299,15 @@ function AgreedPlan({ plan }: { plan: Plan }) {
     </div>
   );
 }
+
+/** Only for chats about a request (D253). */
+const RequestFindings = lazy(async () => ({
+  default: (await import('@/components/requests/request-findings')).RequestFindings,
+}));
+const FIND = [
+  ['Write down the solution', 'Write down the solution we found, so I can save it to the request.'],
+  ['Write a question', 'Write a question for the person who asked, so I can send it to them.'],
+] as const;
 
 function ProposalCard({
   conversationId,
@@ -665,6 +688,7 @@ const MessageRow = memo(function MessageRow({
   conversationId,
   projectId,
   m,
+  requestId,
   question,
   myId,
   onStop,
@@ -689,6 +713,8 @@ const MessageRow = memo(function MessageRow({
   draftNote?: string | null;
   onDraft?: ((id: string) => void) | undefined;
   cards?: AskingCards | undefined;
+  /** The request a developer talks through here (D220). */
+  requestId: string | null;
   /** The question this answers, when it can be repeated on a schedule (D111). */
   question: string | null;
   myId: string | undefined;
@@ -778,6 +804,7 @@ const MessageRow = memo(function MessageRow({
   if (m.status === 'pending' && m.taskId) {
     return <PendingReply taskId={m.taskId} asking={asking} onStop={() => onStop(m.taskId!)} />;
   }
+  const lostDraft = asking && !m.draft && hasLostDraft(m.content);
   return (
     <div className="flex gap-3">
       <AgentAvatar role="manager" size={30} badge={false} />
@@ -788,7 +815,13 @@ const MessageRow = memo(function MessageRow({
             {m.error ?? 'No answer'}
           </p>
         )}
-        {m.content && <Markdown text={m.content} />}
+        {m.content && <Markdown text={lostDraft ? readable(m.content) : m.content} />}
+        {lostDraft && (
+          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <TriangleAlert className="size-4 shrink-0" />
+            The draft was cut off. Ask for it again.
+          </p>
+        )}
         {m.draft && cards && onDraft && <cards.Draft draft={m.draft} onOpen={onDraft} />}
         {m.proposal &&
           (m.proposal.kind === 'choices' ? (
@@ -814,6 +847,16 @@ const MessageRow = memo(function MessageRow({
             )
           ) : m.proposal.kind === 'existing' ? (
             cards && <cards.Existing number={m.proposal.number} />
+          ) : m.proposal.kind === 'solution' || m.proposal.kind === 'question' ? (
+            requestId && (
+              <Suspense>
+                <RequestFindings
+                  conversationId={conversationId}
+                  requestId={requestId}
+                  message={m}
+                />
+              </Suspense>
+            )
           ) : m.proposal.kind === 'agent' ? (
             <AgentProposalCard message={m} />
           ) : m.proposal.kind === 'automation' ? (
@@ -947,6 +990,17 @@ export function ChatPanel({
     const el = scroller.current;
     if (el && atBottom) el.scrollTop = el.scrollHeight;
   }, [messages.length, lastStatus, atBottom, writtenLength]);
+  // Also when what is there gets taller by itself: a picture, a card, a narrower panel.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el?.firstElementChild || !atBottom) return;
+    const keep = new ResizeObserver(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    keep.observe(el);
+    keep.observe(el.firstElementChild);
+    return () => keep.disconnect();
+  }, [atBottom]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -1004,6 +1058,7 @@ export function ChatPanel({
     }
   };
 
+  const requestId = conv.data?.conversation.requestId ?? null;
   const pendingTask = messages.find((m) => m.status === 'pending')?.taskId ?? null;
   const newestDraft = asking
     ? messages.findLast((m) => m.proposal?.kind === 'request' || m.proposal?.kind === 'split')?.id
@@ -1017,17 +1072,19 @@ export function ChatPanel({
       : null;
   const placeholder = asking
     ? 'Say what you need, in your own words…'
-    : designing
-      ? `Tell the AI what to change in the ${purpose} draft…`
-      : taskId
-        ? mode === 'change'
-          ? 'Tell the agent what to change…'
-          : 'Ask about this task…'
-        : mode === 'change'
-          ? role === 'manager'
-            ? 'Describe the change: the Manager plans it into tasks for you to approve…'
-            : 'Describe the change for an agent to make…'
-          : `Ask about ${projectName ?? 'this project'}…`;
+    : purpose === 'kit' || purpose === 'study'
+      ? 'Say what is not right…'
+      : designing
+        ? `Tell the AI what to change in the ${purpose} draft…`
+        : taskId
+          ? mode === 'change'
+            ? 'Tell the agent what to change…'
+            : 'Ask about this task…'
+          : mode === 'change'
+            ? role === 'manager'
+              ? 'Describe the change: the Manager plans it into tasks for you to approve…'
+              : 'Describe the change for an agent to make…'
+            : `Ask about ${projectName ?? 'this project'}…`;
 
   return (
     <div className={cn('relative flex min-h-0 flex-col', className)}>
@@ -1068,29 +1125,36 @@ export function ChatPanel({
             </div>
           )}
           {messages.map((m, i) => (
-            <MessageRow
-              key={m.id}
-              conversationId={conversationId!}
-              projectId={projectId}
-              m={m}
-              // A result arriving meanwhile doesn't close an open question (D205).
-              latest={messages.slice(i + 1).every((x) => x.kind.endsWith('_result'))}
-              question={
-                // Only a project chat's answers, not a task's or a design chat's.
-                !taskId && !designing && !m.proposal && messages[i - 1]?.role === 'user'
-                  ? messages[i - 1]!.content || null
-                  : null
-              }
-              myId={me.data?.user.id}
-              asking={asking}
-              newestDraft={m.id === newestDraft}
-              sentBefore={sentBefore}
-              draftNote={draftNote}
-              onDraft={onDraft}
-              cards={cards}
-              onStop={stopRun}
-            />
+            <ProblemGuard key={m.id} at={m.status} small>
+              <MessageRow
+                conversationId={conversationId!}
+                projectId={projectId}
+                m={m}
+                // A result arriving meanwhile doesn't close an open question (D205).
+                latest={messages.slice(i + 1).every((x) => x.kind.endsWith('_result'))}
+                question={
+                  // Only a project chat's answers, not a task's or a design chat's.
+                  !taskId && !designing && !m.proposal && messages[i - 1]?.role === 'user'
+                    ? messages[i - 1]!.content || null
+                    : null
+                }
+                requestId={requestId}
+                myId={me.data?.user.id}
+                asking={asking}
+                newestDraft={m.id === newestDraft}
+                sentBefore={sentBefore}
+                draftNote={draftNote}
+                onDraft={onDraft}
+                cards={cards}
+                onStop={stopRun}
+              />
+            </ProblemGuard>
           ))}
+          {purpose === 'kit' && messages.at(-1)?.status === 'done' && (
+            <Button asChild variant="outline" size="sm" className="ml-11 self-start">
+              <Link to={`/projects/${projectId}#look`}>Look at the kit</Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1117,6 +1181,21 @@ export function ChatPanel({
       </AnimatePresence>
 
       <div className="px-4 pb-4">
+        {requestId && messages.length > 0 && !busy && (
+          <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {FIND.map(([label, ask]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => void submit(ask)}
+                className="rounded-full border px-3 py-1 transition-colors hover:bg-accent hover:text-foreground"
+              >
+                {label}
+              </button>
+            ))}
+            <span>Only you see this chat until you save or send something.</span>
+          </div>
+        )}
         <div
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes('Files')) {

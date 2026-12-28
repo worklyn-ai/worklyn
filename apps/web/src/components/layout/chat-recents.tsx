@@ -4,6 +4,7 @@ import {
   BookOpenCheck,
   Bot,
   ChevronDown,
+  LayoutTemplate,
   MoreHorizontal,
   Pencil,
   Trash2,
@@ -102,6 +103,8 @@ function RecentItem({ c, onDelete }: { c: Conversation; onDelete: (c: Conversati
             className="size-3.5 shrink-0 text-primary"
             aria-label="Getting to know a project"
           />
+        ) : c.purpose === 'kit' ? (
+          <LayoutTemplate className="size-3.5 shrink-0 text-primary" aria-label="Making a UI kit" />
         ) : null}
         <span className="min-w-0 flex-1 truncate">{c.title}</span>
         {c.busy && (

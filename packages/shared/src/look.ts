@@ -64,6 +64,35 @@ export const STUDY_MAX = 8_000;
 export const studyStartSchema = z.object({ ai: aiChoiceSchema.optional() });
 export const studySchema = z.object({ text: z.string().trim().max(STUDY_MAX) });
 
+/* ---------- The UI kit: an app's real elements on one page (D254) ---------- */
+
+export const KIT_MAX = 80_000;
+export const KIT_PICTURES = 5;
+export const kitStartSchema = z.object({
+  /** The app's folder; '' = the whole project. */
+  app: z.string().trim().max(200).default(''),
+  /** Screenshots of the real app: they win where the code says something else. */
+  attachmentIds: z.array(z.string()).max(KIT_PICTURES).default([]),
+  ai: aiChoiceSchema.optional(),
+});
+export type KitStartInput = z.input<typeof kitStartSchema>;
+
+export const projectKitSchema = z.object({
+  id: z.string(),
+  app: z.string(),
+  title: z.string(),
+  library: z.string(),
+  device: z.enum(['phone', 'web', 'desktop', 'page']),
+  /** Attachments: the screenshots it was compared with. */
+  pictures: z.array(z.string()),
+  conversationId: z.string().nullable(),
+  at: z.string(),
+  approved: z.object({ at: z.string(), by: z.string().nullable() }).nullable(),
+  /** Commits since then that changed the files it was read from; null = not known. */
+  behind: z.number().nullable(),
+});
+export type ProjectKit = z.infer<typeof projectKitSchema>;
+
 /** What Worklyn knows about a project beyond its files. */
 export const projectKnowledgeSchema = z.object({
   look: projectLookSchema,
@@ -80,5 +109,16 @@ export const projectKnowledgeSchema = z.object({
   reading: z
     .object({ conversationId: z.string(), busy: z.boolean(), error: z.string().nullable() })
     .nullable(),
+  /** For each app at most one approved and one that waits for approval (D254). */
+  kits: z.array(projectKitSchema),
+  /** The last chat that made a kit, for each app. */
+  kitChats: z.array(
+    z.object({
+      app: z.string(),
+      conversationId: z.string(),
+      busy: z.boolean(),
+      error: z.string().nullable(),
+    }),
+  ),
 });
 export type ProjectKnowledge = z.infer<typeof projectKnowledgeSchema>;

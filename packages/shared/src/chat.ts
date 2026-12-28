@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { agentDraftSchema, agentRoleSchema } from './agents.js';
 import { automationDraftSchema } from './automations.js';
 import { planSchema } from './goals.js';
-import { requestDraftSchema, requestDraftViewSchema, requestSplitSchema } from './requests.js';
+import {
+  requestDraftSchema,
+  requestDraftViewSchema,
+  requestSolutionSchema,
+  requestSplitSchema,
+} from './requests.js';
 import { aiChoiceSchema, engineIdSchema } from './engines.js';
 
 /* ---------- Chat (D69) ---------- */
@@ -48,6 +53,10 @@ export const chatProposalSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('split'), split: requestSplitSchema }),
   /** Someone asked for it already (D221): the person can say they need it too. */
   z.object({ kind: z.literal('existing'), number: z.number().int().positive() }),
+  /** How to build the request a chat is about (D253), saved with it by the developer. */
+  requestSolutionSchema.extend({ kind: z.literal('solution') }),
+  /** A question for whoever asked for it, sent by the developer (D253). */
+  z.object({ kind: z.literal('question'), text: z.string().trim().min(1).max(4_000) }),
   /** An automation (D110), only ever saved after a person reviews it. */
   z.object({ kind: z.literal('automation'), automation: automationDraftSchema }),
   /**
@@ -176,6 +185,7 @@ export const conversationPurposeSchema = z.enum([
   'automation',
   'request',
   'study',
+  'kit',
 ]);
 export type ConversationPurpose = z.infer<typeof conversationPurposeSchema>;
 

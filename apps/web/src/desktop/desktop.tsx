@@ -104,12 +104,15 @@ function asked(): string | null {
   return path && /^\/(?![/\\])/.test(path) ? path : null;
 }
 
+/** After the page broke twice, the app asks for one without the tabs that were open (D252). */
+const FRESH = new URLSearchParams(window.location.search).has('fresh');
+
 function useDesk(userId: string, business: boolean) {
   const key = `worklyn.desk.${userId}${business ? '.business' : ''}`;
   const home = business ? '/home' : HOME;
   const [desk, setDesk] = useState<Desk>(() => {
     try {
-      return unpack(localStorage.getItem(key)) ?? firstDesk(home);
+      return (FRESH ? null : unpack(localStorage.getItem(key))) ?? firstDesk(home);
     } catch {
       return firstDesk(home);
     }

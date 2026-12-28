@@ -11,6 +11,7 @@ import { Markdown } from '@/components/chat/markdown';
 import { Button } from '@/components/ui/button';
 import { Pick } from '@/components/ui/select';
 import { errorMessage } from '@/lib/api';
+import { blockBeingWritten, readable } from '@/lib/answer-text';
 import { useLiveText } from '@/lib/live-text';
 import {
   useConversation,
@@ -32,8 +33,6 @@ const EXAMPLES = [
 const PROJECT_KEY = 'worklyn:agent-design-project';
 
 /** The draft block is shown as a card, not as text being written. */
-const withoutDraft = (text: string) => text.replace(/```worklyn-proposal[\s\S]*$/i, '').trim();
-
 /** The newest agent draft in the conversation, with the message it came from. */
 function latestDraft(messages: ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -270,8 +269,8 @@ function Turn({
 /** The reply as it is written, without the draft block, and a calm progress line. */
 function Drafting({ taskId }: { taskId: string | null }) {
   const live = useLiveText(taskId ?? '');
-  const shown = live ? withoutDraft(live) : '';
-  const drafting = !!live && /```worklyn-proposal/i.test(live);
+  const shown = live ? readable(live) : '';
+  const drafting = !!live && blockBeingWritten(live) === 'proposal';
   return (
     <div className="flex flex-col gap-2">
       {shown && (

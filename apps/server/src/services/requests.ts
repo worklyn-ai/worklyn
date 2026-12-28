@@ -3,6 +3,7 @@ import type { Database, RequestRow } from '@worklyn/db';
 import {
   chatProposalSchema,
   isBuilder,
+  keptNotesSchema,
   requestNotesSchema,
   type Request,
   type RequestAction,
@@ -22,6 +23,7 @@ import { HttpError, notFound } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { assertOpen, canOpen, idsIn, requestsSeenBy } from './access.js';
+import { assignMode, assignNew, candidatesFor, matesOf } from './request-assign.js';
 import { assertAttachments, attachmentsByIds, parseIds } from './attachments.js';
 import { assertClientMay } from './client-limits.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
@@ -53,6 +55,8 @@ const CLOSED: RequestStatus[] = ['done', 'declined', 'withdrawn'];
 /** Before a developer took it, whoever asked can still change it. */
 const CHANGEABLE: RequestStatus[] = ['review', 'question', 'later'];
 const OPEN_FOR_REVIEW: RequestStatus[] = ['review', 'question', 'later', 'declined'];
+/** Someone handles it, or could (D253). */
+const HANDLED: RequestStatus[] = ['review', 'question', 'approval', 'accepted', 'building', 'try'];
 
 async function viewerOf(scope: Scope): Promise<Viewer> {
   const me = await scope.db
@@ -133,19 +137,21 @@ function rightsOf(r: RequestRow & Work, me: Viewer, d: Deciders): RequestRights 
   const status = r.status as RequestStatus;
   const mine = r.created_by === me.id;
   const reviewer = isBuilder(me.role) && me.decides;
+  // Whoever it was given to decides about this one, also without being a lead (D253).
+  const decides = reviewer || (isBuilder(me.role) && r.accepted_by === me.id);
   const approvers = approversOf(d, r);
   return {
     // An owner may decide at once; members get it when Business passes it on.
-    review: reviewer && OPEN_FOR_REVIEW.includes(status) && (!isChecked(r) || me.role === 'owner'),
+    review: decides && OPEN_FOR_REVIEW.includes(status) && (!isChecked(r) || me.role === 'owner'),
     check: isChecked(r) && (me.role === 'business' || me.role === 'owner'),
     approve:
       status === 'approval' &&
       (approvers.includes(me.id) ||
         // An owner may step in, but not for their own yes while someone else can give it.
-        (me.role === 'owner' && (r.accepted_by !== me.id || approvers.length === 0))),
+        (me.role === 'owner' && (r.reviewed_by !== me.id || approvers.length === 0))),
     start:
-      reviewer && (status === 'accepted' || (status === 'building' && (noWork(r) || workDone(r)))),
-    ready: reviewer && (status === 'accepted' || status === 'building'),
+      decides && (status === 'accepted' || (status === 'building' && (noWork(r) || workDone(r)))),
+    ready: decides && (status === 'accepted' || status === 'building'),
     answer: mine && status === 'question',
     // Whoever asked says it is good; when they left, whoever reviews.
     confirm: status === 'try' && (mine || (r.created_by === null && reviewer)),
@@ -155,9 +161,11 @@ function rightsOf(r: RequestRow & Work, me: Viewer, d: Deciders): RequestRights 
     remove: me.role === 'owner',
     // Everyone who can open it, so a small question never needs a new request.
     say: status !== 'withdrawn',
-    date: (mine || reviewer) && !CLOSED.includes(status),
-    take: reviewer && r.accepted_by !== me.id && ['accepted', 'building', 'try'].includes(status),
-    team: reviewer && ['accepted', 'building', 'try'].includes(status),
+    date: (mine || decides) && !CLOSED.includes(status),
+    take: reviewer && r.accepted_by !== me.id && HANDLED.includes(status) && !isChecked(r),
+    give: reviewer && HANDLED.includes(status) && !isChecked(r),
+    solve: decides && !CLOSED.includes(status) && (!isChecked(r) || me.role === 'owner'),
+    team: decides && ['accepted', 'building', 'try'].includes(status),
     join: !mine && !CLOSED.includes(status),
     // Everyone who can open it: whoever finds the problem says so.
     followUp: status === 'done',
@@ -168,7 +176,10 @@ const needsYou = (r: RequestRow, can: RequestRights, me: Viewer) =>
   can.approve ||
   can.answer ||
   can.confirm ||
-  (r.status === 'review' && (isChecked(r) ? me.role === 'business' : can.review));
+  (r.status === 'review' &&
+    (isChecked(r)
+      ? me.role === 'business'
+      : can.review && (r.accepted_by === null || r.accepted_by === me.id)));
 
 function requestQuery(scope: Scope) {
   const q = scope.db
@@ -388,30 +399,6 @@ async function crewOf(db: Kysely<Database>, r: Full) {
   });
 }
 
-/** Developers who can open the project: who can be asked to help. */
-async function matesOf(db: Kysely<Database>, orgId: string, projectId: string) {
-  const rows = await db
-    .selectFrom('users')
-    .leftJoin('project_members', (j) =>
-      j
-        .onRef('project_members.user_id', '=', 'users.id')
-        .on('project_members.project_id', '=', projectId),
-    )
-    .select(['users.id', 'users.name', 'users.avatar_id'])
-    .where('users.organization_id', '=', orgId)
-    .where('users.role', 'in', ['owner', 'member'])
-    .where((eb) =>
-      eb.or([
-        eb('users.role', '=', 'owner'),
-        eb('users.all_projects', '=', 1),
-        eb('project_members.project_id', 'is not', null),
-      ]),
-    )
-    .orderBy('users.name')
-    .execute();
-  return rows.map((u) => person(u.id, u.name, u.avatar_id)!);
-}
-
 /** Who needs these too, or helps with them, and can still open them; the first at the top. */
 const supportersOf = (db: Kysely<Database>, requestIds: string[]) =>
   peopleOf(db, 'request_supporters', requestIds);
@@ -557,7 +544,7 @@ function tellsAbout(
   status: string,
 ): boolean {
   // How the agents are doing is for developers.
-  if (e.kind === 'finished') return isBuilder(me.role);
+  if (e.kind === 'finished' || e.kind === 'solved') return isBuilder(me.role);
   if (me.role !== 'client') return true;
   if (Number(e.internal) === 1 || TEAM_ONLY.includes(e.kind)) return false;
   if (e.kind === 'accepted' && status === 'approval') return false;
@@ -617,6 +604,8 @@ export async function getRequest(scope: Scope, id: string): Promise<Request> {
       all.map((e) => e.actor_id),
     );
   const more = await besides(scope.db, [r], me);
+  const candidates =
+    can.give || (can.review && me.decides) ? await candidatesFor(scope.db, scope.orgId, r) : [];
   const sum = summary(r, can, more);
   return {
     ...sum,
@@ -646,7 +635,7 @@ export async function getRequest(scope: Scope, id: string): Promise<Request> {
     dev: !isBuilder(me.role)
       ? null
       : {
-          ...requestNotesSchema.parse(JSON.parse(r.dev_notes)),
+          ...keptNotesSchema.parse(JSON.parse(r.dev_notes)),
           goalId: r.goal_id,
           taskId: r.task_id,
           workDone: workDone(r),
@@ -654,7 +643,14 @@ export async function getRequest(scope: Scope, id: string): Promise<Request> {
           helpers: can.team
             ? (await peopleOf(scope.db, 'request_helpers', [r.id])).map((h) => h.id)
             : [],
-          mates: can.team ? await matesOf(scope.db, scope.orgId, r.project_id) : [],
+          mates: can.team
+            ? (await matesOf(scope.db, scope.orgId, r.project_id)).map(({ owner: _, ...m }) => m)
+            : [],
+          candidates,
+          suggested:
+            candidates.length && (await assignMode(scope.db, scope.orgId)) !== 'anyone'
+              ? candidates[0]!.person.id
+              : null,
           reports: r.status === 'building' ? await reportsOf(scope.db, r) : [],
         },
   };
@@ -800,7 +796,7 @@ export async function sendForm(
   const sent = await writeRequest(scope, input, { with_business: checked ? 1 : 0 });
   await tellNew(scope, bus, sent, d, newTitle(sent), { checked });
   bus.publish(scope.orgId, { type: 'request.updated', requestId: sent.id });
-  return sent;
+  return getRequest(scope, sent.id);
 }
 
 /** Whether what this person sends goes to Business first (D230): a client's, when someone can look. */
@@ -835,11 +831,13 @@ async function tellNew(
   d: Deciders,
   title: string,
   /** `handler`: who answered for the one it follows, and is asked first (D227). */
-  { checked = false, handler = null }: { checked?: boolean; handler?: string | null },
+  { checked = false, handler = null }: { checked?: boolean; handler?: string | null } = {},
 ) {
   const devs = [...d.owners, ...d.reviewers];
   const known = devs.filter((p) => p === handler && p !== scope.actor.id);
-  const first = checked ? d.checkers : known.length ? known : devs;
+  const given = checked ? null : await assignNew(scope.db, scope.orgId, r.id);
+  if (given) await log(scope.db, r.id, 'assigned', null, given.name);
+  const first = checked ? d.checkers : given ? [given.id] : known.length ? known : devs;
   const rest = (checked ? d.owners : devs).filter((p) => !first.includes(p));
   await tell(scope, bus, r, first, title, r.why);
   await tell(scope, bus, r, rest, title, r.why, false);
@@ -943,7 +941,7 @@ export async function sendFollowUp(
   for (const requestId of [sent.id, old.id]) {
     bus.publish(scope.orgId, { type: 'request.updated', requestId });
   }
-  return sent;
+  return getRequest(scope, sent.id);
 }
 
 /** Kept as it was written, without an AI. */
@@ -1083,7 +1081,7 @@ async function sendAll(
       }
       const before = await trx
         .selectFrom('requests')
-        .select(['id', 'number', 'status', 'need_id'])
+        .select(['id', 'number', 'status', 'need_id', 'dev_notes'])
         .where('conversation_id', '=', conversationId)
         .where('status', '!=', 'withdrawn')
         .orderBy('created_at', 'desc')
@@ -1144,13 +1142,20 @@ async function sendAll(
           draft_id: draftSent?.id ?? null,
           status: 'review',
           updated_at: now,
+          reminded_at: null,
           ...(needId && { need_id: needId, need_title: need, need_part: p.part + 1 }),
         };
         const id = old?.id ?? newId();
         if (old) {
           const res = await trx
             .updateTable('requests')
-            .set(content)
+            .set({
+              ...content,
+              // What a developer saved is not replaced by the AI's first look (D253).
+              ...(keptNotesSchema.parse(JSON.parse(old.dev_notes)).agreed && {
+                dev_notes: old.dev_notes,
+              }),
+            })
             .where('id', '=', id)
             .where('status', 'in', CHANGEABLE)
             .executeTakeFirst();
@@ -1216,14 +1221,20 @@ async function sendAll(
   // One line each: every part is reviewed by itself.
   for (const [i, id] of ids.entries()) {
     const { draft } = parts[i]!;
-    await tell(
-      scope,
-      bus,
-      { id, title: draft.title },
-      [...d.owners, ...d.reviewers],
-      changed.includes(id) ? 'Changed request' : 'New request',
-      ids.length > 1 ? `Part of ${need}. ${draft.why}` : draft.why,
-    );
+    const r = {
+      id,
+      title: draft.title,
+      why: ids.length > 1 ? `Part of ${need}. ${draft.why}` : draft.why,
+    };
+    const had = changed.includes(id)
+      ? await db
+          .selectFrom('requests')
+          .select('accepted_by')
+          .where('id', '=', id)
+          .executeTakeFirst()
+      : undefined;
+    if (had?.accepted_by) await tell(scope, bus, r, [had.accepted_by], 'Changed request', r.why);
+    else await tellNew(scope, bus, r, d, changed.includes(id) ? 'Changed request' : 'New request');
   }
   bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
   for (const id of ids) bus.publish(scope.orgId, { type: 'request.updated', requestId: id });
@@ -1343,13 +1354,15 @@ function workPrompt(r: Full, change: string | null, said: string, around: string
 }
 
 function notesText(r: Full): string {
-  const n = requestNotesSchema.parse(JSON.parse(r.dev_notes));
+  const n = keptNotesSchema.parse(JSON.parse(r.dev_notes));
   const parts = [
     n.touches && `Touches: ${n.touches}`,
-    n.plan && `Plan: ${n.plan}`,
+    n.plan && (n.agreed ? n.plan : `Plan: ${n.plan}`),
     n.risks && `Watch out: ${n.risks}`,
   ].filter(Boolean);
-  return parts.length ? `## First look (check it against the code)\n${parts.join('\n')}` : '';
+  return parts.length
+    ? `## ${n.agreed ? 'The solution a developer decided: build it this way' : 'First look (check it against the code)'}\n${parts.join('\n')}`
+    : '';
 }
 
 /** Start it as normal work of whoever presses the button: their machine and AI account. */
@@ -1511,6 +1524,8 @@ export async function actOnRequest(
     say: can.say,
     date: can.date,
     take: can.take,
+    give: can.give,
+    solution: can.solve,
     team: can.team,
     join: can.join,
     leave: can.join,
@@ -1536,7 +1551,12 @@ export async function actOnRequest(
   ) => {
     const res = await db
       .updateTable('requests')
-      .set({ status, updated_at: nowIso(), ...more })
+      .set({
+        status,
+        updated_at: nowIso(),
+        ...(status === 'review' && { reminded_at: null }),
+        ...more,
+      })
       .where('id', '=', id)
       .where('status', '=', r.status)
       .where('updated_at', '=', r.updated_at)
@@ -1588,6 +1608,7 @@ export async function actOnRequest(
           size: r.size,
           sensitive: r.sensitive,
           accepted_by: r.accepted_by,
+          reviewed_by: r.reviewed_by,
           with_business: r.with_business,
           work_done_at: r.work_done_at,
         })
@@ -1598,12 +1619,27 @@ export async function actOnRequest(
     }
   };
 
+  /** A developer who can open the project (D253). */
+  const mate = async (userId: string) => {
+    const found = (await matesOf(db, scope.orgId, r.project_id)).find((m) => m.id === userId);
+    if (!found) {
+      throw new HttpError(400, 'validation_error', 'Pick a developer who can open this project');
+    }
+    return found;
+  };
+
   switch (action.do) {
     case 'accept': {
+      const other = action.handlerId && action.handlerId !== me.id ? action.handlerId : null;
+      if (other && !can.give && !(me.decides && isBuilder(me.role))) {
+        throw new HttpError(403, 'forbidden', 'Only owners and lead developers can give it away');
+      }
+      const handler = other ? await mate(other) : null;
       const chosen = {
         size: action.size,
         sensitive: action.sensitive ? 1 : 0,
-        accepted_by: me.id,
+        accepted_by: handler?.id ?? me.id,
+        reviewed_by: me.id,
         // An owner didn't wait for Business (D230).
         with_business: 0,
       };
@@ -1611,6 +1647,10 @@ export async function actOnRequest(
       if (needsApproval(r, action.size, action.sensitive, me, d)) {
         await move('approval', chosen);
         await note('accepted');
+        if (handler) {
+          await note('assigned', handler.name);
+          await tell(scope, bus, r, [handler.id], 'You handle this once it is approved', '', false);
+        }
         await log(db, id, 'needs_approval', null);
         await tell(
           scope,
@@ -1620,7 +1660,8 @@ export async function actOnRequest(
           'Needs your approval',
           r.why,
         );
-      } else if (action.start) {
+      } else if (action.start && !handler) {
+        // Someone else starts it themselves: it runs on their machine, with their AI account.
         await begin(action.start, chosen);
         await note('accepted');
         await note('started');
@@ -1629,6 +1670,10 @@ export async function actOnRequest(
       } else {
         await move('accepted', chosen);
         await note('accepted');
+        if (handler) {
+          await note('assigned', handler.name);
+          await tell(scope, bus, r, [handler.id], 'You handle this, and can start it', r.why);
+        }
         await tell(scope, bus, r, asker, 'Your request is accepted', '', false);
         await follow('Accepted');
       }
@@ -1872,8 +1917,52 @@ export async function actOnRequest(
       }
       break;
     }
+    case 'give': {
+      if (action.userId === r.accepted_by) break;
+      const to = await mate(action.userId);
+      // While it waits for a developer, it waits for this one now.
+      const theirTurn = r.status === 'review' || r.status === 'accepted';
+      await move(r.status as RequestStatus, { accepted_by: to.id }, theirTurn);
+      await note('assigned', to.name);
+      await tell(scope, bus, r, [to.id], 'You handle this now', r.why, r.status !== 'try');
+      await tell(
+        scope,
+        bus,
+        r,
+        [...asker, r.accepted_by, ...team].filter((p) => p !== to.id),
+        `${to.name} handles it now`,
+        '',
+        false,
+      );
+      break;
+    }
+    case 'solution': {
+      const { role } = requestNotesSchema.parse(JSON.parse(r.dev_notes));
+      await move(
+        r.status as RequestStatus,
+        {
+          dev_notes: JSON.stringify({
+            plan: action.solution,
+            touches: action.touches,
+            risks: action.risks,
+            role,
+            agreed: true,
+          }),
+          // Once accepted, its size is what the approval was about.
+          ...(OPEN_FOR_REVIEW.includes(r.status as RequestStatus) && {
+            size: action.size,
+            sensitive: action.sensitive ? 1 : 0,
+          }),
+          reminded_at: r.reminded_at,
+        },
+        false,
+      );
+      await note('solved');
+      await tell(scope, bus, r, [r.accepted_by, ...team], 'A solution was saved', '', false);
+      break;
+    }
     case 'take':
-      await move(r.status as RequestStatus, { accepted_by: me.id }, false);
+      await move(r.status as RequestStatus, { accepted_by: me.id }, r.status === 'review');
       await note('taken');
       await tell(
         scope,

@@ -1,15 +1,19 @@
 import { ProjectName, projectOption } from '@/components/projects/project-mark';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { MessageSquarePlus, MessagesSquare, Plus } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link, useParams, useNavigate } from 'react-router';
 import { ChatPanel } from '@/components/chat/chat-panel';
 import { EmptyMark } from '@/components/effects/empty-mark';
-import { ProjectSheet } from '@/components/projects/project-sheet';
 import { Button } from '@/components/ui/button';
 import { useConversations, useIsOwner, useWorkProjects } from '@/lib/queries';
 import { Pick } from '@/components/ui/select';
 import { WelcomeChecklist } from '@/components/welcome-checklist';
+
+/** Opened rarely, and large: it loads when it is. */
+const ProjectSheet = lazy(async () => ({
+  default: (await import('@/components/projects/project-sheet')).ProjectSheet,
+}));
 
 /**
  * Before any project exists: chats are about a project's code, so offer to add one right
@@ -47,7 +51,11 @@ function NoProjectYet() {
       <div className="w-full max-w-xl">
         <WelcomeChecklist />
       </div>
-      <ProjectSheet open={creating} onOpenChange={setCreating} project={null} />
+      {creating && (
+        <Suspense fallback={null}>
+          <ProjectSheet open onOpenChange={setCreating} project={null} />
+        </Suspense>
+      )}
     </div>
   );
 }

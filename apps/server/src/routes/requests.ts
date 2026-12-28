@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
@@ -18,14 +17,13 @@ import {
   type WorkRequest,
 } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
+import { sendDrawing } from '../http/drawing.js';
 import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import {
   confirmDraft,
   deleteDraft,
-  draftPage,
-  draftPolicy,
   listDrafts,
   openDraft,
   requestOfWork,
@@ -135,13 +133,7 @@ export async function requestRoutes(
   /** A draft as a page, for the locked frame that shows it (D219). */
   app.get<IdParams>('/api/request-drafts/:id', async (request, reply) => {
     const draft = await openDraft(requireScope(request, db), request.params.id);
-    const nonce = randomBytes(16).toString('base64');
-    return reply
-      .header('Content-Security-Policy', draftPolicy(nonce))
-      .header('X-Frame-Options', 'SAMEORIGIN')
-      .header('Cache-Control', 'private, no-store')
-      .type('text/html; charset=utf-8')
-      .send(draftPage(draft, nonce));
+    return sendDrawing(reply, draft);
   });
 
   app.delete<IdParams>('/api/request-drafts/:id', async (request, reply) => {

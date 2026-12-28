@@ -11,6 +11,7 @@ import {
   projectUpdateSchema,
   referenceAddSchema,
   repoInspectInputSchema,
+  kitStartSchema,
   studySchema,
   studyStartSchema,
   type ChatCommand,
@@ -26,6 +27,7 @@ import {
   type ProjectAgent,
 } from '@worklyn/shared';
 import { requireScope, requireOwner } from '../http/auth-plugin.js';
+import { sendDrawing } from '../http/drawing.js';
 import { parse } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
@@ -36,7 +38,15 @@ import { chatCommands, workflowOptions } from '../services/chat-commands.js';
 import { warmReferences } from '../services/references.js';
 import { addReferenceProject } from '../services/folder-snapshots.js';
 import { audit } from '../services/context.js';
-import { projectKnowledge, startStudy } from '../services/project-knowledge.js';
+import {
+  approveKit,
+  openKit,
+  projectKnowledge,
+  removeKit,
+  startKit,
+  startStudy,
+} from '../services/project-knowledge.js';
+import { KIT_LABELS } from '../services/project-kit.js';
 import { saveStudy } from '../services/project-study.js';
 import { removePicture } from '../services/profile.js';
 import {
@@ -241,6 +251,35 @@ export async function projectRoutes(
     await saveStudy(db, project.id, text);
     await audit(scope, 'project.study_edited', { type: 'project', id: project.id });
     return reply.code(204).send();
+  });
+
+  /* ---------- Its UI kit (D254) ---------- */
+
+  type KitParams = { Params: { id: string; kitId: string } };
+
+  app.post<IdParams>('/api/projects/:id/kits', async (request, reply): Promise<Conversation> => {
+    const input = parse(kitStartSchema, request.body ?? {});
+    const chat = await startKit(requireScope(request, db), bus, request.params.id, input);
+    dispatch();
+    reply.code(201);
+    return chat;
+  });
+
+  app.post<KitParams>('/api/projects/:id/kits/:kitId/approve', async (request, reply) => {
+    await approveKit(requireScope(request, db), request.params.id, request.params.kitId);
+    return reply.code(204).send();
+  });
+
+  app.delete<KitParams>('/api/projects/:id/kits/:kitId', async (request, reply) => {
+    await removeKit(requireScope(request, db), request.params.id, request.params.kitId);
+    return reply.code(204).send();
+  });
+
+  /** The kit as a page, in the same locked frame as a draft (D219). */
+  app.get<KitParams>('/api/projects/:id/kits/:kitId', async (request, reply) => {
+    const { id, kitId } = request.params;
+    const kit = await openKit(requireScope(request, db), id, kitId);
+    return sendDrawing(reply, { title: kit.title, html: KIT_LABELS + kit.html });
   });
 
   /* ---------- Its logo (D249) ---------- */
