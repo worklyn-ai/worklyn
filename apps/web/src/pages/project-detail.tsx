@@ -14,7 +14,7 @@ import {
 import { appWindow } from '@/lib/app-window';
 import { useProjectFolder } from '@/lib/editor';
 import { toast } from 'sonner';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useLocation } from 'react-router';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { MemoryPanel } from '@/components/projects/memory-panel';
 import { ProjectMapView } from '@/components/projects/project-map';
@@ -46,7 +46,11 @@ export function ProjectDetailPage() {
   const projects = useProjects();
   const map = useProjectMap(id);
   const memories = useMemories(id);
-  const [tab, setTab] = useState<'map' | 'look' | 'memory' | 'people'>('map');
+  const { hash } = useLocation();
+  const [tab, setTab] = useState<'map' | 'look' | 'memory' | 'people'>(() =>
+    // From the chat that made its UI kit (D254).
+    hash === '#look' ? 'look' : 'map',
+  );
   const [running, setRunning] = useState(false);
   const [logo, setLogo] = useState(false);
   const project = projects.data?.find((p) => p.id === id);

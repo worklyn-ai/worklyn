@@ -61,6 +61,7 @@ const text = (v: unknown, max = 80) => (typeof v === 'string' ? v.slice(0, max) 
  */
 export function DraftFrame({
   draft,
+  src = `/api/request-drafts/${draft.id}`,
   pointing = false,
   onPick,
   screen,
@@ -69,7 +70,9 @@ export function DraftFrame({
   onView,
   className,
 }: {
-  draft: RequestDraftView;
+  draft: Pick<RequestDraftView, 'id' | 'title' | 'device'>;
+  /** Another drawing than a request's draft: the UI kit (D254). */
+  src?: string;
   /** Clicking says what was clicked, in place of using it. */
   pointing?: boolean;
   onPick?: (picked: Picked) => void;
@@ -250,7 +253,7 @@ export function DraftFrame({
             <iframe
               ref={frame}
               key={draft.id}
-              src={`/api/request-drafts/${draft.id}`}
+              src={src}
               title={`Draft: ${draft.title}`}
               sandbox="allow-scripts"
               referrerPolicy="no-referrer"
@@ -282,7 +285,15 @@ export function DraftFrame({
 }
 
 /** A draft inside a page (D248): on any device, and over the whole window. */
-export function DraftViewer({ draft, className }: { draft: RequestDraftView; className?: string }) {
+export function DraftViewer({
+  draft,
+  src,
+  className,
+}: {
+  draft: Pick<RequestDraftView, 'id' | 'title' | 'device'>;
+  src?: string;
+  className?: string;
+}) {
   const { full, toggle, place } = useWholeWindow();
   const [view, setView] = useState<DraftView>(firstView);
   return place(
@@ -299,7 +310,7 @@ export function DraftViewer({ draft, className }: { draft: RequestDraftView; cla
           {full ? 'Leave full screen' : 'Full screen'}
         </Button>
       </div>
-      <DraftFrame draft={draft} view={view} onView={setView} className="flex-1" />
+      <DraftFrame draft={draft} src={src} view={view} onView={setView} className="flex-1" />
     </div>,
   );
 }

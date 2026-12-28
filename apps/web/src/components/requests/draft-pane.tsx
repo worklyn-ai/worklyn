@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { Check, Loader2, Maximize2, Minimize2, MousePointerClick, Shuffle, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { RequestDraftView } from '@worklyn/shared';
+import { AttachButton, ComposerFiles, useComposerFiles } from '@/components/chat/attachments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
@@ -37,15 +38,17 @@ export function DraftPane({
   const [picked, setPicked] = useState<Picked | null>(null);
   const [screen, setScreen] = useState('');
   const [change, setChange] = useState('');
+  const attach = useComposerFiles();
+  const nothing = !change.trim() && !attach.ready.length;
   const waiting = busy || send.isPending || confirm.isPending;
 
   const pick = useCallback((p: Picked) => {
     setPicked(p);
     setPointing(false);
   }, []);
-  const say = async (content: string) => {
+  const say = async (content: string, attachmentIds: string[] = []) => {
     try {
-      await send.mutateAsync({ id: conversationId, input: { content } });
+      await send.mutateAsync({ id: conversationId, input: { content, attachmentIds } });
       return true;
     } catch (err) {
       toast.error(errorMessage(err));
@@ -53,7 +56,7 @@ export function DraftPane({
     }
   };
   const sendChange = async () => {
-    if (!picked || !change.trim()) return;
+    if (!picked || waiting || attach.uploading || nothing) return;
     const where = [
       picked.label && `“${picked.label}”`,
       picked.screen && `on the screen “${picked.screen}”`,
@@ -61,9 +64,11 @@ export function DraftPane({
       .filter(Boolean)
       .join(' ');
     const version = drafts.length > 1 ? ` (version ${shown.version})` : '';
-    if (await say(`Draft${version}${where && `, ${where}`}: ${change.trim()}`)) {
+    const wish = change.trim() || 'Make it like the picture.';
+    if (await say(`Draft${version}${where && `, ${where}`}: ${wish}`, attach.ready)) {
       setPicked(null);
       setChange('');
+      attach.clear();
     }
   };
   const accept = async () => {
@@ -139,11 +144,23 @@ export function DraftPane({
               e.preventDefault();
               void sendChange();
             }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              attach.add(e.dataTransfer.files);
+            }}
+            onPaste={(e) => {
+              if (!e.clipboardData.files.length) return;
+              e.preventDefault();
+              attach.add(e.clipboardData.files);
+            }}
           >
             <label htmlFor="draft-change" className="truncate text-sm">
               What should change{picked.label ? ` at “${picked.label}”` : ' here'}?
             </label>
-            <div className="flex gap-2">
+            <ComposerFiles files={attach.files} onRemove={attach.remove} />
+            <div className="flex items-center gap-2">
+              <AttachButton onAdd={attach.add} />
               <Input
                 id="draft-change"
                 autoFocus
@@ -151,7 +168,7 @@ export function DraftPane({
                 value={change}
                 onChange={(e) => setChange(e.target.value)}
               />
-              <Button type="submit" disabled={waiting || !change.trim()}>
+              <Button type="submit" disabled={waiting || attach.uploading || nothing}>
                 {send.isPending && <Loader2 className="size-4 animate-spin" />}
                 Send
               </Button>

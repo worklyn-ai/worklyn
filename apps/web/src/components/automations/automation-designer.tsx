@@ -16,6 +16,7 @@ import { DesignComposer } from '@/components/chat/design-composer';
 import { Markdown } from '@/components/chat/markdown';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
+import { blockBeingWritten, readable } from '@/lib/answer-text';
 import { useLiveText } from '@/lib/live-text';
 import {
   useConversation,
@@ -32,8 +33,6 @@ const EXAMPLES = [
   'Each weekday at 9, summarize what changed yesterday',
   'Check the build every hour during the day',
 ];
-
-const withoutDraft = (text: string) => text.replace(/```worklyn-proposal[\s\S]*$/i, '').trim();
 
 function latestDraft(messages: ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -282,8 +281,8 @@ export function DraftCard({
 
 function Drafting({ taskId }: { taskId: string | null }) {
   const live = useLiveText(taskId ?? '');
-  const shown = live ? withoutDraft(live) : '';
-  const drafting = !!live && /```worklyn-proposal/i.test(live);
+  const shown = live ? readable(live) : '';
+  const drafting = !!live && blockBeingWritten(live) === 'proposal';
   return (
     <div className="flex flex-col gap-2">
       {shown && (

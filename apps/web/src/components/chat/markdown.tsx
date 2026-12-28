@@ -113,11 +113,12 @@ export function Markdown({ text }: { text: string }) {
   while (i < lines.length) {
     const line = lines[i]!;
     const key = `b${k++}`;
-    const fence = /^\s*```\s*([\w+#.-]*)\s*$/.exec(line);
+    // More may follow the language: ```js title="a.js". Backticks there mean it is not a block.
+    const fence = /^\s*```+\s*([\w+#.-]*)[^`]*$/.exec(line);
     if (fence) {
       const body: string[] = [];
       i++;
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) body.push(lines[i++]!);
+      while (i < lines.length && !/^\s*```+\s*$/.test(lines[i]!)) body.push(lines[i++]!);
       i++;
       blocks.push(<CodeBlock key={key} lang={fence[1] ?? ''} code={body.join('\n')} />);
       continue;
@@ -210,7 +211,8 @@ export function Markdown({ text }: { text: string }) {
       );
       continue;
     }
-    const para: string[] = [];
+    // Always takes this line, whatever it is: a line nobody takes would be read forever.
+    const para: string[] = [lines[i++]!];
     while (
       i < lines.length &&
       lines[i]!.trim() &&

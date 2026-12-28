@@ -21,6 +21,7 @@ import {
 } from 'electron';
 import {
   aboutServer,
+  afterPageCrash,
   boundsOn,
   inStore,
   isOwn,
@@ -588,6 +589,20 @@ function openWindow(show) {
     if (mainFrame && code !== -3 && isOwn(url, origin))
       showStart(settings.mode === 'team' ? 'offline' : 'stopped');
   });
+  // The page broke or was closed for not answering (D252): the app itself goes on.
+  win.webContents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || quitting) return;
+    const after = afterPageCrash(crashes, Date.now());
+    crashes = after.crashes;
+    if (!origin) return showStart('choose');
+    if (after.next === 'stop') return showStart('broken');
+    const fresh = after.next === 'fresh' && desk;
+    void win
+      .loadURL(`${origin}${desk ? '/desktop' : '/'}${fresh ? '?fresh' : ''}`)
+      .catch(() => undefined);
+  });
+  win.on('unresponsive', () => void askReload());
+  win.on('responsive', () => stuck?.abort());
   win.webContents.on('dom-ready', () => {
     const url = win.webContents.getURL();
     if (!isOwn(url, origin)) return;
@@ -629,6 +644,30 @@ function openWindow(show) {
     void own.stop();
     for (const w of workers.values()) void w.stop();
   });
+}
+
+/** The page doesn't answer: wait for it, or open it again. The question goes when it answers. */
+let crashes = [];
+let stuck = null;
+async function askReload() {
+  if (stuck || !win?.isVisible()) return;
+  stuck = new AbortController();
+  const { response } = await dialog
+    .showMessageBox(win, {
+      type: 'warning',
+      title: 'Worklyn',
+      message: 'This page doesn’t answer.',
+      detail: 'Your agents go on working. Reloading opens the page again.',
+      buttons: ['Reload', 'Wait'],
+      defaultId: 0,
+      cancelId: 1,
+      signal: stuck.signal,
+    })
+    .catch(() => ({ response: 1 }));
+  const answered = stuck.signal.aborted;
+  stuck = null;
+  // A page this busy can't reload itself: it is closed, and opened again above.
+  if (response === 0 && !answered) win?.webContents.forcefullyCrashRenderer();
 }
 
 /** Under the page is the terminal: everything in the page ends above it. One change at a time. */
@@ -775,6 +814,7 @@ function toggleQuick() {
     });
     quick.on('show', () => clearTimeout(quickRest));
     quick.once('ready-to-show', place);
+    quick.webContents.on('render-process-gone', () => dropQuick());
     quick.webContents.on('did-fail-load', (_e, code) => {
       if (code === -3) return;
       dropQuick();

@@ -5,6 +5,7 @@ import { MotionConfig } from 'motion/react';
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import '@fontsource-variable/outfit';
+import { ProblemGuard } from '@/components/problem-guard';
 import { App } from './App';
 import './index.css';
 import { setupToken } from './lib/setup-token';
@@ -22,7 +23,9 @@ createRoot(root).render(
   <StrictMode>
     {/* Honors the OS "reduce motion" setting for every animation. */}
     <MotionConfig reducedMotion="user">
-      <App />
+      <ProblemGuard>
+        <App />
+      </ProblemGuard>
     </MotionConfig>
   </StrictMode>,
 );

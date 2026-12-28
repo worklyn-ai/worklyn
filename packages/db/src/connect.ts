@@ -66,6 +66,8 @@ import { m0062_business_first } from './migrations/0062_business_first.js';
 import { m0063_project_knowledge } from './migrations/0063_project_knowledge.js';
 import { m0064_project_logo } from './migrations/0064_project_logo.js';
 import { m0065_password_resets } from './migrations/0065_password_resets.js';
+import { m0066_request_assign } from './migrations/0066_request_assign.js';
+import { m0067_project_kits } from './migrations/0067_project_kits.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -153,6 +155,8 @@ const MIGRATIONS = {
   '0063_project_knowledge': m0063_project_knowledge,
   '0064_project_logo': m0064_project_logo,
   '0065_password_resets': m0065_password_resets,
+  '0066_request_assign': m0066_request_assign,
+  '0067_project_kits': m0067_project_kits,
 };
 
 const provider: MigrationProvider = {

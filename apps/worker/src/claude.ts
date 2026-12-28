@@ -345,7 +345,7 @@ export function attachedFiles(paths: string[] | undefined): string {
   if (!paths?.length) return '';
   return `
 ## Attached files
-The person attached these files. Read them (images included):
+These files are attached. Read them (images included), unless your instructions say when to open one:
 ${paths.map((f) => `- ${f}`).join('\n')}
 `;
 }

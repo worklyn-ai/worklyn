@@ -14,6 +14,7 @@ import { Route, Routes } from 'react-router';
 import { ArrowLeft, ArrowRight, Columns2, Globe, X } from 'lucide-react';
 import { LayoutGroup } from 'motion/react';
 import { DetailLoading } from '@/components/ui/loading';
+import { ProblemGuard } from '@/components/problem-guard';
 import { useBusinessView } from '@/lib/business-view';
 import { OnDesk } from '@/lib/on-desk';
 import { cn } from '@/lib/utils';
@@ -180,7 +181,9 @@ export function Panes({
                   {/* The same page open twice: each moves its own marks. */}
                   <LayoutGroup id={id}>
                     <OnDesk value>
-                      <Page full={FULL.test(place.path)} />
+                      <ProblemGuard at={place.path}>
+                        <Page full={FULL.test(place.path)} />
+                      </ProblemGuard>
                     </OnDesk>
                   </LayoutGroup>
                 </PlaceRouter>

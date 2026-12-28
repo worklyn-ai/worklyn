@@ -9,6 +9,7 @@ import {
   memberProjectsSchema,
   memberUpdateSchema,
   passwordResetInputSchema,
+  requestAssignInputSchema,
   type CreatedInvite,
   type CreatedPasswordReset,
   type InvitePreview,
@@ -32,6 +33,7 @@ import {
   revokeInvite,
   setBusinessMessages,
   setClientRequests,
+  setRequestAssign,
   setMemberDecides,
   setMemberProjects,
   setMemberRole,
@@ -102,6 +104,14 @@ export async function teamRoutes(
     const scope = requireOwner(request, db);
     await setClientRequests(scope, parse(clientRequestsInputSchema, request.body).first);
     await passUnchecked(scope, bus);
+    bus.publish(scope.orgId, { type: 'team.updated' });
+    return getTeam(scope);
+  });
+
+  /** Who handles a new request (D253). */
+  app.put('/api/team/request-assign', async (request): Promise<Team> => {
+    const scope = requireOwner(request, db);
+    await setRequestAssign(scope, parse(requestAssignInputSchema, request.body).assign);
     bus.publish(scope.orgId, { type: 'team.updated' });
     return getTeam(scope);
   });

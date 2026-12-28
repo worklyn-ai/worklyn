@@ -33,7 +33,9 @@ import { skillCommand } from './skill-sessions.js';
 import { ACTIVE_EXECUTION, createTask, getTask, queueAttempt, setTaskAi } from './tasks.js';
 import { listSpecialists } from './agents.js';
 import { discussContext } from './request-people.js';
-import { startInChat, type Make } from './requests.js';
+import { actOnRequest, getRequest, startInChat, type Make } from './requests.js';
+import type { ReadProjectFile } from './drawing-assets.js';
+import { KIT_LOST, KIT_MADE, extractKit, saveKit } from './project-kit.js';
 import { extractStudy, saveStudy } from './project-study.js';
 import { draftsOfChat, dropDrafts, extractDraft, saveDraft } from './request-drafts.js';
 import { assertMayAsk, requestContext, withoutDevNotes } from './request-chat.js';
@@ -219,7 +221,8 @@ const toConversation = (
     r.purpose === 'agent' ||
     r.purpose === 'automation' ||
     r.purpose === 'request' ||
-    r.purpose === 'study'
+    r.purpose === 'study' ||
+    r.purpose === 'kit'
       ? r.purpose
       : 'chat',
 });
@@ -302,7 +305,9 @@ export async function createConversation(
             ? 'New automation'
             : purpose === 'study'
               ? 'Getting to know the project'
-              : 'New chat'),
+              : purpose === 'kit'
+                ? 'The UI kit'
+                : 'New chat'),
       purpose,
       created_by: scope.actor.id,
       created_at: now,
@@ -568,7 +573,7 @@ export async function sendMessage(
   // Drafting an agent (D100) or an automation (D110): always an answer with the updated draft.
   const designing = conv.purpose === 'agent' || conv.purpose === 'automation';
   const asking = conv.purpose === 'request';
-  const studying = conv.purpose === 'study';
+  const studying = conv.purpose === 'study' || conv.purpose === 'kit';
   if (designing || studying) input = { ...input, mode: 'ask' };
   // Asking for work (D218) only talks: the Manager answers, with the chat's AI (D243).
   if (asking) {
@@ -683,7 +688,13 @@ ${context ? `${context}(From a chat in Worklyn.)` : ''}`.trim(),
 }
 
 /** A chat reply finished: store the answer (and any proposal) on its message. */
-export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, taskId: string) {
+export async function handleChatSettled(
+  db: Kysely<Database>,
+  bus: LiveBus,
+  taskId: string,
+  /** For the logo and fonts of a UI kit (D254). */
+  readFile: ReadProjectFile = async () => null,
+) {
   const msg = await db
     .selectFrom('messages')
     .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
@@ -717,6 +728,12 @@ export async function handleChatSettled(db: Kysely<Database>, bus: LiveBus, task
       const { shown, study } = extractStudy(answer);
       answer = shown;
       if (study) await saveStudy(db, msg.project_id, study);
+    }
+    // The kit is shown on the project's page, not as code in the chat (D254).
+    if (purpose === 'kit') {
+      const { shown, kit, lost } = extractKit(answer);
+      if (kit) await saveKit(db, msg.conversation_id, kit, readFile);
+      answer = [shown, kit ? KIT_MADE : lost && KIT_LOST].filter(Boolean).join('\n\n');
     }
     // A request's chat may draw a draft (D219); it is kept beside the message, not in it.
     const { rest, draft } =
@@ -790,6 +807,12 @@ export async function acceptProposal(
   if (proposal.kind === 'request' || proposal.kind === 'split' || proposal.kind === 'existing') {
     throw new HttpError(400, 'validation_error', 'Send the request to the developers instead');
   }
+  if (proposal.kind === 'solution' || proposal.kind === 'question') {
+    if (!conv.request_id) {
+      throw new HttpError(400, 'validation_error', 'This chat is not about a request');
+    }
+    return keepForRequest(scope, bus, conversationId, messageId, conv.request_id, proposal);
+  }
   if (proposal.kind === 'choices') {
     throw new HttpError(400, 'validation_error', 'Pick one of the options to answer the question');
   }
@@ -857,6 +880,43 @@ export async function acceptProposal(
     { type: 'conversation', id: conversationId },
     result,
   );
+  bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
+  return getConversation(scope, conversationId);
+}
+
+/** What a developer and the AI found in a chat about a request goes to the request (D253). */
+async function keepForRequest(
+  scope: Scope,
+  bus: LiveBus,
+  conversationId: string,
+  messageId: string,
+  requestId: string,
+  proposal: Extract<ChatProposal, { kind: 'solution' | 'question' }>,
+): Promise<ConversationDetail> {
+  if (proposal.kind === 'solution') {
+    const { solution, touches, risks, size, sensitive } = proposal;
+    const action = { do: 'solution', solution, touches, risks, size, sensitive } as const;
+    await actOnRequest(scope, bus, requestId, action);
+  } else {
+    const { can } = await getRequest(scope, requestId);
+    // Once it is accepted nothing waits for the answer: it is a message like any other.
+    await actOnRequest(
+      scope,
+      bus,
+      requestId,
+      can.review || can.check
+        ? { do: 'ask', text: proposal.text }
+        : { do: 'say', text: proposal.text, attachmentIds: [], internal: false },
+    );
+  }
+  await scope.db
+    .updateTable('messages')
+    .set({
+      proposal: JSON.stringify(proposal),
+      proposal_result: JSON.stringify({ goalId: null, taskIds: [], requestId }),
+    })
+    .where('id', '=', messageId)
+    .execute();
   bus.publish(scope.orgId, { type: 'chat.updated', conversationId });
   return getConversation(scope, conversationId);
 }

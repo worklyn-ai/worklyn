@@ -26,6 +26,7 @@ import { discussContext, languageLine } from './services/request-people.js';
 import { handleChatSettled } from './services/chat.js';
 import { draftForChat, draftForWork, draftPage, extractDraft } from './services/request-drafts.js';
 import { requestContext, withoutBlock } from './services/request-chat.js';
+import { remindWaiting, workingDayBefore } from './services/request-assign.js';
 import { freeNumber } from './services/requests.js';
 import { createTestApp, sessionCookie, setupOwnerSession, type TestApp } from './test-utils.js';
 
@@ -2040,6 +2041,207 @@ describe('requests', () => {
     }
     expect(await inbox(cat.cookie)).toEqual([]);
     expect((await acted(owner, r.id, team([]))).team.map((p) => p.name)).toEqual(['Ben']);
+  });
+
+  it('suggests who handles it, and lets a lead give it to anyone who can open it (D253)', async () => {
+    const mina = await join('business', 'Mina');
+    const ann = await join('member', 'Ann');
+    const ben = await join('member', 'Ben');
+    const out = await join('member', 'Out', [hidden.id]);
+    const first = await send(mina.cookie);
+    const seen = await get<Request>(`/api/requests/${first.id}`, owner);
+    // Nobody has anything yet: members before the owner, and only who can open the project.
+    expect(seen.dev!.candidates.map((c) => c.person.name)).toEqual(['Ann', 'Ben', 'Owner']);
+    expect(seen.dev!.suggested).toBe(ann.id);
+    // Who can't give it isn't told how much everyone has to do.
+    expect((await get<Request>(`/api/requests/${first.id}`, ann.cookie)).dev).toMatchObject({
+      candidates: [],
+      suggested: null,
+    });
+
+    for (const wrong of [mina.id, out.id, 'nobody']) {
+      expect((await act(owner, first.id, accept({ handlerId: wrong }))).statusCode).toBe(400);
+    }
+    // Given to someone else it is accepted, and they start it: on their machine.
+    const given = await acted(owner, first.id, accept({ handlerId: ann.id, start: 'goal' }));
+    expect(given).toMatchObject({
+      status: 'accepted',
+      handler: { id: ann.id },
+      dev: { goalId: null },
+    });
+    expect(await inbox(ann.cookie)).toContain(`You handle this, and can start it: ${DRAFT.title}`);
+    const anns = await get<Request>(`/api/requests/${first.id}`, ann.cookie);
+    expect(anns.can).toMatchObject({ start: true, team: true, give: false, take: false });
+    expect((await act(ann.cookie, first.id, { do: 'give', userId: ben.id })).statusCode).toBe(409);
+    expect((await acted(ann.cookie, first.id, { do: 'start', as: 'task' })).status).toBe(
+      'building',
+    );
+
+    // Ann has one now, so Ben is next; not in the way when it is known who built it before.
+    const second = await send(mina.cookie);
+    const next = await get<Request>(`/api/requests/${second.id}`, owner);
+    expect(next.dev!.suggested).toBe(ben.id);
+    expect(next.dev!.candidates.at(-1)).toMatchObject({ person: { name: 'Ann' }, open: 1 });
+    await t.handle.db
+      .updateTable('requests')
+      .set({ status: 'done' })
+      .where('id', '=', first.id)
+      .execute();
+    const fix = (
+      await call('POST', `/api/requests/${first.id}/follow-ups`, mina.cookie, {
+        kind: 'bug',
+        text: 'It is slow',
+      })
+    ).json() as Request;
+    expect((await get<Request>(`/api/requests/${fix.id}`, owner)).dev!.candidates[0]).toMatchObject(
+      {
+        person: { id: ann.id },
+        before: first.number,
+        last: first.number,
+      },
+    );
+
+    // A lead gives a new one to Ben before anyone decided: Ben decides about this one only.
+    expect((await act(ben.cookie, second.id, accept())).statusCode).toBe(409);
+    const bens = await acted(owner, second.id, { do: 'give', userId: ben.id });
+    expect(bens).toMatchObject({ status: 'review', handler: { id: ben.id }, needsYou: false });
+    expect(bens.events.at(-1)).toMatchObject({ kind: 'assigned', text: 'Ben' });
+    expect(await inbox(mina.cookie)).toContain(`Ben handles it now: ${DRAFT.title}`);
+    expect((await get<Request>(`/api/requests/${second.id}`, ben.cookie)).needsYou).toBe(true);
+    expect((await act(ben.cookie, second.id, accept({ handlerId: ann.id }))).statusCode).toBe(403);
+    expect((await acted(ben.cookie, second.id, accept())).handler?.id).toBe(ben.id);
+    expect((await act(ben.cookie, fix.id, accept())).statusCode).toBe(409);
+  });
+
+  it('never lets who accepted it approve it too, whoever handles it (D253)', async () => {
+    const mina = await join('business', 'Mina');
+    const lee = await join('business', 'Lee');
+    const ann = await join('member', 'Ann');
+    await decides(lee.id);
+    const r = await send(mina.cookie);
+    const waits = await acted(owner, r.id, accept({ size: 'L', handlerId: ann.id }));
+    expect(waits).toMatchObject({ status: 'approval', can: { approve: false } });
+    expect((await act(owner, r.id, { do: 'approve' })).statusCode).toBe(409);
+    expect((await act(ann.cookie, r.id, { do: 'approve' })).statusCode).toBe(409);
+    await acted(lee.cookie, r.id, { do: 'approve' });
+    expect(await inbox(ann.cookie)).toContain(`Approved, you can start: ${DRAFT.title}`);
+  });
+
+  it('gives new requests to someone by itself, when the owner wants that (D253)', async () => {
+    const mina = await join('business', 'Mina');
+    const ann = await join('member', 'Ann');
+    const ben = await join('member', 'Ben');
+    const assign = (cookie: string, to: string) =>
+      call('PUT', '/api/team/request-assign', cookie, { assign: to });
+    expect((await assign(ann.cookie, 'auto')).statusCode).toBe(403);
+    expect((await assign(owner, 'x')).statusCode).toBe(400);
+    expect(((await assign(owner, 'auto')).json() as Team).requestAssign).toBe('auto');
+    const [one, two] = [await send(mina.cookie), await send(mina.cookie)];
+    expect([one.handler?.name, two.handler?.name]).toEqual(['Ann', 'Ben']);
+    expect(one).toMatchObject({ status: 'review' });
+    expect(one.events.at(-1)).toMatchObject({ kind: 'assigned', by: null, text: 'Ann' });
+    expect(await inbox(ann.cookie)).toEqual([`New request: ${DRAFT.title}`]);
+    expect((await acted(ben.cookie, two.id, accept())).handler?.id).toBe(ben.id);
+
+    await assign(owner, 'anyone');
+    const three = await send(mina.cookie);
+    expect(three.handler).toBeNull();
+    expect((await get<Request>(`/api/requests/${three.id}`, owner)).dev!.suggested).toBeNull();
+  });
+
+  it('tells the owners once when nobody answers for a working day (D253)', async () => {
+    // Monday morning: a working day before is Friday morning.
+    const monday = new Date(2027, 0, 11, 9);
+    expect(workingDayBefore(monday)).toEqual(new Date(2027, 0, 8, 9));
+    const mina = await join('business', 'Mina');
+    const ann = await join('member', 'Ann');
+    const r = await send(mina.cookie);
+    const remind = (now?: Date) => remindWaiting(t.handle.db, new LiveBus(), now);
+    const old = () =>
+      t.handle.db
+        .updateTable('requests')
+        .set({ updated_at: new Date(2027, 0, 8, 8).toISOString() })
+        .where('id', '=', r.id)
+        .execute();
+    expect(await remind()).toBe(0);
+    await old();
+    expect(await remind(monday)).toBe(1);
+    expect(await remind(monday)).toBe(0);
+    const title = `Nobody answered yet: ${DRAFT.title}`;
+    expect(await inbox(owner)).toContain(title);
+    expect(await inbox(ann.cookie)).not.toContain(title);
+    // Given to someone who doesn't answer either: once more.
+    await acted(owner, r.id, { do: 'give', userId: ann.id });
+    await old();
+    expect(await remind(monday)).toBe(1);
+    await acted(ann.cookie, r.id, accept());
+    await old();
+    expect(await remind(monday)).toBe(0);
+  });
+
+  it('keeps what a developer and the AI found with the request (D253)', async () => {
+    const mina = await join('business', 'Mina');
+    const ann = await join('member', 'Ann');
+    const r = await send(mina.cookie);
+    const chatOf = async (as: string) =>
+      ((await call('POST', `/api/requests/${r.id}/discuss`, as, {})).json() as Conversation).id;
+    const keep = async (as: string, id: string, proposal: object) => {
+      const { message } = await talk(
+        as,
+        `So:\n\`\`\`worklyn-proposal\n${JSON.stringify(proposal)}\n\`\`\``,
+        id,
+      );
+      expect(message.proposal).not.toBeNull();
+      const url = `/api/conversations/${id}/messages/${message.id}/accept`;
+      return { url, res: await call('POST', url, as, { proposal }) };
+    };
+    const solution = {
+      kind: 'solution',
+      solution: 'Search the archive table too',
+      touches: 'src/archive.ts',
+      risks: 'Slow at first',
+      size: 'S',
+      sensitive: false,
+    };
+    // Who doesn't decide about it can talk, not write into it.
+    expect((await keep(ann.cookie, await chatOf(ann.cookie), solution)).res.statusCode).toBe(409);
+    const chat = await chatOf(owner);
+    const { url, res } = await keep(owner, chat, solution);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await call('POST', url, owner, { proposal: solution })).statusCode).toBe(409);
+    const now = await get<Request>(`/api/requests/${r.id}`, owner);
+    expect(now).toMatchObject({
+      status: 'review',
+      size: 'S',
+      dev: { plan: solution.solution, touches: solution.touches, agreed: true },
+    });
+    expect(now.events.at(-1)).toMatchObject({ kind: 'solved' });
+    const minas = await call('GET', `/api/requests/${r.id}`, mina.cookie);
+    expect(minas.body).not.toContain('archive');
+    expect(minas.body).not.toContain('solved');
+
+    // A question from the chat waits for an answer; once accepted it is a message.
+    const question = { kind: 'question', text: 'Also cancelled orders?' };
+    expect((await keep(owner, chat, question)).res.statusCode).toBe(200);
+    expect((await get<Request>(`/api/requests/${r.id}`, mina.cookie)).can.answer).toBe(true);
+    await acted(mina.cookie, r.id, { do: 'answer', text: 'Yes' });
+    // Sent again from its chat, it keeps the developer's solution, not the AI's first look.
+    await send(mina.cookie, {}, r.conversationId!);
+    const built = await acted(owner, r.id, accept({ size: 'S', start: 'task' }));
+    const task = await get<Task>(`/api/tasks/${built.dev!.taskId}`, owner);
+    expect(task.description).toContain('build it this way');
+    expect(task.description).toContain(solution.solution);
+    expect(task.description).not.toContain('Add an index');
+    expect((await keep(owner, chat, question)).res.statusCode).toBe(200);
+    expect(await get<Request>(`/api/requests/${r.id}`, owner)).toMatchObject({
+      status: 'building',
+    });
+
+    // Any other chat has no request to keep it with.
+    const other = (
+      await call('POST', '/api/conversations', owner, { projectId: shop.id })
+    ).json() as Conversation;
+    expect((await keep(owner, other.id, solution)).res.statusCode).toBe(400);
   });
 
   it('keeps open requests on the list, and settles what an earlier version asked', async () => {

@@ -3,11 +3,13 @@ import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
   isBuilder,
+  requestAssignSchema,
   type ClientRequests,
   type CreatedInvite,
   type InviteAcceptInput,
   type InvitePreview,
   type PendingInvite,
+  type RequestAssign,
   type Team,
   type UserRole,
 } from '@worklyn/shared';
@@ -64,6 +66,16 @@ export async function setClientRequests(scope: Scope, first: ClientRequests): Pr
   await audit(scope, 'team.client_requests', { type: 'organization', id: scope.orgId }, { first });
 }
 
+/** How a new request finds who handles it (D253). */
+export async function setRequestAssign(scope: Scope, assign: RequestAssign): Promise<void> {
+  await scope.db
+    .updateTable('organizations')
+    .set({ request_assign: assign })
+    .where('id', '=', scope.orgId)
+    .execute();
+  await audit(scope, 'team.request_assign', { type: 'organization', id: scope.orgId }, { assign });
+}
+
 export async function getTeam(scope: Scope): Promise<Team> {
   // Which projects someone opens is told about those the asker can open too (D217).
   const seen = (ids: string[] | null) =>
@@ -113,12 +125,13 @@ export async function getTeam(scope: Scope): Promise<Team> {
     .execute();
   const org = await scope.db
     .selectFrom('organizations')
-    .select(['business_messages', 'client_requests'])
+    .select(['business_messages', 'client_requests', 'request_assign'])
     .where('id', '=', scope.orgId)
     .executeTakeFirstOrThrow();
   return {
     businessMessages: org.business_messages,
     clientRequests: org.client_requests === 'business' ? 'business' : 'developers',
+    requestAssign: requestAssignSchema.catch('suggest').parse(org.request_assign),
     members: members.map((m) => ({
       id: m.id,
       name: m.name,

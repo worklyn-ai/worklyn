@@ -39,13 +39,14 @@ import {
 import { AiLogo } from '@/components/ai/ai-logo';
 import { DeleteRequest, EditRequest } from '@/components/requests/request-edit';
 import { RequestMessage } from '@/components/requests/request-message';
+import { GiveButton } from '@/components/requests/request-handler';
+import { SizePick } from '@/components/requests/request-size';
 import { Crew, JoinButton, TeamPicker } from '@/components/requests/request-together';
 import { ClientMark, Due, Person, Progress } from '@/components/requests/request-people';
 import { RelativeTime } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DayInput } from '@/components/ui/day-input';
-import { InfoTip } from '@/components/ui/info-tip';
 import { ListLoading } from '@/components/ui/loading';
 import { Pick } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -56,6 +57,7 @@ import { setBusinessView, useBusinessView, useIsClient } from '@/lib/business-vi
 import { readDraft, writeDraft } from '@/lib/drafts';
 import { formatDay, formatMoment } from '@/lib/due';
 import { useConversations, useMe } from '@/lib/queries';
+import { firstName, whyThem } from '@/lib/request-handler';
 import { useActOnRequest, useDiscussRequest, useRequest } from '@/lib/requests';
 import { cn } from '@/lib/utils';
 
@@ -78,6 +80,8 @@ const SAID: Record<RequestEvent['kind'], string> = {
   said: 'wrote',
   date: 'changed the deadline',
   taken: 'handles it now',
+  assigned: 'gave it to',
+  solved: 'saved the solution',
   joined: 'needs this too',
   handed: 'doesn’t need it any more. It goes on for',
   team: 'asked for help from',
@@ -86,6 +90,7 @@ const SAID: Record<RequestEvent['kind'], string> = {
 
 /** What happened by itself: nobody's name belongs before it. */
 const BY_ITSELF: RequestEvent['kind'][] = ['finished', 'needs_approval'];
+const itself = (e: RequestEvent) => BY_ITSELF.includes(e.kind) || (e.kind === 'assigned' && !e.by);
 
 type Act = (action: RequestActionInput, done?: string) => void;
 type Say = 'ask' | 'later' | 'decline' | 'ready' | 'answer' | 'change' | 'say';
@@ -95,7 +100,7 @@ const WITH_FILES: Say[] = ['ready', 'change', 'say'];
 const SAY: Record<Say, { label: string; placeholder: string; send: string; done: string }> = {
   ask: {
     label: 'Your question',
-    placeholder: 'What do you need to know?',
+    placeholder: 'What do you need to know? The request waits for the answer',
     send: 'Ask',
     done: 'Question sent',
   },
@@ -126,7 +131,7 @@ const SAY: Record<Say, { label: string; placeholder: string; send: string; done:
   },
   say: {
     label: 'Write a message',
-    placeholder: 'Everyone who can open this request reads it',
+    placeholder: 'A message to everyone on this request. Nothing waits for an answer',
     send: 'Send',
     done: 'Sent',
   },
@@ -368,10 +373,26 @@ function Review({ r, act, busy, say }: PartProps) {
   const [size, setSize] = useState<RequestSize>(r.size);
   const [sensitive, setSensitive] = useState(r.sensitive);
   const [how, setHow] = useState<How | null>(null);
+  // Someone is filled in already (D253): who it was given to, else who is suggested, else me.
+  const me = useMe().data?.user.id ?? '';
+  const people = r.dev?.candidates ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const known = (id: string | null | undefined) => people.find((c) => c.person.id === id);
+  const chosen = known(picked) ?? known(r.handler?.id) ?? known(r.dev?.suggested) ?? known(me);
+  const handler = chosen?.person.id ?? me;
+  const other = handler !== me && chosen ? firstName(chosen.person.name) : null;
   const build = how ?? (size === 'S' ? 'task' : 'goal');
   const big = size === 'L' || sensitive;
   return (
-    <Panel title={r.status === 'review' || r.can.check ? 'Review it' : 'Take it after all?'}>
+    <Panel
+      title={
+        r.status === 'question'
+          ? `Waiting for an answer from ${firstName(r.by?.name)}`
+          : r.status === 'review' || r.can.check
+            ? 'Review it'
+            : 'Take it after all?'
+      }
+    >
       {r.can.check && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
           Business checks this first. You can pass it on, or decide now.
@@ -386,58 +407,63 @@ function Review({ r, act, busy, say }: PartProps) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground">Size</span>
-          <div role="radiogroup" aria-label="Size" className="flex rounded-lg border p-0.5">
-            {(['S', 'M', 'L'] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="radio"
-                aria-checked={size === s}
-                onClick={() => setSize(s)}
-                className={cn(
-                  'rounded-md px-2.5 py-1 text-xs transition-colors',
-                  size === s ? 'bg-accent text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                {SIZE_LABEL[s]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <span className="flex items-center gap-2">
-          <Switch id="sensitive" checked={sensitive} onCheckedChange={setSensitive} />
-          <label htmlFor="sensitive">Sensitive</label>
-          <InfoTip about="sensitive requests">
-            Payments, personal data, sign-in or legal rules. Large or sensitive requests wait for
-            someone who may approve them.
-          </InfoTip>
-        </span>
-        <HowPick value={build} onChange={setHow} />
+        <SizePick size={size} sensitive={sensitive} onSize={setSize} onSensitive={setSensitive} />
+        {!other && <HowPick value={build} onChange={setHow} />}
       </div>
+      {people.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <span className="text-muted-foreground">Handled by</span>
+          <Pick
+            size="sm"
+            aria-label="Handled by"
+            value={handler}
+            onChange={setPicked}
+            options={people.map((c) => ({
+              value: c.person.id,
+              label: c.person.id === me ? `${c.person.name} (you)` : c.person.name,
+            }))}
+            className="h-8 w-auto text-xs"
+          />
+          {chosen && (
+            <span className="text-xs text-muted-foreground">
+              {handler === r.dev?.suggested && 'Suggested: '}
+              {whyThem(chosen)}
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           disabled={busy}
-          onClick={() => act({ do: 'accept', size, sensitive, start: build })}
+          onClick={() =>
+            act(
+              { do: 'accept', size, sensitive, start: other ? null : build, handlerId: handler },
+              other && !big ? `Accepted. ${other} can start it` : undefined,
+            )
+          }
         >
           {busy && <Loader2 className="size-3.5 animate-spin" />}
-          {big ? 'Accept' : 'Accept and build'}
+          {other ? `Accept for ${other}` : big ? 'Accept' : 'Accept and build'}
         </Button>
-        {!big && (
+        {!big && !other && (
           <Button
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => act({ do: 'accept', size, sensitive, start: null })}
+            onClick={() => act({ do: 'accept', size, sensitive, start: null, handlerId: handler })}
           >
             Accept, build later
           </Button>
         )}
         <Discuss r={r} />
-        <Button size="sm" variant="outline" onClick={() => say('ask')}>
-          Ask a question
+        <Button
+          size="sm"
+          variant="outline"
+          title="The request waits for the answer"
+          onClick={() => say('ask')}
+        >
+          Ask {firstName(r.by?.name)}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => say('later')}>
           Later
@@ -448,7 +474,9 @@ function Review({ r, act, busy, say }: PartProps) {
       </div>
       {big && (
         <p className="text-xs text-muted-foreground">
-          It starts after an approval, or at once when you are the one who approves.
+          {other
+            ? `${other} can start it after an approval.`
+            : 'It starts after an approval, or at once when you are the one who approves.'}
         </p>
       )}
     </Panel>
@@ -790,28 +818,16 @@ function Deadline({ r }: { r: Request }) {
 }
 
 function Handler({ r, business }: { r: Request; business: boolean }) {
-  const doIt = useActOnRequest(r.id);
   return (
     <>
-      {r.handler ? <Crew r={r} /> : <span className="text-muted-foreground">Nobody yet</span>}
-      {r.can.take && !business && (
-        <button
-          type="button"
-          className={quiet}
-          disabled={doIt.isPending}
-          onClick={() =>
-            doIt.mutate(
-              { do: 'take' },
-              {
-                onSuccess: () => toast.success('You handle it now'),
-                onError: (err) => toast.error(errorMessage(err)),
-              },
-            )
-          }
-        >
-          Take over
-        </button>
+      {r.handler ? (
+        <Crew r={r} />
+      ) : (
+        <span className="text-muted-foreground">
+          {business && r.status === 'review' ? 'A developer takes it soon' : 'Nobody yet'}
+        </span>
       )}
+      {!business && <GiveButton r={r} />}
       {!business && <TeamPicker r={r} />}
     </>
   );
@@ -869,8 +885,8 @@ function DevNotes({ r }: { r: Request }) {
   if (!d) return null;
   const notes = (
     [
+      ...(d.agreed ? [] : [['Plan', d.plan] as const]),
       ['Touches', d.touches],
-      ['Plan', d.plan],
       ['Watch out', d.risks],
     ] as const
   ).filter(([, text]) => text);
@@ -905,6 +921,14 @@ function DevNotes({ r }: { r: Request }) {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {d.agreed && (
+        <div className="mt-4">
+          <h3 className="text-xs text-muted-foreground">The solution, for whoever builds it</h3>
+          <div className="mt-1 [overflow-wrap:anywhere]">
+            <Markdown text={d.plan} />
+          </div>
         </div>
       )}
       <dl className="mt-4 flex flex-col gap-3">
@@ -991,7 +1015,7 @@ function Conversation({ r }: { r: Request }) {
             {i < events.length - 1 && (
               <span className="absolute top-9 bottom-1 left-[15.5px] w-px bg-border" />
             )}
-            {BY_ITSELF.includes(e.kind) ? (
+            {itself(e) ? (
               <span className="grid size-8 shrink-0 place-items-center">
                 <span className="size-2 rounded-full bg-muted-foreground/40" />
               </span>
@@ -1004,8 +1028,12 @@ function Conversation({ r }: { r: Request }) {
             )}
             <div className="min-w-0 flex-1 pt-1.5">
               <p>
-                {BY_ITSELF.includes(e.kind) ? (
-                  SAID[e.kind]
+                {itself(e) ? (
+                  e.kind === 'assigned' ? (
+                    'Given to'
+                  ) : (
+                    SAID[e.kind]
+                  )
                 ) : (
                   <>
                     <span className="font-medium">{e.by?.name ?? 'Former member'}</span>

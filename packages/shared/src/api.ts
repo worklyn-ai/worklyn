@@ -1,4 +1,5 @@
 import { brandSchema } from './look.js';
+import { requestAssignSchema } from './requests.js';
 import { z } from 'zod';
 import { signInSchema } from './protocol.js';
 import { BRANCH } from './git.js';
@@ -300,6 +301,8 @@ export const teamSchema = z.object({
   /** Messages each Business person may send the AI in 24 hours (D223); null: no limit. */
   businessMessages: z.number().int().nullable(),
   clientRequests: clientRequestsSchema,
+  /** Who handles a new request (D253). */
+  requestAssign: requestAssignSchema,
 });
 export type Team = z.infer<typeof teamSchema>;
 

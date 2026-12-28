@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aboutServer,
+  afterPageCrash,
   afterCrash,
   boundsOn,
   goodNode,
@@ -139,5 +140,19 @@ describe('a forgotten password (D250)', () => {
     expect(resetProblem({ kind: 'not_you' })).toContain('Nothing was changed');
     expect(resetProblem({ kind: 'cannot_ask' })).toContain('reset-password');
     expect(resetProblem(null)).toContain('did not work');
+  });
+});
+
+describe('a page that broke (D252)', () => {
+  it('opens again, then without its tabs, then stops trying', () => {
+    let crashes = [];
+    const at = (now) => {
+      const after = afterPageCrash(crashes, now);
+      crashes = after.crashes;
+      return after.next;
+    };
+    expect([at(1000), at(5000), at(9000), at(12000)]).toEqual(['again', 'fresh', 'stop', 'stop']);
+    // Later it is a new problem.
+    expect(at(100_000)).toBe('again');
   });
 });

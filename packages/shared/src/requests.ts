@@ -60,6 +60,31 @@ export const requestNotesSchema = z.object({
 });
 export type RequestNotes = z.infer<typeof requestNotesSchema>;
 
+/** The notes as kept with a request: the AI's first look, or what a developer saved (D253). */
+export const keptNotesSchema = requestNotesSchema.extend({ agreed: z.boolean().default(false) });
+
+/** How a new request finds who handles it (D253). */
+export const requestAssignSchema = z.enum([
+  /** Worklyn names someone; whoever accepts it confirms or picks another. */
+  'suggest',
+  /** Worklyn gives it to them at once. */
+  'auto',
+  /** Whoever accepts it. */
+  'anyone',
+]);
+export type RequestAssign = z.infer<typeof requestAssignSchema>;
+export const requestAssignInputSchema = z.object({ assign: requestAssignSchema });
+
+/** Found in a developer's chat about a request (D253); saved only when they press the button. */
+export const requestSolutionSchema = z.object({
+  solution: z.string().trim().min(1, 'Write the solution').max(4_000),
+  touches: line(2_000).default(''),
+  risks: line(2_000).default(''),
+  size: requestSizeSchema.catch('M'),
+  sensitive: z.boolean().catch(false),
+});
+export type RequestSolution = z.infer<typeof requestSolutionSchema>;
+
 const NO_NOTES: RequestNotes = { touches: '', plan: '', risks: '', role: 'backend' };
 
 export const requestDraftSchema = requestTextSchema.extend({
@@ -89,6 +114,8 @@ export type DraftDevice = z.infer<typeof draftDeviceSchema>;
 export const draftHeadSchema = z.object({
   title: line(80).pipe(z.string().min(1)),
   device: draftDeviceSchema.catch('page'),
+  /** The UI kit it is made from (D254): the name of its file. */
+  kit: line(120).nullish().catch(null),
 });
 
 export const requestDraftViewSchema = z.object({
@@ -114,6 +141,18 @@ const requestPersonSchema = z.object({
 });
 export type RequestPerson = z.infer<typeof requestPersonSchema>;
 
+/** Someone who could handle it, and why (D253). */
+const requestCandidateSchema = z.object({
+  person: requestPersonSchema,
+  /** Open requests they handle. */
+  open: z.number().int(),
+  /** The request this follows, when they handled it. */
+  before: z.number().int().nullable(),
+  /** The newest one they finished in this project. */
+  last: z.number().int().nullable(),
+});
+export type RequestCandidate = z.infer<typeof requestCandidateSchema>;
+
 export const requestEventSchema = z.object({
   id: z.string(),
   kind: z.enum([
@@ -137,6 +176,10 @@ export const requestEventSchema = z.object({
     /** Another deadline, or another developer (D220). */
     'date',
     'taken',
+    /** Given to someone, by a person or by Worklyn (D253). */
+    'assigned',
+    /** A developer saved how it is built (D253); only developers see it. */
+    'solved',
     /** Someone else needs it too, or asks for it now that the first person doesn't (D221). */
     'joined',
     'handed',
@@ -182,6 +225,10 @@ export const requestRightsSchema = z.object({
   date: z.boolean(),
   /** Handle it in place of someone else. */
   take: z.boolean(),
+  /** Give it to someone (D253). */
+  give: z.boolean(),
+  /** Save how it is built (D253). */
+  solve: z.boolean(),
   /** Say "I need this too", or take that back. */
   join: z.boolean(),
   /** Choose who helps. */
@@ -271,7 +318,7 @@ export const requestSchema = requestSummarySchema.extend({
   later: z.array(requestLinkSchema),
   can: requestRightsSchema,
   /** For developers only; null for everyone else. */
-  dev: requestNotesSchema
+  dev: keptNotesSchema
     .extend({
       goalId: z.string().nullable(),
       taskId: z.string().nullable(),
@@ -291,6 +338,9 @@ export const requestSchema = requestSummarySchema.extend({
       /** Who was asked to help, and who can be. */
       helpers: z.array(z.string()),
       mates: z.array(requestPersonSchema),
+      /** Who could handle it, the best first, for whoever may give it (D253). */
+      candidates: z.array(requestCandidateSchema),
+      suggested: z.string().nullable(),
       reports: z.array(z.object({ title: z.string(), text: z.string() })),
     })
     .nullable(),
@@ -347,6 +397,8 @@ export const requestActionSchema = z.discriminatedUnion('do', [
     sensitive: z.boolean(),
     /** Start now, when no approval is needed; null: only accept it. */
     start: how.nullable(),
+    /** Who handles it (D253), who then starts it too; left out: whoever accepts it. */
+    handlerId: z.string().min(1).max(64).optional(),
   }),
   /** To the developers, with a word for them when it helps (D230). */
   z.object({ do: z.literal('pass'), text: z.string().trim().max(4_000).default('') }),
@@ -362,6 +414,8 @@ export const requestActionSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('withdraw') }),
   z.object({ do: z.literal('date'), dueOn: daySchema.nullable() }),
   z.object({ do: z.literal('take') }),
+  z.object({ do: z.literal('give'), userId: z.string().min(1).max(64) }),
+  requestSolutionSchema.extend({ do: z.literal('solution') }),
   /** Everyone who helps: replaces who did. */
   z.object({ do: z.literal('team'), userIds: z.array(z.string().max(64)).max(20) }),
   z.object({ do: z.literal('join') }),

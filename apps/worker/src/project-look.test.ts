@@ -32,12 +32,38 @@ describe('the look of a project (D248)', () => {
     ]);
   });
 
+  it('reads the theme of a desktop program', async () => {
+    const { dir, files } = folder({
+      'Desk/Desk.csproj': '',
+      'Desk/App.xaml':
+        '<Color x:Key="Brand">#FF1F3BDB</Color><SolidColorBrush x:Key="Line" Color="#DDDDDD"/>',
+      'Desk/MainWindow.xaml': '<Border CornerRadius="6"><TextBlock FontFamily="Lato"/>',
+    });
+    expect((await readLook(dir, files)).apps[0]).toMatchObject({
+      path: 'Desk',
+      colors: [
+        { name: 'Brand', value: '#1f3bdb' },
+        { name: 'Line', value: '#dddddd' },
+      ],
+      fonts: ['Lato'],
+      corners: ['6px'],
+      screens: ['main window'],
+    });
+  });
+
   it('knows screens by their address or name', () => {
     expect(screenOf('web/src/app/[locale]/(main)/orders/[id]/page.tsx')).toBe('/orders/[id]');
     expect(screenOf('src/routes/(app)/cart/+page.svelte')).toBe('/cart');
     expect(screenOf('src/pages/ProjectDetailPage.tsx')).toBe('project detail');
     expect(screenOf('lib/screens/chat/chat_list_screen.dart')).toBe('chat list');
     expect(screenOf('src/lib/orders.ts')).toBeNull();
+    // Desktop programs, Android and pages a server draws.
+    expect(screenOf('Desk/MainWindow.xaml')).toBe('main window');
+    expect(screenOf('Desk/Views/OrdersView.axaml')).toBe('orders');
+    expect(screenOf('app/src/OrderListActivity.java')).toBe('order list');
+    expect(screenOf('forms/settings.ui')).toBe('settings');
+    expect(screenOf('Site/Views/Cart.cshtml')).toBe('cart');
+    expect(screenOf('api/src/OrderService.java')).toBeNull();
   });
 
   it('describes each app of a repository, and leaves tests, docs and servers out', async () => {
