@@ -121,7 +121,17 @@ symlinkSync('/Applications', join(folder, 'Applications'));
 const name = `Worklyn-${version}-mac-${arch}.dmg`;
 const dmg = join(to, name);
 rmSync(dmg, { force: true });
-run('hdiutil', 'create', '-volname', 'Worklyn', '-srcfolder', folder, '-fs', 'HFS+', '-format', 'UDZO', dmg); // prettier-ignore
+const make = ['create', '-ov', '-volname', 'Worklyn', '-srcfolder', folder, '-fs', 'HFS+'];
+for (let left = 4; ; left--) {
+  try {
+    run('hdiutil', ...make, '-format', 'UDZO', dmg);
+    break;
+  } catch (err) {
+    // macOS still looks through the new files now and then, and says "Resource busy".
+    if (!left) throw err;
+    execFileSync('sleep', ['10']);
+  }
+}
 if (identity) run('codesign', '--sign', identity, '--timestamp', dmg);
 if (checked) {
   check(dmg);
