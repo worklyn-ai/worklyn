@@ -295,6 +295,7 @@ async function setAside(repo: string, path: string): Promise<string | null> {
   } catch (err) {
     throw new Error(
       `Unfinished work in ${path} could not be saved or moved, so it was left as it is. Close the programs that use this folder, then try again (${(err as Error).message})`,
+      { cause: err },
     );
   }
   await git(repo, ['worktree', 'prune']).catch(() => undefined);
