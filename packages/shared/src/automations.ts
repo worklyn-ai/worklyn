@@ -252,6 +252,8 @@ export const automationDraftSchema = z.object({
 export type AutomationDraft = z.infer<typeof automationDraftSchema>;
 
 export const automationRunStatusSchema = z.enum([
+  /** Something happened while a run was going (D258): it starts when that one ends. */
+  'waiting',
   'running',
   /** The check passed: nothing to do. */
   'passed',

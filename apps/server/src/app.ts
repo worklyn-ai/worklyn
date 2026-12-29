@@ -11,6 +11,7 @@ import { silentLogger, type Logger } from '@worklyn/shared/log';
 import { registerAuth } from './http/auth-plugin.js';
 import { registerOneAtATime } from './http/one-at-a-time.js';
 import { registerErrorHandler } from './http/errors.js';
+import { shrinkAnswer } from './http/shrink.js';
 import { fastifyLogger, registerRequestLog } from './http/logger.js';
 import { registerHostCheck, registerSecurityHeaders } from './http/security.js';
 import { LiveBus } from './live/bus.js';
@@ -417,6 +418,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   app.addHook('onClose', async () => hub.stop());
 
+  app.addHook('onSend', shrinkAnswer);
   registerErrorHandler(app);
   await registerAuth(app, db, publishedOrigins(options.publicUrl, options.proxyHosts));
   await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });

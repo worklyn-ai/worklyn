@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import type { FolderListing } from '@worklyn/shared';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FolderError, git, listFolders as listFoldersHere } from '@worklyn/worker';
-import { HttpError } from '../http/errors.js';
+import { gitProblem, HttpError } from '../http/errors.js';
 
 /** A folder path typed by a person: C:\work\repo, D:/work/repo, \\server\share\repo or /home/me/repo. */
 export function looksLikeLocalPath(input: string): boolean {
@@ -264,6 +264,8 @@ export interface RepoInspection {
   insideRepo: string | null;
   /** Files changed but not committed in the folder (agents start from the last commit). */
   uncommitted: number;
+  /** Why it can't be read from here (D258); null = it can. */
+  problem: string | null;
 }
 
 /** Look at a repository before adding it, to fill in the form (D67, D182). Changes nothing. */
@@ -271,7 +273,14 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
   const value = input.trim();
   if (looksLikeLocalPath(value) || value.startsWith('file://')) {
     const picked = resolve(existingFolder(value));
-    const base = { local: true, upstreamUrl: null, branches: [], insideRepo: null, uncommitted: 0 };
+    const base = {
+      local: true,
+      upstreamUrl: null,
+      branches: [],
+      insideRepo: null,
+      uncommitted: 0,
+      problem: null,
+    };
     if (await isBare(picked)) {
       return {
         ...base,
@@ -325,15 +334,20 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
       git: (await hasCommits(top)) ? 'ready' : 'no-commits',
       insideRepo: real(top) === real(picked) ? null : top,
       uncommitted: status.split('\n').filter((l) => l.trim()).length,
+      problem: null,
     };
   }
   const repoUrl = value;
   // Remote: ask for its default branch without cloning (uses this PC's git credentials).
+  let problem: string | null = null;
   const out = await git(
     process.cwd(),
     ['ls-remote', '--symref', '--', repoUrl, 'HEAD'],
     30_000,
-  ).catch(() => '');
+  ).catch((err: Error) => {
+    problem = gitProblem(err, 'owner') ?? err.message;
+    return '';
+  });
   const head = /ref: refs\/heads\/(\S+)\s+HEAD/.exec(out)?.[1] ?? null;
   return {
     repoUrl,
@@ -345,6 +359,7 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
     git: 'ready',
     insideRepo: null,
     uncommitted: 0,
+    problem,
   };
 }
 

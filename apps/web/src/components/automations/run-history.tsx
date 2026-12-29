@@ -13,6 +13,7 @@ import { Pager, usePages } from '@/components/ui/pager';
 
 export const RUN_STYLE: Record<AutomationRunStatus, { label: string; dot: string; text: string }> =
   {
+    waiting: { label: 'Waiting', dot: 'bg-foreground/40', text: 'text-muted-foreground' },
     running: {
       label: 'Running',
       dot: 'bg-running animate-pulse',

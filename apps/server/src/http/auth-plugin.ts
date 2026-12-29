@@ -8,6 +8,7 @@ import { resolveAccessToken } from '../services/access-tokens.js';
 import { loadMe, resolveSession, SESSION_TTL_MS } from '../services/identity.js';
 import {
   gateAsker,
+  gateFiles,
   gateRequest,
   projectsOf,
   requestProjectsOf,
@@ -104,14 +105,16 @@ export async function registerAuth(
         userId: request.me.user.id,
       });
     }
-    if (!request.projects) return;
-    await gateRequest(db, request.projects, {
+    const asked = {
       route: request.routeOptions.url ?? '',
       params: request.params,
       query: request.query,
       body: request.body,
       userId: request.me.user.id,
-    });
+    };
+    await gateFiles(db, request.projects, asked);
+    if (!request.projects) return;
+    await gateRequest(db, request.projects, asked);
   });
 }
 

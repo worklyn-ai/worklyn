@@ -227,9 +227,10 @@ export function TaskDetailPage() {
   const moveToMe = useMoveTaskToMe();
   const { data: me } = useMe();
   // "Continue on my machine" (D83) needs one of your own workers online.
-  const myWorkerOnline = (useWorkers().data ?? []).some(
+  const myWorkers = (useWorkers().data ?? []).filter(
     (w) => w.online && w.owner?.id === me?.user.id,
   );
+  const myWorkerOnline = myWorkers.length > 0;
   const setAi = useSetTaskAi();
   const assign = useAssignTask();
   const team = usePeople();
@@ -254,6 +255,10 @@ export function TaskDetailPage() {
 
   const t = task.data;
   const e = t.latestExecution;
+  // Taking a waiting task helps only when a machine of yours has its AI, ready to work (D258).
+  const canTakeIt = myWorkers.some((w) =>
+    w.engines.some((x) => (!t.ai.engine || x.id === t.ai.engine) && !x.pausedUntil),
+  );
   const active = t.status === 'ready' || t.status === 'running';
   const totalAdds = e?.changes.reduce((n, c) => n + c.additions, 0) ?? 0;
   const totalDels = e?.changes.reduce((n, c) => n + c.deletions, 0) ?? 0;
@@ -524,7 +529,7 @@ export function TaskDetailPage() {
             />
           )}
           {/* Waiting for a machine, e.g. every one hit its usage limit (D108): take it now. */}
-          {t.status === 'ready' && e?.status === 'queued' && e.waitReason && myWorkerOnline && (
+          {t.status === 'ready' && e?.status === 'queued' && e.waitReason && canTakeIt && (
             <Button
               title="Runs it on your own machine, signed in to its coding AI. It continues from the work saved on the branch."
               onClick={() =>

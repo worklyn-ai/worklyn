@@ -623,6 +623,54 @@ describe('automations (D110)', () => {
     expect(asked).toContain('"title": "Add export"');
   });
 
+  it('keeps webhook calls that arrive during a run, and runs each in order (D258)', async () => {
+    const auto = await create(owner, {
+      name: 'Each order',
+      event: { kind: 'webhook' },
+      maxRunsPerDay: 3,
+      check: { command: `${node} -e "setTimeout(()=>{},1500)"`, timeoutMinutes: 1 },
+      action: { kind: 'none' },
+    });
+    const { secret } = await api<{ secret: string }>(
+      owner,
+      'POST',
+      `/api/automations/${auto.id}/webhook-secret`,
+    );
+    const hook = (name: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/hooks/automations/${auto.id}`,
+        headers: { authorization: `Bearer ${secret}`, 'x-github-event': name },
+        payload: { name },
+      });
+    // Two at the same moment: one runs, one waits. Never two at once.
+    const both = await Promise.all([hook('one'), hook('two')]);
+    expect(both.map((r) => (r.json() as { message: string }).message)).toEqual([
+      'Started',
+      expect.stringContaining('Waiting'),
+    ]);
+    await hook('three');
+    await hook('four');
+    const now = await get(auto.id);
+    expect(now.runs.map((r) => r.status).sort()).toEqual([
+      'running',
+      'waiting',
+      'waiting',
+      'waiting',
+    ]);
+    const done = await waitFor(
+      () => get(auto.id),
+      (a) => a.runs.every((r) => !['running', 'waiting'].includes(r.status)),
+    );
+    // Its limit of three a day still holds.
+    expect(done.runs.map((r) => [r.event, r.status]).reverse()).toEqual([
+      ['Webhook: one', 'passed'],
+      ['Webhook: two', 'passed'],
+      ['Webhook: three', 'passed'],
+      ['Webhook: four', 'skipped'],
+    ]);
+  });
+
   it('starts when a task finishes, never for its own work (D115)', async () => {
     const auto = await create(owner, {
       name: 'Explain finished work',

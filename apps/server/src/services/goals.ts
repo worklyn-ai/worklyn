@@ -190,7 +190,9 @@ function goalQuery(scope: Scope) {
 
 export async function listGoals(scope: Scope): Promise<Goal[]> {
   const rows = await goalQuery(scope).orderBy('goals.updated_at', 'desc').limit(100).execute();
-  return Promise.all(rows.map((r) => toDto(scope, r)));
+  const goals = await Promise.all(rows.map((r) => toDto(scope, r)));
+  // A list to pick from (D258): the long texts come with the goal itself.
+  return goals.map((g) => ({ ...g, prompt: '', brief: '', plan: null, tasks: [], people: [] }));
 }
 
 /** One page of goals with the total (D248): older ones never fall off the list. */
