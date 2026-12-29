@@ -16,8 +16,10 @@ describe('asking git about a folder (D256)', () => {
     // Git answers: not a repository, no commits yet.
     expect(await askGit(plain, TOP)).toBeNull();
     expect(await askGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'])).toBeNull();
-    // Too slow to answer: never "not a repository".
-    await expect(askGit(repo, TOP, [1, 1])).rejects.toMatchObject({ code: 'git_slow' });
+    // No answer: never "not a repository". It waits for input that never comes, on any computer.
+    await expect(askGit(repo, ['hash-object', '--stdin'], [300, 300])).rejects.toMatchObject({
+      code: 'git_slow',
+    });
     // One slow answer is asked again.
     expect(await askGit(repo, TOP, [1, 15_000])).toBe('.git');
   });
