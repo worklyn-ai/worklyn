@@ -211,6 +211,20 @@ export class LoginLimiter {
     }
   }
 
+  /**
+   * Counts a try before its password is checked, so many tries at once can't all pass (D256).
+   * `succeed` or `giveBack` takes it off again.
+   */
+  take(key: string) {
+    this.check(key);
+    this.fail(key);
+  }
+
+  giveBack(key: string) {
+    const entry = this.failures.get(key);
+    if (entry) entry.count -= 1;
+  }
+
   fail(key: string) {
     const now = Date.now();
     // Forget expired entries now and then, so the map can't grow without bound.
