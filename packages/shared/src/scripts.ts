@@ -27,6 +27,13 @@ export const projectSecretSchema = z.object({
 });
 export type ProjectSecret = z.infer<typeof projectSecretSchema>;
 
+/**
+ * Names that change how programs start or where git looks (D256): one of these as a "secret"
+ * broke every command an agent ran, with an error nobody would connect to it.
+ */
+const SYSTEM_NAMES =
+  /^(LD_|DYLD_|GIT_|NODE_OPTIONS$|NODE_PATH$|BASH_ENV$|ENV$|IFS$|SHELL$|COMSPEC$|PATHEXT$|SYSTEMROOT$|WINDIR$|TEMP$|TMP$|TMPDIR$|USERPROFILE$|APPDATA$|LOCALAPPDATA$|PYTHONPATH$|PYTHONSTARTUP$|PERL5OPT$|RUBYOPT$|JAVA_TOOL_OPTIONS$)/;
+
 /** Environment-variable style names; Worklyn's own and the AI sign-ins are not allowed. */
 export const secretNameSchema = z
   .string()
@@ -34,7 +41,9 @@ export const secretNameSchema = z
   .regex(/^[A-Z][A-Z0-9_]{1,63}$/, 'Use UPPER_SNAKE_CASE, like STRIPE_API_KEY')
   .refine(
     (n) =>
-      !/^(WORKLYN_|ANTHROPIC_|CLAUDE_|OPENAI_|CODEX_|GEMINI_|GOOGLE_API_KEY$|PATH$|HOME$)/.test(n),
+      !/^(WORKLYN_|ANTHROPIC_|CLAUDE_|OPENAI_|CODEX_|GEMINI_|GOOGLE_API_KEY$|PATH$|HOME$)/.test(
+        n,
+      ) && !SYSTEM_NAMES.test(n),
     {
       message: 'That name is reserved',
     },

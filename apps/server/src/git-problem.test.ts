@@ -2,6 +2,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { gitProblem } from './http/errors.js';
+import { secretNameSchema } from '@worklyn/shared';
+import { plainReason } from './services/connectors.js';
 import { isSystemFolder } from './services/local-repos.js';
 
 describe('when git says no (D256)', () => {
@@ -37,6 +39,22 @@ describe('when git says no (D256)', () => {
     } else {
       expect(isSystemFolder('/etc')).toBe(true);
       expect(isSystemFolder('/var/www/shop')).toBe(false);
+    }
+  });
+
+  it('says that an address is a web page, without the page', () => {
+    expect(plainReason('Error: <!doctype html><html><body>Hi</body></html>')).toBe(
+      'this address is a web page, not an MCP server',
+    );
+    expect(plainReason('fetch failed')).toBe('fetch failed');
+  });
+
+  it('keeps names that would break every command from being secrets', () => {
+    for (const name of ['LD_PRELOAD', 'NODE_OPTIONS', 'GIT_SSH_COMMAND', 'PATH']) {
+      expect(secretNameSchema.safeParse(name).success).toBe(false);
+    }
+    for (const name of ['STRIPE_API_KEY', 'GITHUB_TOKEN', 'ENVIRONMENT', 'TEMPLATE_ID']) {
+      expect(secretNameSchema.safeParse(name).success).toBe(true);
     }
   });
 });

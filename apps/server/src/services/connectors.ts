@@ -114,6 +114,14 @@ export function isReadOnlyTool(tool: Pick<Tool, 'name' | 'annotations'>): boolea
 export const toolsFor = (tools: Tool[], write: boolean) =>
   write ? tools : tools.filter((t) => isReadOnlyTool(t));
 
+/** A web page instead of a tool server answers with its whole HTML: say that instead (D256). */
+export const plainReason = (message: string) =>
+  /<(!doctype|html|head|body)\b/i.test(message)
+    ? 'this address is a web page, not an MCP server'
+    : message.length > 300
+      ? `${message.slice(0, 300)}…`
+      : message;
+
 /** Connects to a connector's MCP server and counts its tools, to check a new connection. */
 export async function checkConnection(
   connect: FlowClientFactory,
@@ -129,7 +137,7 @@ export async function checkConnection(
     throw new HttpError(
       400,
       'connection_failed',
-      `Could not connect: ${err instanceof Error ? err.message : String(err)}`,
+      `Could not connect: ${plainReason(err instanceof Error ? err.message : String(err))}`,
       [{ path: 'url', message: 'Check the address and the sign-in' }],
     );
   } finally {
