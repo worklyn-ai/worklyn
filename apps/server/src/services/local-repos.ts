@@ -32,18 +32,41 @@ function existingFolder(value: string): string {
   return folder;
 }
 
+/**
+ * A question to git about a folder: its answer, or null when git says no. A git that never
+ * answers (a very busy computer) is not a no (D256): taken as one, a healthy folder was called
+ * damaged, and one with commits could have looked empty and got a commit of unfinished edits.
+ */
+export async function askGit(
+  folder: string,
+  args: string[],
+  waits: number[] = [15_000, 60_000],
+): Promise<string | null> {
+  for (const wait of waits) {
+    try {
+      return (await git(folder, args, wait)).trim();
+    } catch (err) {
+      const why = (err as Error).cause as { code?: unknown; killed?: boolean } | undefined;
+      if (typeof why?.code === 'number' && !why.killed) return null;
+      // Not a matter of time: git is missing, or can't be started here.
+      if (!why?.killed) throw err;
+    }
+  }
+  throw new HttpError(
+    503,
+    'git_slow',
+    `Git did not answer in time for ${folder}: the computer may be very busy. Try again in a moment.`,
+  );
+}
+
 /** The repository a folder belongs to: its top folder, or null when it isn't in git. */
 async function repositoryOf(folder: string): Promise<string | null> {
-  try {
-    return resolve((await git(folder, ['rev-parse', '--show-toplevel'], 15_000)).trim());
-  } catch {
-    return null;
-  }
+  const top = await askGit(folder, ['rev-parse', '--show-toplevel']);
+  return top === null ? null : resolve(top);
 }
 
 async function isBare(folder: string): Promise<boolean> {
-  const out = await git(folder, ['rev-parse', '--is-bare-repository'], 15_000).catch(() => '');
-  return out.trim() === 'true';
+  return (await askGit(folder, ['rev-parse', '--is-bare-repository'])) === 'true';
 }
 
 /**
@@ -59,10 +82,7 @@ export async function assertUsableRepository(folder: string): Promise<void> {
       `The project folder ${folder} no longer exists. Put it back, or change the project's folder in its settings.`,
     );
   }
-  const ok = await git(folder, ['rev-parse', '--git-dir'], 15_000)
-    .then(() => true)
-    .catch(() => false);
-  if (ok) return;
+  if ((await askGit(folder, ['rev-parse', '--git-dir'])) !== null) return;
   throw new HttpError(
     409,
     'not_a_repository',
@@ -73,12 +93,7 @@ export async function assertUsableRepository(folder: string): Promise<void> {
 }
 
 async function hasCommits(repo: string): Promise<boolean> {
-  try {
-    await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 15_000);
-    return true;
-  } catch {
-    return false;
-  }
+  return (await askGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'])) !== null;
 }
 
 /* ---------- Plain folders become git repositories (D182) ---------- */
@@ -177,11 +192,8 @@ async function startTracking(folder: string) {
  * Folders people manage with git themselves are never committed to.
  */
 export async function saveFolderChanges(folder: string, branch: string): Promise<void> {
-  const on = (await git(folder, ['config', '--get', AUTOSAVE], 15_000).catch(() => '')).trim();
-  if (on !== 'true') return;
-  const current = (
-    await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 15_000).catch(() => '')
-  ).trim();
+  if ((await askGit(folder, ['config', '--get', AUTOSAVE])) !== 'true') return;
+  const current = await askGit(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (current !== branch) return;
   const changes = (await git(folder, ['status', '--porcelain'], 60_000)).trim();
   if (!changes) return;

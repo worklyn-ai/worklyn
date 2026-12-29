@@ -101,6 +101,8 @@ export function git(
               withSignInHint(
                 `git ${args[0]} failed: ${(stderr || err.message).trim().slice(0, 500)}`,
               ),
+              // Tells "git said no" from "git never answered".
+              { cause: { code: err.code, killed: err.killed } },
             ),
           );
         } else {
