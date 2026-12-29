@@ -831,7 +831,7 @@ function ProjectForm({
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking…
                 </span>
               ) : found?.problem ? (
-                <span className="text-amber-700 dark:text-warning">
+                <span className="whitespace-pre-line text-amber-700 dark:text-warning">
                   {found.problem} You can go on, but agents can’t start until this works.
                 </span>
               ) : found ? (
