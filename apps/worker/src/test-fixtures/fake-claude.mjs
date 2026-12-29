@@ -381,6 +381,22 @@ if (prompt.includes('Reviewer feedback')) {
   });
 }
 
+// Stops because only the person can help (D260); goes on once it has the answer.
+if ((mode === 'asks' || mode === 'needs-key') && !prompt.includes('## Reviewer feedback')) {
+  const ask =
+    '```worklyn-proposal\n{"kind":"choices","question":"Which currency?","options":[{"label":"Dollars","description":"","recommended":true},{"label":"Riel","description":""}]}\n```';
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result:
+      mode === 'needs-key'
+        ? 'It needs a key.\nNEEDS SECRET: SHOP_KEY'
+        : `Told how to ask: ${prompt.includes("## If you can't go on without an answer")}.\n\n${ask}`,
+    num_turns: 1,
+  });
+  process.exit(0);
+}
 if (mode === 'noop') {
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Did nothing', num_turns: 1 });
   process.exit(0);

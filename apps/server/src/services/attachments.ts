@@ -24,7 +24,7 @@ export async function saveAttachment(
   }
   const id = newId();
   await mkdir(join(dataDir, 'attachments'), { recursive: true });
-  await writeFile(fileOf(dataDir, id), bytes);
+  await writeFile(fileOf(dataDir, id), bytes, { flush: true });
   await scope.db
     .insertInto('attachments')
     .values({

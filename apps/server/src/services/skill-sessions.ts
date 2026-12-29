@@ -1,6 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { BUILTIN_KICKOFF, type ChatProposal } from '@worklyn/shared';
+import { BUILTIN_KICKOFF, neededSecrets, type ChatProposal } from '@worklyn/shared';
 import type { LiveBus } from '../live/bus.js';
 import { newId, nowIso } from './context.js';
 import { extractProposal } from './chat.js';
@@ -68,6 +68,20 @@ Nobody can answer you while you run. When the skill needs the person — a quest
 Ask one question at a time, in the person's language. Their answer comes back to you as the next message, and you carry on from where you stopped. When the work is done, end with a short summary instead, with no question.`;
 }
 
+/**
+ * Any other task may ask too (D260). Before, an agent that needed an answer could only write its
+ * question in its summary: with no files changed, the task was closed as done.
+ */
+export const QUESTION_NOTE = `## If you can't go on without an answer
+
+Nobody can answer you while you run. Most of the time, don't ask: choose what fits the task and the code best, and say in your summary what you chose. Only when the task tells you to ask, or when a wrong guess would waste the work or do harm, stop and end your final message with that one question as a block like this (2 to 5 options, the one you recommend marked):
+
+\`\`\`worklyn-proposal
+{"kind":"choices","question":"Which currency are the prices in?","options":[{"label":"US dollars","description":"What this means","recommended":true},{"label":"Euros","description":"What this means"}]}
+\`\`\`
+
+The person's answer comes back to you, and you carry on. When the work is done, end with your summary and no such block.`;
+
 /** The message that continues a skill session with the person's answer. */
 export function skillAnswerPrompt(feedback: string): string {
   return `## The person's answer
@@ -85,6 +99,10 @@ export function endingQuestion(
   const { content, proposal } = extractProposal(splitRemember(summary).text);
   return proposal?.kind === 'choices' ? { content, question: proposal } : null;
 }
+
+/** A run that stopped because only a person can help: a question, or a key that isn't set. */
+export const needsPerson = (summary: string | null) =>
+  neededSecrets(summary).length > 0 || !!endingQuestion(summary);
 
 /**
  * A work run ended with a question (D176): put it in the task's chat as options to click, and

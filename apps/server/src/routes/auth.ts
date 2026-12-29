@@ -47,10 +47,12 @@ export async function authRoutes(
     setupToken?: string;
   },
 ) {
-  // Per address, and per account (so many addresses can't guess one password together; a
-  // little higher, so a stranger can't easily lock someone out).
-  const byAddress = new LoginLimiter(10);
+  // One address on one account; one account from anywhere (so many addresses can't guess one
+  // password together; a little higher, so a stranger can't easily lock someone out); and one
+  // address on all accounts (high, because an office can share one address) (D256).
+  const byPerson = new LoginLimiter(10);
   const byAccount = new LoginLimiter(20);
+  const byAddress = new LoginLimiter(50);
 
   app.get('/api/setup', async (): Promise<SetupStatus> => ({ needsSetup: await needsSetup(db) }));
 
@@ -77,16 +79,20 @@ export async function authRoutes(
   app.post('/api/auth/login', async (request, reply): Promise<Me> => {
     const input = parse(loginInputSchema, request.body);
     const account = input.email.trim().toLowerCase();
+    const person = `${request.ip} ${account}`;
     byAddress.check(request.ip);
     byAccount.check(account);
+    byPerson.take(person);
+    byAccount.take(account);
+    byAddress.take(request.ip);
     const user = await authenticate(db, input.email, input.password);
     if (!user) {
-      byAddress.fail(request.ip);
-      byAccount.fail(account);
       throw new HttpError(401, 'invalid_credentials', 'Email or password is incorrect');
     }
-    byAddress.succeed(request.ip);
+    byPerson.succeed(person);
     byAccount.succeed(account);
+    // Only this try: signing in to one's own account doesn't clear guesses at others.
+    byAddress.giveBack(request.ip);
     const { token } = await createSession(db, user.id);
     setSessionCookie(request, reply, token);
     return (await resolveSession(db, token))!;
@@ -101,11 +107,13 @@ export async function authRoutes(
   /* A forgotten password (D250): whoever has the link. It comes in the body, never the address. */
   const byLink = new LoginLimiter(20);
   const tried = async <T>(ip: string, act: () => Promise<T>): Promise<T> => {
-    byLink.check(ip);
+    byLink.take(ip);
     try {
-      return await act();
+      const done = await act();
+      byLink.giveBack(ip);
+      return done;
     } catch (err) {
-      if (err instanceof HttpError && err.code === 'reset_invalid') byLink.fail(ip);
+      if (!(err instanceof HttpError && err.code === 'reset_invalid')) byLink.giveBack(ip);
       throw err;
     }
   };
@@ -124,7 +132,7 @@ export async function authRoutes(
     const done = await tried(request.ip, () => applyReset(db, bus, token, password));
     // They may have guessed too often before they asked for the link.
     byAccount.succeed(done.email.toLowerCase());
-    byAddress.succeed(request.ip);
+    byPerson.succeed(`${request.ip} ${done.email.toLowerCase()}`);
     return done;
   });
 

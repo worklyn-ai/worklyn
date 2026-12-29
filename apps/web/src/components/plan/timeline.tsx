@@ -95,7 +95,7 @@ export function Timeline({
           ))}
           {now >= 0 && now < WINDOW_DAYS && (
             <span
-              className="absolute bottom-0 -translate-x-1/2 rounded-t-md bg-ember px-1.5 py-0.5 text-[10px] leading-none font-medium text-white"
+              className="absolute bottom-0 -translate-x-1/2 rounded-t-md bg-foreground px-1.5 py-0.5 text-[10px] leading-none font-medium text-background"
               style={{ left: at(now + 0.5) }}
             >
               Today

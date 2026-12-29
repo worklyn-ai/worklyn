@@ -1,10 +1,10 @@
 import { existsSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, parse, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import type { FolderListing } from '@worklyn/shared';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FolderError, git, listFolders as listFoldersHere } from '@worklyn/worker';
-import { HttpError } from '../http/errors.js';
+import { gitProblem, HttpError } from '../http/errors.js';
 
 /** A folder path typed by a person: C:\work\repo, D:/work/repo, \\server\share\repo or /home/me/repo. */
 export function looksLikeLocalPath(input: string): boolean {
@@ -32,18 +32,41 @@ function existingFolder(value: string): string {
   return folder;
 }
 
+/**
+ * A question to git about a folder: its answer, or null when git says no. A git that never
+ * answers (a very busy computer) is not a no (D256): taken as one, a healthy folder was called
+ * damaged, and one with commits could have looked empty and got a commit of unfinished edits.
+ */
+export async function askGit(
+  folder: string,
+  args: string[],
+  waits: number[] = [15_000, 60_000],
+): Promise<string | null> {
+  for (const wait of waits) {
+    try {
+      return (await git(folder, args, wait)).trim();
+    } catch (err) {
+      const why = (err as Error).cause as { code?: unknown; killed?: boolean } | undefined;
+      if (typeof why?.code === 'number' && !why.killed) return null;
+      // Not a matter of time: git is missing, or can't be started here.
+      if (!why?.killed) throw err;
+    }
+  }
+  throw new HttpError(
+    503,
+    'git_slow',
+    `Git did not answer in time for ${folder}: the computer may be very busy. Try again in a moment.`,
+  );
+}
+
 /** The repository a folder belongs to: its top folder, or null when it isn't in git. */
 async function repositoryOf(folder: string): Promise<string | null> {
-  try {
-    return resolve((await git(folder, ['rev-parse', '--show-toplevel'], 15_000)).trim());
-  } catch {
-    return null;
-  }
+  const top = await askGit(folder, ['rev-parse', '--show-toplevel']);
+  return top === null ? null : resolve(top);
 }
 
 async function isBare(folder: string): Promise<boolean> {
-  const out = await git(folder, ['rev-parse', '--is-bare-repository'], 15_000).catch(() => '');
-  return out.trim() === 'true';
+  return (await askGit(folder, ['rev-parse', '--is-bare-repository'])) === 'true';
 }
 
 /**
@@ -59,10 +82,7 @@ export async function assertUsableRepository(folder: string): Promise<void> {
       `The project folder ${folder} no longer exists. Put it back, or change the project's folder in its settings.`,
     );
   }
-  const ok = await git(folder, ['rev-parse', '--git-dir'], 15_000)
-    .then(() => true)
-    .catch(() => false);
-  if (ok) return;
+  if ((await askGit(folder, ['rev-parse', '--git-dir'])) !== null) return;
   throw new HttpError(
     409,
     'not_a_repository',
@@ -73,12 +93,7 @@ export async function assertUsableRepository(folder: string): Promise<void> {
 }
 
 async function hasCommits(repo: string): Promise<boolean> {
-  try {
-    await git(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'], 15_000);
-    return true;
-  } catch {
-    return false;
-  }
+  return (await askGit(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'])) !== null;
 }
 
 /* ---------- Plain folders become git repositories (D182) ---------- */
@@ -128,6 +143,26 @@ function assertProjectSized(folder: string) {
       },
     ]);
   }
+  if (isSystemFolder(full)) {
+    throw new HttpError(400, 'invalid', 'Pick the project’s own folder', [
+      { path: 'repoUrl', message: `${full} belongs to the system: pick a project’s own folder` },
+    ]);
+  }
+}
+
+/** Folders of the system itself (D256): Worklyn never starts tracking those. */
+export function isSystemFolder(folder: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const same = (p: string | undefined) => !!p && relative(p, folder) === '';
+  if (same(dirname(homedir()))) return true;
+  if (process.platform !== 'win32') {
+    return ['/etc', '/usr', '/bin', '/sbin', '/lib', '/var', '/opt', '/tmp', '/dev', '/proc']
+      .concat('/System', '/Library', '/Applications')
+      .some(same);
+  }
+  const windows = env.SystemRoot ?? 'C:\\Windows';
+  const inside = relative(windows, folder);
+  if (!inside.startsWith('..') && !isAbsolute(inside)) return true;
+  return [env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramData].some(same);
 }
 
 /** The first commit of whatever the folder holds, by Worklyn (also for "git init" with no commits). */
@@ -157,11 +192,8 @@ async function startTracking(folder: string) {
  * Folders people manage with git themselves are never committed to.
  */
 export async function saveFolderChanges(folder: string, branch: string): Promise<void> {
-  const on = (await git(folder, ['config', '--get', AUTOSAVE], 15_000).catch(() => '')).trim();
-  if (on !== 'true') return;
-  const current = (
-    await git(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 15_000).catch(() => '')
-  ).trim();
+  if ((await askGit(folder, ['config', '--get', AUTOSAVE])) !== 'true') return;
+  const current = await askGit(folder, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (current !== branch) return;
   const changes = (await git(folder, ['status', '--porcelain'], 60_000)).trim();
   if (!changes) return;
@@ -232,6 +264,8 @@ export interface RepoInspection {
   insideRepo: string | null;
   /** Files changed but not committed in the folder (agents start from the last commit). */
   uncommitted: number;
+  /** Why it can't be read from here (D258); null = it can. */
+  problem: string | null;
 }
 
 /** Look at a repository before adding it, to fill in the form (D67, D182). Changes nothing. */
@@ -239,7 +273,14 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
   const value = input.trim();
   if (looksLikeLocalPath(value) || value.startsWith('file://')) {
     const picked = resolve(existingFolder(value));
-    const base = { local: true, upstreamUrl: null, branches: [], insideRepo: null, uncommitted: 0 };
+    const base = {
+      local: true,
+      upstreamUrl: null,
+      branches: [],
+      insideRepo: null,
+      uncommitted: 0,
+      problem: null,
+    };
     if (await isBare(picked)) {
       return {
         ...base,
@@ -293,15 +334,20 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
       git: (await hasCommits(top)) ? 'ready' : 'no-commits',
       insideRepo: real(top) === real(picked) ? null : top,
       uncommitted: status.split('\n').filter((l) => l.trim()).length,
+      problem: null,
     };
   }
   const repoUrl = value;
   // Remote: ask for its default branch without cloning (uses this PC's git credentials).
+  let problem: string | null = null;
   const out = await git(
     process.cwd(),
     ['ls-remote', '--symref', '--', repoUrl, 'HEAD'],
     30_000,
-  ).catch(() => '');
+  ).catch((err: Error) => {
+    problem = gitProblem(err, 'owner') ?? err.message;
+    return '';
+  });
   const head = /ref: refs\/heads\/(\S+)\s+HEAD/.exec(out)?.[1] ?? null;
   return {
     repoUrl,
@@ -313,6 +359,7 @@ export async function inspectRepo(input: string): Promise<RepoInspection> {
     git: 'ready',
     insideRepo: null,
     uncommitted: 0,
+    problem,
   };
 }
 

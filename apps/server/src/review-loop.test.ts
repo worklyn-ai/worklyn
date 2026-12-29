@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
-import type { Approval, ExecutionEvent, Goal, ShipCheck, Task } from '@worklyn/shared';
+import type { Approval, ExecutionEvent, Goal, ShipCheck, Task, TaskDiff } from '@worklyn/shared';
 import { buildApp } from './app.js';
+import { earlierRounds } from './services/earlier-rounds.js';
 import type { PullRequestRequest } from './services/pull-requests.js';
 import { LocalWorker } from './live/local-worker.js';
 import { OWNER, sessionCookie } from './test-utils.js';
@@ -225,6 +226,21 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
     expect(git('ls-files').split('\n')).toEqual(expect.arrayContaining(['hello.txt', 'other.txt']));
   });
 
+  it('lets only one of two people who decide at the same moment through (D256)', async () => {
+    const project = await api<{ id: string }>('POST', '/api/projects', {
+      name: 'Demo',
+      repoUrl: remote.url,
+    });
+    const goal = await parallelGoalInReview(project.id);
+    const task = goal.tasks[0]!.id;
+    const answers = await Promise.all([
+      request('POST', `/api/tasks/${task}/rework`, { comment: 'Shorter, please' }),
+      request('POST', `/api/tasks/${task}/accept`),
+      request('POST', `/api/tasks/${task}/rework`, { comment: 'Longer, please' }),
+    ]);
+    expect(answers.map((r) => r.statusCode).sort()).toEqual([200, 409, 409]);
+  });
+
   it('reworks a result with reviewer feedback on the same branch', async () => {
     const project = await api<{ id: string }>('POST', '/api/projects', {
       name: 'P',
@@ -251,10 +267,75 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
       type: 'message',
       text: 'Addressing reviewer feedback',
     });
+
+    // The next round knows what was asked before, but not twice (D256).
+    const { db } = handle;
+    expect(await earlierRounds(db, task.id, 2, 'Use a friendlier greeting')).toBeNull();
+    expect(await earlierRounds(db, task.id, 3, 'Now make it blue')).toContain(
+      '- Use a friendlier greeting',
+    );
+    const carried = 'It was interrupted. Earlier: Use a friendlier greeting';
+    expect(await earlierRounds(db, task.id, 3, carried)).toBeNull();
+  });
+
+  it('puts single tasks into the main branch of a local folder, one after another (D257)', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'worklyn-mine-'));
+    writeFileSync(join(folder, 'README.md'), '# Mine\n');
+    const project = await api<{ id: string }>('POST', '/api/projects', {
+      name: 'Mine',
+      repoUrl: folder,
+      defaultBranch: 'main',
+      pushPolicy: 'never',
+    });
+    const reviewed = (id: string, attempt = 1) =>
+      waitFor(
+        () => api<Task>('GET', `/api/tasks/${id}`),
+        (t) => t.status === 'review' && t.latestExecution?.attempt === attempt,
+      );
+    const make = (title: string) =>
+      api<Task>('POST', '/api/tasks', {
+        projectId: project.id,
+        role: 'backend',
+        title,
+        description: title,
+      });
+    // Both start from the same main and change the same file.
+    const [one, two] = await Promise.all([make('First'), make('The second one')]);
+    await Promise.all([reviewed(one.id), reviewed(two.id)]);
+
+    const early = await request('POST', `/api/tasks/${one.id}/merge`);
+    expect(early.json()).toMatchObject({ message: 'Accept its result first' });
+    await api('POST', `/api/tasks/${one.id}/accept`);
+    expect(existsSync(join(folder, 'hello.txt'))).toBe(false);
+    expect(await api<Task>('POST', `/api/tasks/${one.id}/merge`)).toMatchObject({
+      status: 'merged',
+    });
+    // What it changed can still be looked at, line by line.
+    const diff = await api<TaskDiff>('GET', `/api/tasks/${one.id}/diff`);
+    expect(diff.files.map((f) => f.path)).toEqual(['hello.txt']);
+    // In the person's own folder.
+    expect(readFileSync(join(folder, 'hello.txt'), 'utf8')).toContain('Hello from the fake agent');
+    expect((await request('POST', `/api/tasks/${one.id}/merge`)).statusCode).toBe(409);
+
+    // The second meets it: nothing is merged, its agent settles it, and a person looks again.
+    await api('POST', `/api/tasks/${two.id}/accept`);
+    const back = await api<Task>('POST', `/api/tasks/${two.id}/merge`);
+    expect(['ready', 'running']).toContain(back.status);
+    await reviewed(two.id, 2);
+    await api('POST', `/api/tasks/${two.id}/accept`);
+    expect(await api<Task>('POST', `/api/tasks/${two.id}/merge`)).toMatchObject({
+      status: 'merged',
+    });
+    const log = execFileSync('git', ['log', '--format=%s'], { cwd: folder }).toString();
+    expect(log).toContain('Merge "First"');
+    expect(log).toContain('Merge "The second one"');
   });
 
   it('takes files with a change request and with a goal fix (D213)', async () => {
     const goal = await completedGoal('ask');
+    // A task that is merged into its goal still shows what it changed (D258).
+    const diff = await api<TaskDiff>('GET', `/api/tasks/${goal.tasks[0]!.id}/diff`);
+    expect(diff.files.length).toBeGreaterThan(0);
     const upload = async (name: string) =>
       (
         await api<{ id: string }>('POST', '/api/attachments', {

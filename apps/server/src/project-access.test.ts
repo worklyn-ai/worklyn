@@ -483,6 +483,35 @@ describe('project access', () => {
     expect((await call('GET', `/api/attachments/${secret.id}`, owner)).statusCode).toBe(200);
   });
 
+  it('keeps a file its owner has not sent yet closed to everyone else (D258)', async () => {
+    const { cookie } = await join(null);
+    const file = (
+      await call('POST', '/api/attachments', owner, {
+        name: 'draft.txt',
+        mime: 'text/plain',
+        data: Buffer.from('not sent').toString('base64'),
+      })
+    ).json() as { id: string };
+    const read = async (as: string) =>
+      (await call('GET', `/api/attachments/${file.id}`, as)).statusCode;
+    expect(await read(owner)).toBe(200);
+    // Also to a member who opens every project, by reading it or by sending it on.
+    expect(await read(cookie)).toBe(404);
+    const own = (await task(cookie, open.id, 'Mine')).json() as Task;
+    const note = await call('POST', `/api/tasks/${own.id}/notes`, cookie, {
+      text: 'See',
+      attachmentIds: [file.id],
+    });
+    expect(note.statusCode).toBe(404);
+    // Sent with a task, the team sees it.
+    await t.handle.db
+      .updateTable('tasks')
+      .set({ attachments: JSON.stringify([file.id]) })
+      .where('id', '=', own.id)
+      .execute();
+    expect(await read(cookie)).toBe(200);
+  });
+
   it('holds for access tokens (the person’s own AI tools) and odd addresses', async () => {
     const { cookie } = await join([open.id]);
     const made = await call('POST', '/api/me/tokens', cookie, { name: 'Laptop' });

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   ensureGoalBranch,
   git,
+  healRepo,
   prepareRepo,
   previewMerge,
   runMerge,
@@ -69,6 +70,20 @@ export class ServerRepos {
     return refresh;
   }
 
+  /**
+   * After a start: put right what a power cut damaged (D256), so also results that are only
+   * looked at open again. Returns the projects that needed it.
+   */
+  async healAll(projects: { id: string; repoUrl: string }[]): Promise<string[]> {
+    const healed: string[] = [];
+    for (const p of projects) {
+      const repo = this.repoDir(p.id);
+      const bad = await withRepoLock(repo, () => healRepo(repo, p.repoUrl, git)).catch(() => []);
+      if (bad.length) healed.push(p.id);
+    }
+    return healed;
+  }
+
   private refresh(project: ProjectRef, repo: string): Promise<void> {
     return withRepoLock(repo, async () => {
       // A local folder (D182): a first commit if it has none, and the person's own edits
@@ -82,16 +97,26 @@ export class ServerRepos {
       if (!this.configured.has(repo)) {
         // Workers may only add or fast-forward branches. The checked-out default branch
         // cannot be pushed at all (git refuses pushes to it in a non-bare repository).
-        await git(repo, ['config', 'receive.denyNonFastForwards', 'true']);
-        await git(repo, ['config', 'receive.denyDeletes', 'true']);
-        await git(repo, ['config', 'http.receivepack', 'true']);
-        // Check every pushed object (no malformed trees or paths like .git/), and cap a push
-        // at 1 GB so one request can't fill the disk.
-        await git(repo, ['config', 'receive.fsckObjects', 'true']);
-        await git(repo, ['config', 'receive.maxInputSize', String(1024 * 1024 * 1024)]);
+        const rules = {
+          'receive.denynonfastforwards': 'true',
+          'receive.denydeletes': 'true',
+          'http.receivepack': 'true',
+          // Check every pushed object (no malformed trees or paths like .git/), and cap a push
+          // at 1 GB so one request can't fill the disk.
+          'receive.fsckobjects': 'true',
+          'receive.maxinputsize': String(1024 * 1024 * 1024),
+        };
+        const now = (await git(repo, ['config', '--local', '--list'])).split('\n');
+        for (const [key, value] of Object.entries(rules)) {
+          if (!now.includes(`${key}=${value}`)) await git(repo, ['config', key, value]);
+        }
         this.configured.add(repo);
       }
-      await git(repo, ['checkout', '--quiet', project.defaultBranch]);
+      // Only when it is on another branch: switching writes HEAD, also to what it already is.
+      const on = await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '');
+      if (on.trim() !== project.defaultBranch) {
+        await git(repo, ['checkout', '--quiet', project.defaultBranch]);
+      }
       await git(repo, ['merge', '--ff-only', '--quiet', `origin/${project.defaultBranch}`]).catch(
         () => undefined,
       );

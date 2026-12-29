@@ -5,6 +5,12 @@ import { agentEnv } from './agent-env.js';
 import { findGitBash } from './find-bash.js';
 import { killTree } from './process.js';
 
+/** "1 minute", "5 minutes". */
+export const minutes = (ms: number) => {
+  const n = Math.round(ms / 60_000);
+  return `${n} minute${n === 1 ? '' : 's'}`;
+};
+
 /** Output kept for the run's summary (the end is where failures are). */
 const TAIL_CHARS = 6000;
 /** Lines shown live in the run log before the rest is only counted. */
@@ -125,7 +131,7 @@ export function runCheck(opts: {
       if (stopped === 'timeout') {
         return finish({
           status: 'failed',
-          reason: `The check was stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes`,
+          reason: `The check was stopped after ${minutes(opts.timeoutMs)}`,
           output: '',
         });
       }

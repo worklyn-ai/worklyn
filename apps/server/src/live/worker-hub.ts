@@ -29,6 +29,7 @@ import {
   type ServerToWorker,
   type WorkerToServer,
 } from '@worklyn/shared';
+import { earlierRounds } from '../services/earlier-rounds.js';
 import {
   firstEngine,
   accountKey,
@@ -61,10 +62,11 @@ import {
 } from '../services/project-kit.js';
 import { requestInstructions } from '../services/request-chat.js';
 import {
-  endingQuestion,
+  needsPerson,
   isBuiltinCommand,
   skillAnswerPrompt,
   skillCommand,
+  QUESTION_NOTE,
   skillSessionNote,
 } from '../services/skill-sessions.js';
 import { automationDesignerInstructions } from '../services/automation-designer.js';
@@ -276,9 +278,9 @@ export function usageResetAt(reason: string, now = Date.now()): number {
   if (epoch) return Number(epoch[1]) * 1000;
   const clock = /(?:resets?|try again)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(reason);
   if (clock) {
-    let h = Number(clock[1]) % 12;
-    if (clock[3]?.toLowerCase() === 'pm') h += 12;
-    else if (!clock[3] && Number(clock[1]) === 12) h = 12;
+    const said = Number(clock[1]);
+    // Without am or pm it is a 24-hour clock: "15:52" isn't 3:52 at night.
+    const h = clock[3] ? (said % 12) + (clock[3].toLowerCase() === 'pm' ? 12 : 0) : said;
     const at = new Date(now);
     at.setHours(h, Number(clock[2] ?? 0), 0, 0);
     if (at.getTime() <= now) at.setDate(at.getDate() + 1);
@@ -1263,8 +1265,8 @@ export class WorkerHub {
           msg.status === 'succeeded' &&
           msg.changes.length === 0 &&
           Number(e.plan_only) !== 1 &&
-          // A skill session that asked a question waits for the answer (D176).
-          !endingQuestion(
+          // One that asked a question, or for a key, waits for the person (D176, D260).
+          !needsPerson(
             (
               await this.db
                 .selectFrom('executions')
@@ -2162,14 +2164,10 @@ export class WorkerHub {
     }
     // A skill session (D176): run the /command, and ask the person by ending with a question.
     const command = skillCommand(row.description);
-    if (
-      row.kind === 'work' &&
-      Number(row.plan_only) !== 1 &&
-      command &&
+    if (row.kind === 'work' && Number(row.plan_only) !== 1) {
       // Worklyn's own kickoff (D177) needs no harness.
-      (row.harness_enabled === 1 || isBuiltinCommand(command))
-    ) {
-      description += `\n\n${skillSessionNote(command)}`;
+      const skill = command && (row.harness_enabled === 1 || isBuiltinCommand(command));
+      description += `\n\n${skill ? skillSessionNote(command) : QUESTION_NOTE}`;
     }
     // What the tasks it waits for did, so it doesn't rediscover it (D106).
     if (row.kind === 'work' && row.goal_id) {
@@ -2179,6 +2177,10 @@ export class WorkerHub {
         JSON.parse(row.depends_on || '[]') as string[],
       );
       if (handoff) description += `\n\n${handoff}`;
+    }
+    if (row.kind === 'work' && row.attempt > 1) {
+      const earlier = await earlierRounds(this.db, row.taskId, row.attempt, row.feedback);
+      if (earlier) description += `\n\n${earlier}`;
     }
     // The draft of a request (D219): the chat changes it, and every agent builds from it.
     const agreed =

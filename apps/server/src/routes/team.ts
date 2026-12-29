@@ -133,10 +133,12 @@ export async function teamRoutes(
       const scope = requireOwner(request, db);
       const { password } = parse(passwordResetInputSchema, request.body);
       const me = scope.actor.id!;
-      guesses.check(me);
-      const made = await createReset(scope, request.params.id, password);
+      guesses.take(me);
+      const made = await createReset(scope, request.params.id, password).catch((err: unknown) => {
+        guesses.giveBack(me);
+        throw err;
+      });
       if (!made) {
-        guesses.fail(me);
         throw new HttpError(400, 'wrong_password', 'Your password is incorrect', [
           { path: 'password', message: 'Incorrect password' },
         ]);

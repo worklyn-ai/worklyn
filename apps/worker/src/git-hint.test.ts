@@ -16,6 +16,12 @@ describe('git sign-in hints (D138)', () => {
         "git fetch failed: fatal: Authentication failed for 'https://gitlab.example.com/g/a.git/'",
       ),
     ).toContain('gitlab.example.com');
+    // The GitHub tool can't sign in to GitLab (D256).
+    expect(
+      withSignInHint(
+        "git fetch failed: fatal: could not read Username for 'https://gitlab.com': terminal prompts disabled",
+      ),
+    ).not.toContain('gh auth');
     expect(
       withSignInHint('git fetch failed: git@github.com: Permission denied (publickey).'),
     ).toContain('SSH key');

@@ -118,6 +118,9 @@ describe('login / logout', () => {
     }
   });
 
+  const signIn = (email: string, password: string) =>
+    t.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } });
+
   it('rate-limits repeated failures', async () => {
     t = await createTestApp();
     await setupOwnerSession(t.app);
@@ -129,6 +132,29 @@ describe('login / logout', () => {
       });
     for (let i = 0; i < 10; i++) expect((await attempt()).statusCode).toBe(401);
     expect((await attempt()).statusCode).toBe(429);
+  });
+
+  it('tries no more than the limit when many guesses come at once', async () => {
+    t = await createTestApp();
+    await setupOwnerSession(t.app);
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, (_, i) => signIn(OWNER.email, `wrong-password-${i}`)),
+    );
+    expect(answers.filter((r) => r.statusCode === 401)).toHaveLength(10);
+  });
+
+  it("does not lock out a colleague behind the same address, and can't be reset by signing in", async () => {
+    t = await createTestApp();
+    await setupOwnerSession(t.app);
+    for (let i = 0; i < 12; i++) await signIn('sam@example.com', 'wrong-password');
+    expect((await signIn(OWNER.email, OWNER.password)).statusCode).toBe(200);
+    // One address trying many accounts still stops, whatever else it signs in to.
+    const codes: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      codes.push((await signIn(`user${i}@example.com`, 'wrong-password')).statusCode);
+      if (i === 20) await signIn(OWNER.email, OWNER.password);
+    }
+    expect(codes.at(-1)).toBe(429);
   });
 });
 

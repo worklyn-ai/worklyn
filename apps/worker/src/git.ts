@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, realpath, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type { FileChange } from '@worklyn/shared';
+import { healRepo } from './heal-repo.js';
 import { clearStaleGitLocks, isLockError } from './stale-locks.js';
 
 /**
@@ -67,7 +68,7 @@ export function withSignInHint(message: string): string {
   }
   const fix = ssh
     ? `This computer has no SSH key that ${host} accepts. Add this computer's key to your account there, or use the project's HTTPS address.`
-    : `This computer's git isn't signed in to ${host}, so it can't read a private repository. Sign it in once on this computer: run "git ls-remote <the project's address>" in a terminal and log in when asked (Git Credential Manager), or run "gh auth login" then "gh auth setup-git". Then try again.`;
+    : `${notFound ? `The address may be wrong, or this computer's git isn't signed in to ${host}` : `This computer's git isn't signed in to ${host}`}, so it can't read a private repository. Sign it in once on this computer: run "git ls-remote <the project's address>" in a terminal and log in when asked (Git Credential Manager)${/gitlab|bitbucket|azure/i.test(host) ? '' : ', or run "gh auth login" then "gh auth setup-git" for GitHub'}. Then try again.`;
   return `${message}\n\n${fix}`;
 }
 
@@ -83,7 +84,7 @@ export function git(
   extraConfig: [string, string][] = [],
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'git',
       args,
       {
@@ -100,7 +101,16 @@ export function git(
               withSignInHint(
                 `git ${args[0]} failed: ${(stderr || err.message).trim().slice(0, 500)}`,
               ),
+              // Tells "git said no" from "git never answered".
+              { cause: { code: err.code, killed: err.killed } },
             ),
+          );
+        } else if (child.killed) {
+          // Its time was up just as it finished: Node reports success, but the output is lost.
+          reject(
+            new Error(`git ${args[0]} failed: it took too long`, {
+              cause: { code: null, killed: true },
+            }),
           );
         } else {
           resolve(stdout);
@@ -130,8 +140,14 @@ export async function prepareRepo(cacheDir: string, repoUrl: string): Promise<vo
   if (existsSync(cacheDir)) {
     // Keep the cache pointed at the current source (e.g. after moving to the server mirror).
     if (pointedAt.get(cacheDir) !== repoUrl) {
-      await git(cacheDir, ['remote', 'set-url', 'origin', repoUrl]);
-      await noPromptFor(cacheDir, repoUrl);
+      // Once after each start: a power cut may have left it damaged (D256).
+      await healRepo(cacheDir, repoUrl, git);
+      // Written only when it differs: a file that isn't written can't be lost in a power cut.
+      const url = await git(cacheDir, ['config', '--get', 'remote.origin.url']).catch(() => '');
+      if (url.trim() !== repoUrl) {
+        await git(cacheDir, ['remote', 'set-url', 'origin', repoUrl]);
+        await noPromptFor(cacheDir, repoUrl);
+      }
       pointedAt.set(cacheDir, repoUrl);
     }
     // Locks left by an interrupted git command would fail every fetch from now on (D193).
@@ -161,14 +177,14 @@ export async function prepareRepo(cacheDir: string, repoUrl: string): Promise<vo
   }
 }
 
-async function branchExists(repo: string, branch: string): Promise<boolean> {
-  try {
-    await git(repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
-    return true;
-  } catch {
-    return false;
-  }
+/** Git answered with this exit code; false when it never answered or couldn't start. */
+function gitSaid(err: unknown, code?: number): boolean {
+  const why = (err as Error).cause as { code?: unknown; killed?: boolean } | undefined;
+  if (typeof why?.code !== 'number' || why.killed) return false;
+  return code === undefined || why.code === code;
 }
+
+const branchExists = (repo: string, branch: string) => refExists(repo, `refs/heads/${branch}`);
 
 /** Serialize git operations per repository (worktree add, merges) to avoid index lock races. */
 const repoLocks = new Map<string, Promise<unknown>>();
@@ -191,8 +207,20 @@ async function refExists(repo: string, ref: string): Promise<boolean> {
   try {
     await git(repo, ['rev-parse', '--verify', '--quiet', ref]);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (gitSaid(err)) return false;
+    throw err;
+  }
+}
+
+/** Whether `later` holds everything `earlier` does. A git that fails is not a no. */
+async function isAncestor(repo: string, earlier: string, later: string): Promise<boolean> {
+  try {
+    await git(repo, ['merge-base', '--is-ancestor', earlier, later]);
+    return true;
+  } catch (err) {
+    if (gitSaid(err, 1)) return false;
+    throw err;
   }
 }
 
@@ -214,12 +242,14 @@ export async function createWorktree(opts: {
   branch: string;
   defaultBranch: string;
   goalBranch: string | null;
-}): Promise<{ salvaged: boolean }> {
+}): Promise<Leftover> {
   const { repo, path, branch, defaultBranch, goalBranch } = opts;
-  let salvaged = false;
+  let left: Leftover = { salvaged: false, kept: null };
   if (existsSync(path)) {
-    salvaged = await saveLeftoverWork(repo, path, branch).catch(() => false);
-    await git(repo, ['worktree', 'remove', '--force', path]).catch(() => undefined);
+    left = await secureLeftoverWork(repo, path, branch);
+    if (!left.kept) {
+      await git(repo, ['worktree', 'remove', '--force', path]).catch(() => undefined);
+    }
   }
   await git(repo, ['worktree', 'prune']);
   await mkdir(dirname(path), { recursive: true });
@@ -228,7 +258,55 @@ export async function createWorktree(opts: {
     : baseRefFor(defaultBranch, goalBranch);
   // -B (re)points the local branch at the start ref, discarding stale local state.
   await git(repo, ['worktree', 'add', '--quiet', '-B', branch, path, start]);
-  return { salvaged };
+  return left;
+}
+
+/** What became of work an interrupted run left behind. */
+export interface Leftover {
+  /** It was committed and published. */
+  salvaged: boolean;
+  /** It couldn't be saved: the folder was moved here, with everything in it. */
+  kept: string | null;
+}
+
+/**
+ * Save what an interrupted run left, before its folder is used again. When that fails (a file in
+ * use, a full disk, a damaged folder) the folder is moved aside, never deleted (D256): it can be
+ * the only copy of hours of work.
+ */
+export async function secureLeftoverWork(
+  repo: string,
+  path: string,
+  branch: string,
+): Promise<Leftover> {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      return { salvaged: await saveLeftoverWork(repo, path, branch), kept: null };
+    } catch {
+      // Once more: a virus scanner or an editor often lets go of a file in a moment.
+    }
+  }
+  return { salvaged: false, kept: await setAside(repo, path) };
+}
+
+/** Move a checkout out of the way with all that is in it. Null when there was nothing in it. */
+async function setAside(repo: string, path: string): Promise<string | null> {
+  const names = await readdir(path);
+  if (!names.some((n) => n !== '.git')) {
+    await rm(path, { recursive: true, force: true });
+    return null;
+  }
+  const kept = join(dirname(path), `kept-${basename(path)}-${Date.now()}`);
+  try {
+    await rename(path, kept);
+  } catch (err) {
+    throw new Error(
+      `Unfinished work in ${path} could not be saved or moved, so it was left as it is. Close the programs that use this folder, then try again (${(err as Error).message})`,
+      { cause: err },
+    );
+  }
+  await git(repo, ['worktree', 'prune']).catch(() => undefined);
+  return kept;
 }
 
 /**
@@ -250,11 +328,7 @@ export async function saveLeftoverWork(
   if (await refExists(repo, remote)) {
     const published = (await git(repo, ['rev-parse', remote])).trim();
     if (published === head) return false;
-    const ahead = await git(repo, ['merge-base', '--is-ancestor', published, head]).then(
-      () => true,
-      () => false,
-    );
-    if (!ahead) return false;
+    if (!(await isAncestor(repo, published, head))) return false;
   } else if (head === before && !(await hasOwnCommits(worktree))) {
     return false;
   }
@@ -312,10 +386,7 @@ export async function hasUnsavedWork(repo: string, path: string, branch: string)
   const head = (await git(path, ['rev-parse', 'HEAD'])).trim();
   const published = (await git(repo, ['rev-parse', remote])).trim();
   if (head === published) return false;
-  return git(repo, ['merge-base', '--is-ancestor', published, head]).then(
-    () => true,
-    () => false,
-  );
+  return isAncestor(repo, published, head);
 }
 
 /**
@@ -331,11 +402,13 @@ export async function prepareTaskCheckout(opts: {
   branch: string;
   defaultBranch: string;
   goalBranch: string | null;
-}): Promise<{ salvaged: boolean; reused: boolean; changedLockfiles: string[] }> {
+}): Promise<Leftover & { reused: boolean; changedLockfiles: string[] }> {
   const { repo, path, branch, defaultBranch, goalBranch } = opts;
+  let left: Leftover = { salvaged: false, kept: null };
   if (existsSync(join(path, '.git'))) {
     // Never take over another task's unsaved work: it stays until that task runs again.
-    const holder = await checkoutBranch(path).catch(() => null);
+    // Undefined: git can't say, so nobody knows what is in it.
+    const holder = await checkoutBranch(path).catch(() => undefined);
     if (
       holder &&
       holder !== branch &&
@@ -343,11 +416,12 @@ export async function prepareTaskCheckout(opts: {
     ) {
       throw new Error(`This checkout holds unsaved work of ${holder}`);
     }
+    if (holder === undefined || holder === branch) {
+      left = await secureLeftoverWork(repo, path, branch);
+    }
+  }
+  if (existsSync(join(path, '.git'))) {
     try {
-      let salvaged = false;
-      if ((await checkoutBranch(path)) === branch) {
-        salvaged = await saveLeftoverWork(repo, path, branch).catch(() => false);
-      }
       const before = (await git(path, ['rev-parse', 'HEAD'])).trim();
       // Drop whatever an earlier run left half done (a merge, edits), then switch.
       await git(path, ['merge', '--abort']).catch(() => undefined);
@@ -363,15 +437,20 @@ export async function prepareTaskCheckout(opts: {
         .split('\n')
         .map((f) => f.trim())
         .filter((f) => f && LOCKFILES.has(f.split('/').pop()!));
-      return { salvaged, reused: true, changedLockfiles };
+      return { ...left, reused: true, changedLockfiles };
     } catch {
-      // Damaged: make it again.
+      // Damaged, and nothing in it is needed any more: make it again.
       await git(repo, ['worktree', 'remove', '--force', path]).catch(() => undefined);
       await rm(path, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-  const { salvaged } = await createWorktree({ repo, path, branch, defaultBranch, goalBranch });
-  return { salvaged, reused: false, changedLockfiles: [] };
+  const made = await createWorktree({ repo, path, branch, defaultBranch, goalBranch });
+  return {
+    salvaged: left.salvaged || made.salvaged,
+    kept: left.kept ?? made.kept,
+    reused: false,
+    changedLockfiles: [],
+  };
 }
 
 /** Let go of the task branch once its work is published, so any task can use the checkout. */

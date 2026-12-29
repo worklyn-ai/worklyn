@@ -152,6 +152,8 @@ export const repoInspectionSchema = z.object({
   insideRepo: z.string().nullable(),
   /** Files changed in the folder but not committed. */
   uncommitted: z.number().int(),
+  /** Why the repository can't be read from the PC that runs Worklyn (D258); null = it can. */
+  problem: z.string().nullable(),
 });
 export type RepoInspection = z.infer<typeof repoInspectionSchema>;
 

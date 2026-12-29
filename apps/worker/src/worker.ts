@@ -1,3 +1,4 @@
+import { treesEnded } from './process.js';
 import { platform, release } from 'node:os';
 import { cleanupWorkerData } from './cleanup.js';
 import { EngineWatch, printOf } from './engine-watch.js';
@@ -606,6 +607,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
       clearTimeout(reconnectTimer);
       for (const controller of running.values()) controller.abort();
       socket?.close();
+      await treesEnded();
     },
   };
 }

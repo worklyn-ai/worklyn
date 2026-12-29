@@ -19,7 +19,10 @@ export class SecretBox {
     const file = join(dataDir, 'secret.key');
     if (!existsSync(file)) {
       mkdirSync(dataDir, { recursive: true });
-      writeFileSync(file, randomBytes(32).toString('base64'), { mode: 0o600 });
+      writeFileSync(file, randomBytes(32).toString('base64'), {
+        mode: 0o600,
+        flush: true,
+      });
     }
     this.key = Buffer.from(readFileSync(file, 'utf8').trim(), 'base64');
     if (this.key.length !== 32) throw new Error(`Invalid secret key file: ${file}`);

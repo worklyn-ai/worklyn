@@ -4,6 +4,7 @@ import type { Database } from '@worklyn/db';
 import {
   CLONE_SMALL,
   CLONE_TRUST,
+  neededSecrets,
   cloneAnswerSchema,
   cloneReplySchema,
   type Clone,
@@ -420,6 +421,8 @@ export async function startCloneReview(
 ): Promise<string | null> {
   const o = await ownerClone(db, taskId);
   if (!o || o.t.status !== 'review') return null;
+  // It waits for a key only the person has: nothing to review yet.
+  if (neededSecrets(o.task.latestExecution?.summary).length) return null;
   return startRun(
     o,
     'review',

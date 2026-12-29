@@ -9,7 +9,9 @@ import type { Database } from '@worklyn/db';
 import { WORKLYN_VERSION, type HealthResponse } from '@worklyn/shared';
 import { silentLogger, type Logger } from '@worklyn/shared/log';
 import { registerAuth } from './http/auth-plugin.js';
+import { registerOneAtATime } from './http/one-at-a-time.js';
 import { registerErrorHandler } from './http/errors.js';
+import { shrinkAnswer } from './http/shrink.js';
 import { fastifyLogger, registerRequestLog } from './http/logger.js';
 import { registerHostCheck, registerSecurityHeaders } from './http/security.js';
 import { LiveBus } from './live/bus.js';
@@ -31,7 +33,7 @@ import { attachmentRoutes } from './routes/attachments.js';
 import { attachmentFiles } from './services/attachments.js';
 import { answerChoice, handleChatSettled } from './services/chat.js';
 import { onCloneRunSettled, startCloneAnswer, startCloneReview } from './services/clone.js';
-import { postSkillQuestion } from './services/skill-sessions.js';
+import { needsPerson, postSkillQuestion } from './services/skill-sessions.js';
 import { meRoutes } from './routes/me.js';
 import { profileRoutes } from './routes/profile.js';
 import type { GithubFetch } from './services/github.js';
@@ -155,6 +157,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // First, before anything else answers: refuse unknown host names, then harden responses.
   if (options.allowedHosts) registerHostCheck(app, options.allowedHosts);
   registerSecurityHeaders(app);
+  registerOneAtATime(app);
   registerRequestLog(app, log.child('http'));
   const startedAt = Date.now();
   const { db } = options;
@@ -252,6 +255,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       .where('tasks.id', '=', taskId)
       .executeTakeFirst();
     if (!row || row.kind !== 'work' || row.status !== 'review' || row.auto_merge !== 1) return;
+    // It stopped because a key isn't set (D147): the work is not done yet.
+    const run = await db
+      .selectFrom('executions')
+      .select('summary')
+      .where('task_id', '=', taskId)
+      .orderBy('attempt', 'desc')
+      .executeTakeFirst();
+    if (needsPerson(run?.summary ?? null)) return;
     const scope = {
       db,
       orgId: row.organization_id,
@@ -399,8 +410,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onReady', async () => telegram.start());
   app.addHook('onClose', async () => telegram.stop());
   app.addHook('onReady', async () => hub.start());
+  app.addHook('onReady', async () => {
+    // Not waited for: a start is never slower because of it.
+    void db
+      .selectFrom('projects')
+      .select(['id', 'name', 'repo_url as repoUrl'])
+      .execute()
+      .then(async (all) => {
+        for (const id of await repos.healAll(all)) {
+          const { name } = all.find((p) => p.id === id)!;
+          log.warn(`Repaired Worklyn's copy of ${name}: this computer went off while saving it`);
+        }
+      })
+      .catch(() => undefined);
+  });
   app.addHook('onClose', async () => hub.stop());
 
+  app.addHook('onSend', shrinkAnswer);
   registerErrorHandler(app);
   await registerAuth(app, db, publishedOrigins(options.publicUrl, options.proxyHosts));
   await app.register(fastifyWebsocket, { options: { maxPayload: 4 * 1024 * 1024 } });

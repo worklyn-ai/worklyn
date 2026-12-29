@@ -61,6 +61,15 @@ describe('local folder projects (D67)', () => {
     expect(project.folder?.toLowerCase()).toBe(seen.folder?.toLowerCase());
   });
 
+  it('says why a repository address does not work (D258)', async () => {
+    const gone = `file-does-not-exist-${Date.now()}`;
+    const res = await post('/api/projects/inspect', { repoUrl: `http://127.0.0.1:9/${gone}.git` });
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as RepoInspection).problem).toMatch(/could not open the project/);
+    const good = await post('/api/projects/inspect', { repoUrl: localClone() });
+    expect((good.json() as RepoInspection).problem).toBeNull();
+  });
+
   it('explains missing folders, and refuses a whole drive or home folder', async () => {
     const missing = await post('/api/projects', { name: 'A', repoUrl: 'D:/no/such/folder/xyz' });
     expect(missing.statusCode).toBe(400);
