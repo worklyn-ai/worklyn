@@ -33,7 +33,7 @@ import { attachmentRoutes } from './routes/attachments.js';
 import { attachmentFiles } from './services/attachments.js';
 import { answerChoice, handleChatSettled } from './services/chat.js';
 import { onCloneRunSettled, startCloneAnswer, startCloneReview } from './services/clone.js';
-import { postSkillQuestion } from './services/skill-sessions.js';
+import { needsPerson, postSkillQuestion } from './services/skill-sessions.js';
 import { meRoutes } from './routes/me.js';
 import { profileRoutes } from './routes/profile.js';
 import type { GithubFetch } from './services/github.js';
@@ -255,6 +255,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       .where('tasks.id', '=', taskId)
       .executeTakeFirst();
     if (!row || row.kind !== 'work' || row.status !== 'review' || row.auto_merge !== 1) return;
+    // It stopped because a key isn't set (D147): the work is not done yet.
+    const run = await db
+      .selectFrom('executions')
+      .select('summary')
+      .where('task_id', '=', taskId)
+      .orderBy('attempt', 'desc')
+      .executeTakeFirst();
+    if (needsPerson(run?.summary ?? null)) return;
     const scope = {
       db,
       orgId: row.organization_id,

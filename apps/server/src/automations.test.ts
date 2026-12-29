@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
 import type {
   Automation,
+  AutomationRunPage,
   Conversation,
   ConversationDetail,
   CreatedInvite,
@@ -669,6 +670,44 @@ describe('automations (D110)', () => {
       ['Webhook: three', 'passed'],
       ['Webhook: four', 'skipped'],
     ]);
+  });
+
+  it('shows every run that is kept, a page at a time (D259)', async () => {
+    const auto = await create(owner, {
+      name: 'Many runs',
+      action: { kind: 'ask', prompt: 'Look' },
+    });
+    const org = await handle.db
+      .selectFrom('automations')
+      .select('organization_id')
+      .where('id', '=', auto.id)
+      .executeTakeFirstOrThrow();
+    for (let i = 0; i < 25; i++) {
+      await handle.db
+        .insertInto('automation_runs')
+        .values({
+          id: `run-${i}`,
+          organization_id: org.organization_id,
+          automation_id: auto.id,
+          status: 'passed',
+          trigger: 'schedule',
+          note: `Run ${i}`,
+          // The oldest are weeks ago.
+          started_at: new Date(Date.now() - (25 - i) * 86_400_000).toISOString(),
+        })
+        .execute();
+    }
+    expect((await get(auto.id)).runs.map((r) => r.note)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `Run ${24 - i}`),
+    );
+    const last = await api<AutomationRunPage>(
+      owner,
+      'GET',
+      `/api/automations/${auto.id}/runs?limit=10&offset=20`,
+    );
+    expect(last.total).toBe(25);
+    expect(last.items.map((r) => r.note)).toEqual(['Run 4', 'Run 3', 'Run 2', 'Run 1', 'Run 0']);
+    expect((await call(owner, 'GET', '/api/automations/other/runs')).statusCode).toBe(404);
   });
 
   it('starts when a task finishes, never for its own work (D115)', async () => {

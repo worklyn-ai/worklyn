@@ -4,12 +4,12 @@ import { ArrowUpRight, Check, ChevronDown, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
-import { useDecideRun } from '@/lib/queries';
+import { useAutomationRuns, useDecideRun } from '@/lib/queries';
 import type { AutomationRun, AutomationRunStatus } from '@worklyn/shared';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { timeAgo } from '@/components/tasks/task-status';
 import { cn } from '@/lib/utils';
-import { Pager, usePages } from '@/components/ui/pager';
+import { Pager } from '@/components/ui/pager';
 
 export const RUN_STYLE: Record<AutomationRunStatus, { label: string; dot: string; text: string }> =
   {
@@ -200,9 +200,25 @@ function Timeline({ run }: { run: AutomationRun }) {
   );
 }
 
-export function RunHistory({ runs, focus }: { runs: AutomationRun[]; focus?: string | null }) {
+const PAGE = 10;
+
+/** Every run that is kept, newest first; the first page is there at once (D259). */
+export function RunHistory({
+  automationId,
+  runs,
+  focus,
+}: {
+  automationId: string;
+  runs: AutomationRun[];
+  focus?: string | null;
+}) {
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const { shown, pager } = usePages(runs, 10);
+  const [page, setPage] = useState(0);
+  const loaded = useAutomationRuns(automationId, page, PAGE);
+  // A run opened from the Inbox may be older than the newest ones.
+  const first = loaded.data?.items ?? runs.slice(0, PAGE);
+  const asked = page === 0 ? runs.find((r) => r.id === focus) : undefined;
+  const shown = asked && !first.some((r) => r.id === asked.id) ? [asked, ...first] : first;
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col divide-y rounded-xl border">
@@ -285,7 +301,13 @@ export function RunHistory({ runs, focus }: { runs: AutomationRun[]; focus?: str
           );
         })}
       </ul>
-      <Pager {...pager} />
+      <Pager
+        page={page}
+        pageSize={PAGE}
+        total={loaded.data?.total ?? runs.length}
+        onPage={setPage}
+        busy={loaded.isPlaceholderData}
+      />
     </div>
   );
 }

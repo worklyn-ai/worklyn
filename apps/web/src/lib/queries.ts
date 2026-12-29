@@ -84,6 +84,7 @@ import type {
   GoalTaskInput,
   GoalTaskUpdate,
   Automation,
+  AutomationRunPage,
   AutomationCreateInput,
   AutomationUpdate,
   Inbox,
@@ -1603,6 +1604,19 @@ export function useAutomations() {
   return useQuery({
     queryKey: automationKeys.all,
     queryFn: () => api<Automation[]>('GET', '/api/automations'),
+  });
+}
+
+/** One page of an automation's runs (D259); its newest are in the list already. */
+export function useAutomationRuns(id: string, page: number, pageSize: number) {
+  return useQuery({
+    queryKey: [...automationKeys.all, id, 'runs', page, pageSize],
+    queryFn: () =>
+      api<AutomationRunPage>(
+        'GET',
+        `/api/automations/${id}/runs?limit=${pageSize}&offset=${page * pageSize}`,
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 

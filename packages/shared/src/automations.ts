@@ -330,6 +330,12 @@ export const automationSchema = z.object({
 });
 export type Automation = z.infer<typeof automationSchema>;
 
+/** One page of an automation's runs, newest first (D259). */
+export interface AutomationRunPage {
+  items: AutomationRun[];
+  total: number;
+}
+
 /* ---------- Inbox (D110) ---------- */
 
 export const notificationSchema = z.object({

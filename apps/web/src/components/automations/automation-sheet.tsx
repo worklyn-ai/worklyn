@@ -1202,6 +1202,7 @@ function AutomationForm({ target, onClose }: { target: AutomationTarget; onClose
               {editing && editing.runs.length > 0 && (
                 <Section title="Recent runs">
                   <RunHistory
+                    automationId={editing.id}
                     runs={editing.runs}
                     focus={target.kind === 'edit' ? (target.focusRun ?? null) : null}
                   />

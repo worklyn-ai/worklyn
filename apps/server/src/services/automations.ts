@@ -22,6 +22,7 @@ import {
   type AutomationEvent,
   type AutomationFields,
   type AutomationRun,
+  type AutomationRunPage,
   type AutomationRunStatus,
   type AutomationSchedule,
   type AutomationPatch,
@@ -241,40 +242,24 @@ export async function listAutomations(scope: Scope, projectId?: string): Promise
   if (projectId) q = q.where('automations.project_id', '=', projectId);
   const rows = await q.execute();
   if (rows.length === 0) return [];
-  const runs = await scope.db
-    .selectFrom('automation_runs')
-    .selectAll()
-    .where(
-      'automation_id',
-      'in',
-      rows.map((r) => r.id),
-    )
-    .where('started_at', '>', new Date(Date.now() - 14 * 86_400_000).toISOString())
-    .orderBy('started_at', 'desc')
-    .execute();
-  // Only the runs shown, and one query for what their AI runs cost (D111).
-  const shown = new Map<string, typeof runs>();
-  for (const r of runs) {
-    const list = shown.get(r.automation_id) ?? [];
-    // The one going now is always there, also with many events waiting behind it.
-    if (list.length < RECENT_RUNS || r.status === 'running') list.push(r);
-    shown.set(r.automation_id, list);
-  }
-  const taskIds = [...shown.values()]
-    .flat()
-    .flatMap((r) => [r.check_task_id, r.task_id])
-    .filter((id): id is string => !!id);
-  const cost = new Map<string, number>();
-  if (taskIds.length) {
-    const spent = await scope.db
-      .selectFrom('executions')
-      .select(['task_id', (eb) => eb.fn.sum<number>('cost_usd').as('usd')])
-      .where('task_id', 'in', taskIds)
-      .where('cost_usd', 'is not', null)
-      .groupBy('task_id')
-      .execute();
-    for (const s of spent) if (s.usd !== null) cost.set(s.task_id, Number(s.usd));
-  }
+  // Each automation's newest runs, and every open one: there may be many events waiting (D258).
+  // Asked one by one, so a list never reads thousands of older runs (D259).
+  const shown = new Map(
+    await Promise.all(
+      rows.map(async (r) => {
+        const of = scope.db
+          .selectFrom('automation_runs')
+          .selectAll()
+          .where('automation_id', '=', r.id)
+          .orderBy('started_at', 'desc');
+        const newest = await of.limit(RECENT_RUNS).execute();
+        const open = await of.where('status', 'in', ['running', 'waiting']).execute();
+        const has = new Set(newest.map((n) => n.id));
+        return [r.id, [...newest, ...open.filter((o) => !has.has(o.id))]] as const;
+      }),
+    ),
+  );
+  const cost = await costOf(scope, [...shown.values()].flat());
   const byAutomation = new Map<string, AutomationRun[]>();
   for (const [id, list] of shown)
     byAutomation.set(
@@ -283,6 +268,47 @@ export async function listAutomations(scope: Scope, projectId?: string): Promise
     );
   const owner = await isOwner(scope);
   return rows.map((r) => toDto(r, r.project_name, byAutomation.get(r.id) ?? [], owner, scope));
+}
+
+/** What the AI runs of these cost (D111). */
+async function costOf(
+  scope: Scope,
+  runs: { check_task_id: string | null; task_id: string | null }[],
+): Promise<Map<string, number>> {
+  const cost = new Map<string, number>();
+  const taskIds = runs.flatMap((r) => [r.check_task_id, r.task_id]).filter((id) => id !== null);
+  if (!taskIds.length) return cost;
+  const spent = await scope.db
+    .selectFrom('executions')
+    .select(['task_id', (eb) => eb.fn.sum<number>('cost_usd').as('usd')])
+    .where('task_id', 'in', taskIds)
+    .where('cost_usd', 'is not', null)
+    .groupBy('task_id')
+    .execute();
+  for (const s of spent) if (s.usd !== null) cost.set(s.task_id, Number(s.usd));
+  return cost;
+}
+
+/** All runs that are kept, a page at a time (D259). */
+export async function pageRuns(
+  scope: Scope,
+  id: string,
+  { limit, offset }: { limit: number; offset: number },
+): Promise<AutomationRunPage> {
+  await getAutomation(scope, id);
+  const of = scope.db.selectFrom('automation_runs').where('automation_id', '=', id);
+  const { total } = await of
+    .select((eb) => eb.fn.countAll<number>().as('total'))
+    .executeTakeFirstOrThrow();
+  const runs = await of
+    .selectAll()
+    .orderBy('started_at', 'desc')
+    .orderBy('id')
+    .limit(limit)
+    .offset(offset)
+    .execute();
+  const cost = await costOf(scope, runs);
+  return { items: runs.map((r) => runToDto(r, cost)), total: Number(total) };
 }
 
 function toDto(
