@@ -32,7 +32,8 @@ import {
   pushBranch,
   pushBranchToOrigin,
   releaseTaskCheckout,
-  saveLeftoverWork,
+  secureLeftoverWork,
+  type Leftover,
   shipGoal,
   syncWithBranch,
   withRepoLock,
@@ -186,9 +187,14 @@ export async function runAssignment(
                 chatCheckout,
                 baseRefFor(a.project.defaultBranch, a.goalBranch),
               );
-              return { salvaged: false, reused: true, changedLockfiles: [] as string[] };
+              return {
+                salvaged: false,
+                kept: null,
+                reused: true,
+                changedLockfiles: [] as string[],
+              };
             }
-            const legacySalvaged = await tidyOldWorktrees(deps.dataDir, repo, a.branch);
+            const legacy = await tidyOldWorktrees(deps.dataDir, repo, a.branch);
             held.slot = await takeTaskSlot(deps.dataDir, a.project.id, repo, a.branch);
             worktree = held.slot.path;
             const prepared = await prepareTaskCheckout({
@@ -198,7 +204,11 @@ export async function runAssignment(
               defaultBranch: a.project.defaultBranch,
               goalBranch: a.goalBranch,
             });
-            return { ...prepared, salvaged: prepared.salvaged || legacySalvaged };
+            return {
+              ...prepared,
+              salvaged: prepared.salvaged || legacy.salvaged,
+              kept: prepared.kept ?? legacy.kept,
+            };
           });
           changedLockfiles = ready.changedLockfiles;
           // Marks the checkout as used, so storage cleanup (D151) keeps it.
@@ -208,6 +218,13 @@ export async function runAssignment(
               type: 'log',
               level: 'info',
               text: 'Saved the work an interrupted run left on this machine, and carried on from it',
+            });
+          }
+          if (ready.kept) {
+            emit({
+              type: 'log',
+              level: 'warn',
+              text: `The work an interrupted run left could not be saved to the branch. Nothing was deleted: it is in ${ready.kept}`,
             });
           }
           emit({
@@ -600,24 +617,24 @@ const tidied = new Set<string>();
 /**
  * Before D105 every task had its own worktree under worktrees/, kept forever. Carry over
  * work an interrupted run of this task left in its old one, and remove old ones that hold
- * nothing unsaved (once per repo; goal worktrees stay). Returns whether work was saved.
+ * nothing unsaved (once per repo; goal worktrees stay). Returns what became of that work.
  */
-async function tidyOldWorktrees(dataDir: string, repo: string, branch: string): Promise<boolean> {
+async function tidyOldWorktrees(dataDir: string, repo: string, branch: string): Promise<Leftover> {
+  let left: Leftover = { salvaged: false, kept: null };
   const dir = join(dataDir, 'worktrees');
-  if (!existsSync(dir)) return false;
+  if (!existsSync(dir)) return left;
   const remove = async (path: string) => {
     await git(repo, ['worktree', 'remove', '--force', path]).catch(() => undefined);
     await rm(path, { recursive: true, force: true }).catch(() => undefined);
   };
-  let salvaged = false;
   const firstLook = !tidied.has(repo);
   tidied.add(repo);
   for (const w of await listWorktrees(repo, dir)) {
     const name = w.path.replace(/\\/g, '/').split('/').pop() ?? '';
     if (name.startsWith('goal-')) continue;
     if (w.branch === branch) {
-      salvaged = await saveLeftoverWork(repo, w.path, branch).catch(() => false);
-      await remove(w.path);
+      left = await secureLeftoverWork(repo, w.path, branch);
+      if (!left.kept) await remove(w.path);
     } else if (
       firstLook &&
       (!w.branch || !(await hasUnsavedWork(repo, w.path, w.branch).catch(() => true)))
@@ -625,7 +642,7 @@ async function tidyOldWorktrees(dataDir: string, repo: string, branch: string): 
       await remove(w.path);
     }
   }
-  return salvaged;
+  return left;
 }
 
 /* ---------- Chat checkouts (D95) ---------- */
