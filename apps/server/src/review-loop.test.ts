@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
-import type { Approval, ExecutionEvent, Goal, ShipCheck, Task } from '@worklyn/shared';
+import type { Approval, ExecutionEvent, Goal, ShipCheck, Task, TaskDiff } from '@worklyn/shared';
 import { buildApp } from './app.js';
 import { earlierRounds } from './services/earlier-rounds.js';
 import type { PullRequestRequest } from './services/pull-requests.js';
@@ -310,6 +310,9 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
     expect(await api<Task>('POST', `/api/tasks/${one.id}/merge`)).toMatchObject({
       status: 'merged',
     });
+    // What it changed can still be looked at, line by line.
+    const diff = await api<TaskDiff>('GET', `/api/tasks/${one.id}/diff`);
+    expect(diff.files.map((f) => f.path)).toEqual(['hello.txt']);
     // In the person's own folder.
     expect(readFileSync(join(folder, 'hello.txt'), 'utf8')).toContain('Hello from the fake agent');
     expect((await request('POST', `/api/tasks/${one.id}/merge`)).statusCode).toBe(409);
@@ -330,6 +333,9 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
 
   it('takes files with a change request and with a goal fix (D213)', async () => {
     const goal = await completedGoal('ask');
+    // A task that is merged into its goal still shows what it changed (D258).
+    const diff = await api<TaskDiff>('GET', `/api/tasks/${goal.tasks[0]!.id}/diff`);
+    expect(diff.files.length).toBeGreaterThan(0);
     const upload = async (name: string) =>
       (
         await api<{ id: string }>('POST', '/api/attachments', {
