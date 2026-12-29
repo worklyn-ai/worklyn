@@ -23,6 +23,7 @@ import { resolveGoalConflicts } from '../services/goal-edits.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { localFolderOf } from '../services/local-repos.js';
 import { saveMyFolder } from '../services/my-folder.js';
+import { mergeTaskIntoMain } from '../services/merge-task.js';
 import { attachToTask } from '../services/attachments.js';
 import { createMemory } from '../services/memory.js';
 import type { GithubFetch } from '../services/github.js';
@@ -97,6 +98,32 @@ export async function reviewRoutes(
     const isOwner = request.me!.user.role === 'owner';
     assertNotPlan(await getTask(scope, request.params.id));
     return openTaskPullRequest(shipDeps, scope, isOwner, request.params.id);
+  });
+
+  /** An accepted task outside a goal, into the branch it started from (D257). */
+  app.post<IdParams>('/api/tasks/:id/merge', async (request): Promise<Task> => {
+    const scope = requireOwner(request, db);
+    const { push } = parse(shipInputSchema, request.body ?? {});
+    const task = await getTask(scope, request.params.id);
+    const project = await db
+      .selectFrom('projects')
+      .select('push_policy')
+      .where('id', '=', task.projectId)
+      .executeTakeFirstOrThrow();
+    if (push && project.push_policy === 'never') {
+      throw new HttpError(
+        403,
+        'push_disabled',
+        'This project never pushes. Change its push policy to allow it.',
+      );
+    }
+    return mergeTaskIntoMain(
+      { db, bus, fx, repos },
+      scope,
+      await projectRef(db, task.projectId, task.baseBranch),
+      task.id,
+      push || project.push_policy === 'auto',
+    );
   });
 
   /**

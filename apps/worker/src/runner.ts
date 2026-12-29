@@ -38,7 +38,7 @@ import {
   withRepoLock,
   type MergeOutcome,
 } from './git.js';
-import { runCheck } from './check.js';
+import { minutes, runCheck } from './check.js';
 import { addFlowMcp, addHttpMcp, prepareHarness, type HarnessSetup } from './harness.js';
 import { buildProjectMap } from './project-map.js';
 import { prepareReferences, type ReadyReference } from './references.js';
@@ -130,7 +130,7 @@ export async function runAssignment(
       return {
         ...outcome,
         status: 'failed',
-        reason: `Stopped after ${Math.round(a.timeLimitMs! / 60_000)} minutes, its time limit`,
+        reason: `Stopped after ${minutes(a.timeLimitMs!)}, its time limit`,
       };
     }
     return outcome;

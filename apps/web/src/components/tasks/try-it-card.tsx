@@ -1,12 +1,13 @@
-import { ExternalLink, GitPullRequest, Loader2 } from 'lucide-react';
+import { ExternalLink, GitMerge, GitPullRequest, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ExecutionEvent, Task } from '@worklyn/shared';
 import { Link } from 'react-router';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { Button } from '@/components/ui/button';
 import { toastAccountError } from '@/lib/accounts';
+import { errorMessage } from '@/lib/api';
 import { agentFolder } from '@/lib/editor';
-import { useMe, useProjects, useTaskPullRequest } from '@/lib/queries';
+import { useMe, useMergeTask, useProjects, useTaskPullRequest } from '@/lib/queries';
 import { Command } from './command-block';
 import { TryInMyFolder } from './try-in-my-folder';
 
@@ -17,6 +18,7 @@ export { Command };
 export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent[] }) {
   const projects = useProjects();
   const openPr = useTaskPullRequest();
+  const merge = useMergeTask();
   const me = useMe().data;
   const e = task.latestExecution;
   // The agent's own folder only exists on the machine that ran it.
@@ -44,7 +46,12 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
   }
   const worked = agentFolder(events);
   const standalone = !task.goalId;
-  const canPr = standalone && (task.status === 'review' || task.status === 'accepted');
+  const main = task.baseBranch ?? project?.defaultBranch ?? 'main';
+  // A project that never pushes has no pull requests: its work goes into main here (D257).
+  const pushes = project?.pushPolicy !== 'never';
+  const canPr = pushes && standalone && (task.status === 'review' || task.status === 'accepted');
+  const mergeHere = standalone && !task.prUrl && !!project && (project.local || !pushes);
+  const canMerge = mergeHere && task.status === 'accepted';
 
   return (
     <SpotlightCard className="min-w-0 p-5">
@@ -55,7 +62,9 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
           ? task.prUrl
             ? 'Its pull request is open: ask for changes there.'
             : 'Found a problem? Request changes sends it back to the agent.'
-          : 'Run it like any branch before you accept it.'}
+          : task.status === 'merged'
+            ? `It is in ${main} now.`
+            : 'Run it like any branch before you accept it.'}
       </p>
 
       <div className="mt-4 flex flex-col gap-3">
@@ -91,6 +100,7 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
         ) : (
           canPr && (
             <Button
+              variant={canMerge ? 'outline' : 'default'}
               disabled={openPr.isPending}
               onClick={() =>
                 openPr.mutate(task.id, {
@@ -113,6 +123,37 @@ export function TryItCard({ task, events }: { task: Task; events: ExecutionEvent
             </Button>
           )
         )}
+        {canMerge &&
+          (me?.user.role === 'owner' ? (
+            <Button
+              className="-order-1"
+              disabled={merge.isPending}
+              onClick={() =>
+                merge.mutate(task.id, {
+                  onSuccess: (t) =>
+                    t.status === 'merged'
+                      ? toast.success(`It is in ${main} now`)
+                      : toast.message(`${main} changed in the same places`, {
+                          description:
+                            'The agent brings both together. Then you review it once more.',
+                        }),
+                  onError: (err) => toast.error(errorMessage(err)),
+                })
+              }
+            >
+              {merge.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <GitMerge className="h-3.5 w-3.5" />
+              )}
+              Put it into {main}
+            </Button>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              A workspace owner puts it into <span className="font-mono">{main}</span>. Until then
+              new tasks start without it.
+            </p>
+          ))}
         {!standalone && (
           <p className="text-xs text-muted-foreground">
             This task is part of a goal: accept it here, and the goal opens one pull request for

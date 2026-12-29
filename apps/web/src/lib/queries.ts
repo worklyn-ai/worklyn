@@ -1223,6 +1223,15 @@ export function useTaskPullRequest() {
   });
 }
 
+/** An accepted task outside a goal, into the main branch (D257). */
+export function useMergeTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<Task>('POST', `/api/tasks/${id}/merge`),
+    onSettled: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+  });
+}
+
 /** Delete a task or a goal made by mistake (D74). */
 export function useDeleteTask() {
   const qc = useQueryClient();

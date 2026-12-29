@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -276,6 +276,56 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
     );
     const carried = 'It was interrupted. Earlier: Use a friendlier greeting';
     expect(await earlierRounds(db, task.id, 3, carried)).toBeNull();
+  });
+
+  it('puts single tasks into the main branch of a local folder, one after another (D257)', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'worklyn-mine-'));
+    writeFileSync(join(folder, 'README.md'), '# Mine\n');
+    const project = await api<{ id: string }>('POST', '/api/projects', {
+      name: 'Mine',
+      repoUrl: folder,
+      defaultBranch: 'main',
+      pushPolicy: 'never',
+    });
+    const reviewed = (id: string, attempt = 1) =>
+      waitFor(
+        () => api<Task>('GET', `/api/tasks/${id}`),
+        (t) => t.status === 'review' && t.latestExecution?.attempt === attempt,
+      );
+    const make = (title: string) =>
+      api<Task>('POST', '/api/tasks', {
+        projectId: project.id,
+        role: 'backend',
+        title,
+        description: title,
+      });
+    // Both start from the same main and change the same file.
+    const [one, two] = await Promise.all([make('First'), make('The second one')]);
+    await Promise.all([reviewed(one.id), reviewed(two.id)]);
+
+    const early = await request('POST', `/api/tasks/${one.id}/merge`);
+    expect(early.json()).toMatchObject({ message: 'Accept its result first' });
+    await api('POST', `/api/tasks/${one.id}/accept`);
+    expect(existsSync(join(folder, 'hello.txt'))).toBe(false);
+    expect(await api<Task>('POST', `/api/tasks/${one.id}/merge`)).toMatchObject({
+      status: 'merged',
+    });
+    // In the person's own folder.
+    expect(readFileSync(join(folder, 'hello.txt'), 'utf8')).toContain('Hello from the fake agent');
+    expect((await request('POST', `/api/tasks/${one.id}/merge`)).statusCode).toBe(409);
+
+    // The second meets it: nothing is merged, its agent settles it, and a person looks again.
+    await api('POST', `/api/tasks/${two.id}/accept`);
+    const back = await api<Task>('POST', `/api/tasks/${two.id}/merge`);
+    expect(['ready', 'running']).toContain(back.status);
+    await reviewed(two.id, 2);
+    await api('POST', `/api/tasks/${two.id}/accept`);
+    expect(await api<Task>('POST', `/api/tasks/${two.id}/merge`)).toMatchObject({
+      status: 'merged',
+    });
+    const log = execFileSync('git', ['log', '--format=%s'], { cwd: folder }).toString();
+    expect(log).toContain('Merge "First"');
+    expect(log).toContain('Merge "The second one"');
   });
 
   it('takes files with a change request and with a goal fix (D213)', async () => {
