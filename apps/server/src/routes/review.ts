@@ -293,6 +293,10 @@ export async function reviewRoutes(
     const scope = requireOwner(request, db);
     const { push: requested } = parse(shipInputSchema, request.body ?? {});
     const goal = await getGoal(scope, request.params.id);
+    // Someone was a moment earlier (D256).
+    if (goal.status === 'shipped') {
+      throw new HttpError(409, 'invalid_state', 'This goal is shipped already');
+    }
     if (goal.status !== 'completed') {
       throw new HttpError(409, 'invalid_state', 'Merge every task into the goal branch first');
     }

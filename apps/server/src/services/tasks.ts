@@ -259,16 +259,28 @@ function workTasks(
   scope: Scope,
   filter: { projectId?: string; askedBy?: string; agent?: AgentTasks },
 ) {
+  // The goals only when they decide something: looking each one up doubled the time (D256).
   let q = scope.db
     .selectFrom('tasks')
-    .leftJoin('goals', 'goals.id', 'tasks.goal_id')
     .where('tasks.organization_id', '=', scope.orgId)
     .where('tasks.kind', 'not in', ['chat', 'check']);
   if (scope.projects) q = q.where('tasks.project_id', 'in', idsIn(scope.projects));
   if (filter.projectId) q = q.where('tasks.project_id', '=', filter.projectId);
   if (filter.askedBy) {
     const who = filter.askedBy;
-    q = q.where((eb) => eb(eb.fn.coalesce('goals.created_by', 'tasks.created_by'), '=', who));
+    q = q.where((eb) =>
+      eb(
+        eb.fn.coalesce(
+          eb
+            .selectFrom('goals')
+            .select('goals.created_by')
+            .whereRef('goals.id', '=', 'tasks.goal_id'),
+          'tasks.created_by',
+        ),
+        '=',
+        who,
+      ),
+    );
   }
   if (filter.agent) {
     q = q

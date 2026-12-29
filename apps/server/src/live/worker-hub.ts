@@ -29,6 +29,7 @@ import {
   type ServerToWorker,
   type WorkerToServer,
 } from '@worklyn/shared';
+import { earlierRounds } from '../services/earlier-rounds.js';
 import {
   firstEngine,
   accountKey,
@@ -2179,6 +2180,10 @@ export class WorkerHub {
         JSON.parse(row.depends_on || '[]') as string[],
       );
       if (handoff) description += `\n\n${handoff}`;
+    }
+    if (row.kind === 'work' && row.attempt > 1) {
+      const earlier = await earlierRounds(this.db, row.taskId, row.attempt, row.feedback);
+      if (earlier) description += `\n\n${earlier}`;
     }
     // The draft of a request (D219): the chat changes it, and every agent builds from it.
     const agreed =

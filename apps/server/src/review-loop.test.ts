@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, migrateToLatest, type DbHandle } from '@worklyn/db';
 import type { Approval, ExecutionEvent, Goal, ShipCheck, Task } from '@worklyn/shared';
 import { buildApp } from './app.js';
+import { earlierRounds } from './services/earlier-rounds.js';
 import type { PullRequestRequest } from './services/pull-requests.js';
 import { LocalWorker } from './live/local-worker.js';
 import { OWNER, sessionCookie } from './test-utils.js';
@@ -266,6 +267,15 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
       type: 'message',
       text: 'Addressing reviewer feedback',
     });
+
+    // The next round knows what was asked before, but not twice (D256).
+    const { db } = handle;
+    expect(await earlierRounds(db, task.id, 2, 'Use a friendlier greeting')).toBeNull();
+    expect(await earlierRounds(db, task.id, 3, 'Now make it blue')).toContain(
+      '- Use a friendlier greeting',
+    );
+    const carried = 'It was interrupted. Earlier: Use a friendlier greeting';
+    expect(await earlierRounds(db, task.id, 3, carried)).toBeNull();
   });
 
   it('takes files with a change request and with a goal fix (D213)', async () => {
