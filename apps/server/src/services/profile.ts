@@ -35,7 +35,7 @@ export async function savePicture(dataDir: string, image: string): Promise<strin
   }
   const id = randomBytes(16).toString('hex');
   await mkdir(join(dataDir, 'avatars'), { recursive: true });
-  await writeFile(fileOf(dataDir, id), bytes);
+  await writeFile(fileOf(dataDir, id), bytes, { flush: true });
   return id;
 }
 

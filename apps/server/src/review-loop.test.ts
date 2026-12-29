@@ -225,6 +225,21 @@ describe('review loop: rework, conflict auto-resolution, ship, approvals', () =>
     expect(git('ls-files').split('\n')).toEqual(expect.arrayContaining(['hello.txt', 'other.txt']));
   });
 
+  it('lets only one of two people who decide at the same moment through (D256)', async () => {
+    const project = await api<{ id: string }>('POST', '/api/projects', {
+      name: 'Demo',
+      repoUrl: remote.url,
+    });
+    const goal = await parallelGoalInReview(project.id);
+    const task = goal.tasks[0]!.id;
+    const answers = await Promise.all([
+      request('POST', `/api/tasks/${task}/rework`, { comment: 'Shorter, please' }),
+      request('POST', `/api/tasks/${task}/accept`),
+      request('POST', `/api/tasks/${task}/rework`, { comment: 'Longer, please' }),
+    ]);
+    expect(answers.map((r) => r.statusCode).sort()).toEqual([200, 409, 409]);
+  });
+
   it('reworks a result with reviewer feedback on the same branch', async () => {
     const project = await api<{ id: string }>('POST', '/api/projects', {
       name: 'P',

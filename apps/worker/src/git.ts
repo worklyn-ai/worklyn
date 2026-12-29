@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { FileChange } from '@worklyn/shared';
+import { healRepo } from './heal-repo.js';
 import { clearStaleGitLocks, isLockError } from './stale-locks.js';
 
 /**
@@ -130,8 +131,14 @@ export async function prepareRepo(cacheDir: string, repoUrl: string): Promise<vo
   if (existsSync(cacheDir)) {
     // Keep the cache pointed at the current source (e.g. after moving to the server mirror).
     if (pointedAt.get(cacheDir) !== repoUrl) {
-      await git(cacheDir, ['remote', 'set-url', 'origin', repoUrl]);
-      await noPromptFor(cacheDir, repoUrl);
+      // Once after each start: a power cut may have left it damaged (D256).
+      await healRepo(cacheDir, repoUrl, git);
+      // Written only when it differs: a file that isn't written can't be lost in a power cut.
+      const url = await git(cacheDir, ['config', '--get', 'remote.origin.url']).catch(() => '');
+      if (url.trim() !== repoUrl) {
+        await git(cacheDir, ['remote', 'set-url', 'origin', repoUrl]);
+        await noPromptFor(cacheDir, repoUrl);
+      }
       pointedAt.set(cacheDir, repoUrl);
     }
     // Locks left by an interrupted git command would fail every fetch from now on (D193).

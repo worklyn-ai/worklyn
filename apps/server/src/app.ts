@@ -9,6 +9,7 @@ import type { Database } from '@worklyn/db';
 import { WORKLYN_VERSION, type HealthResponse } from '@worklyn/shared';
 import { silentLogger, type Logger } from '@worklyn/shared/log';
 import { registerAuth } from './http/auth-plugin.js';
+import { registerOneAtATime } from './http/one-at-a-time.js';
 import { registerErrorHandler } from './http/errors.js';
 import { fastifyLogger, registerRequestLog } from './http/logger.js';
 import { registerHostCheck, registerSecurityHeaders } from './http/security.js';
@@ -155,6 +156,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // First, before anything else answers: refuse unknown host names, then harden responses.
   if (options.allowedHosts) registerHostCheck(app, options.allowedHosts);
   registerSecurityHeaders(app);
+  registerOneAtATime(app);
   registerRequestLog(app, log.child('http'));
   const startedAt = Date.now();
   const { db } = options;
@@ -399,6 +401,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.addHook('onReady', async () => telegram.start());
   app.addHook('onClose', async () => telegram.stop());
   app.addHook('onReady', async () => hub.start());
+  app.addHook('onReady', async () => {
+    // Not waited for: a start is never slower because of it.
+    void db
+      .selectFrom('projects')
+      .select(['id', 'name', 'repo_url as repoUrl'])
+      .execute()
+      .then(async (all) => {
+        for (const id of await repos.healAll(all)) {
+          const { name } = all.find((p) => p.id === id)!;
+          log.warn(`Repaired Worklyn's copy of ${name}: this computer went off while saving it`);
+        }
+      })
+      .catch(() => undefined);
+  });
   app.addHook('onClose', async () => hub.stop());
 
   registerErrorHandler(app);

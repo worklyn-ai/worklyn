@@ -13,3 +13,4 @@ export { engineCommandsFromEnv, type EngineCommands } from './engines.js';
 export { buildProjectMap, projectLook } from './project-map.js';
 export { FolderError, isGitRepo, listFolders } from './folders.js';
 export { clearStaleGitLocks, isLockError, STALE_LOCK_MS } from './stale-locks.js';
+export { healRepo } from './heal-repo.js';
