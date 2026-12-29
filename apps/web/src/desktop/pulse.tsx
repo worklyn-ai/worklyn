@@ -114,7 +114,8 @@ export function Pulse() {
   const day = dayOf(lanes, now);
   const at = (t: number) => `${((t - day.from) / (day.to - day.from)) * 100}%`;
   const counts = useTaskCounts().data ?? {};
-  const running = (counts.running ?? 0) + (counts.ready ?? 0);
+  const running = counts.running ?? 0;
+  const waiting = counts.ready ?? 0;
   const review = counts.review ?? 0;
 
   return (
@@ -124,6 +125,9 @@ export function Pulse() {
       counts={
         <>
           <Count to="/tasks?status=running" dot="bg-running" n={running} what="working" />
+          {waiting > 0 && (
+            <Count to="/tasks?status=running" dot="bg-foreground/40" n={waiting} what="waiting" />
+          )}
           <Count to="/tasks?status=review" dot="bg-warning" n={review} what="to review" />
         </>
       }

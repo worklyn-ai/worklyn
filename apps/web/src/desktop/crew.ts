@@ -16,7 +16,10 @@ const DOING: Partial<Record<AgentMood, string>> = {
   running: 'Running commands',
 };
 export const doingOf = (t: Task) =>
-  t.status === 'ready' ? 'Waiting for a computer' : (DOING[moodOf(t)] ?? 'Working');
+  // Why it waits, when the server knows (D256): "a machine with Gemini CLI" never comes by itself.
+  t.status === 'ready'
+    ? (t.latestExecution?.waitReason ?? 'Waiting to start')
+    : (DOING[moodOf(t)] ?? 'Working');
 
 const keyOf = (role: AgentRole, agentId: string | null) => agentId ?? role;
 
