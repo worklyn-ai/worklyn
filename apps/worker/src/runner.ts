@@ -333,7 +333,11 @@ export async function runAssignment(
         /** Commit the agent's work, publish the branch to the mirror, and report the diff. */
         const record = async (ok: boolean, reason: string | null): Promise<RunOutcome> => {
           const headSha = await commitAll(worktree, commitMessage(a));
-          await pushWithRetry(() => pushBranchToOrigin(worktree, a.branch), emit, deps.pushRetryMs);
+          const push = () => pushBranchToOrigin(worktree, a.branch);
+          if (!(await pushWithRetry(push, emit, deps.pushRetryMs, signal))) {
+            // Its checkout stays with the task, so trying again goes on from this commit.
+            return { status: 'cancelled', reason: null, headSha: null, changes: [] };
+          }
           const changes = await branchChanges(worktree, baseRef);
           // Published: any later task may use this checkout now.
           if (!chatCheckout) await releaseTaskCheckout(worktree);
@@ -650,15 +654,20 @@ const unreachable = (err: unknown) => {
 /**
  * Publish the work, retrying for a few minutes while the server can't be reached (it may be
  * restarting or its computer waking up), so a finished run is not lost to a short outage (D94).
+ * False: someone pressed Stop while it waited (D256); before, that did nothing for minutes.
  */
-async function pushWithRetry(
+export async function pushWithRetry(
   push: () => Promise<void>,
   emit: (event: RuntimeEvent) => void,
   delays: number[] = [5_000, 15_000, 30_000, 60_000, 120_000],
-): Promise<void> {
+  signal?: AbortSignal,
+): Promise<boolean> {
+  // Stopped before, to move elsewhere (D139): saving is what is still wanted then.
+  const stop = signal?.aborted ? undefined : signal;
   for (let i = 0; ; i++) {
     try {
-      return await push();
+      await push();
+      return true;
     } catch (err) {
       const delay = delays[i];
       // Only an unreachable server is worth waiting for; a refused push won't change.
@@ -668,7 +677,17 @@ async function pushWithRetry(
         level: 'warn',
         text: `Could not reach the server to save the work: trying again in ${Math.round(delay / 1000)}s`,
       });
-      await new Promise((r) => setTimeout(r, delay));
+      await new Promise<void>((done) => {
+        const end = () => {
+          clearTimeout(timer);
+          stop?.removeEventListener('abort', end);
+          done();
+        };
+        const timer = setTimeout(end, delay);
+        stop?.addEventListener('abort', end);
+        if (stop?.aborted) end();
+      });
+      if (stop?.aborted) return false;
     }
   }
 }
