@@ -277,9 +277,9 @@ export function usageResetAt(reason: string, now = Date.now()): number {
   if (epoch) return Number(epoch[1]) * 1000;
   const clock = /(?:resets?|try again)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(reason);
   if (clock) {
-    let h = Number(clock[1]) % 12;
-    if (clock[3]?.toLowerCase() === 'pm') h += 12;
-    else if (!clock[3] && Number(clock[1]) === 12) h = 12;
+    const said = Number(clock[1]);
+    // Without am or pm it is a 24-hour clock: "15:52" isn't 3:52 at night.
+    const h = clock[3] ? (said % 12) + (clock[3].toLowerCase() === 'pm' ? 12 : 0) : said;
     const at = new Date(now);
     at.setHours(h, Number(clock[2] ?? 0), 0, 0);
     if (at.getTime() <= now) at.setDate(at.getDate() + 1);

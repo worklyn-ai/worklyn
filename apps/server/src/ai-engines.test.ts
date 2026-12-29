@@ -55,6 +55,8 @@ describe('usage limits in each AI’s words (D83, D96)', () => {
     const now = new Date(2026, 11, 5, 10, 0).getTime();
     expect(new Date(usageResetAt('Try again at 3:52 PM.', now)).getHours()).toBe(15);
     expect(new Date(usageResetAt('Try again at 3:52 PM.', now)).getMinutes()).toBe(52);
+    // A 24-hour clock says no am or pm.
+    expect(new Date(usageResetAt('Try again at 15:52.', now)).getHours()).toBe(15);
   });
 });
 

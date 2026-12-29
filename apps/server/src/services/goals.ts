@@ -188,11 +188,29 @@ function goalQuery(scope: Scope) {
   return scope.projects ? q.where('goals.project_id', 'in', idsIn(scope.projects)) : q;
 }
 
+/** A goal in a list (D258): its long texts and its tasks' results come with the goal itself. */
+const inList = (g: Goal): Goal => ({
+  ...g,
+  prompt: '',
+  brief: '',
+  plan: null,
+  tasks: g.tasks.map((t) => ({
+    ...t,
+    description: '',
+    acceptanceCriteria: [],
+    latestExecution: t.latestExecution && {
+      ...t.latestExecution,
+      summary: null,
+      feedback: null,
+      changes: [],
+    },
+  })),
+});
+
 export async function listGoals(scope: Scope): Promise<Goal[]> {
   const rows = await goalQuery(scope).orderBy('goals.updated_at', 'desc').limit(100).execute();
   const goals = await Promise.all(rows.map((r) => toDto(scope, r)));
-  // A list to pick from (D258): the long texts come with the goal itself.
-  return goals.map((g) => ({ ...g, prompt: '', brief: '', plan: null, tasks: [], people: [] }));
+  return goals.map((g) => ({ ...inList(g), tasks: [], people: [] }));
 }
 
 /** One page of goals with the total (D248): older ones never fall off the list. */
@@ -211,7 +229,8 @@ export async function pageGoals(
     .limit(limit)
     .offset(offset)
     .execute();
-  return { items: await Promise.all(rows.map((r) => toDto(scope, r))), total: Number(total) };
+  const items = await Promise.all(rows.map((r) => toDto(scope, r)));
+  return { items: items.map(inList), total: Number(total) };
 }
 
 export async function getGoal(scope: Scope, id: string): Promise<Goal> {
