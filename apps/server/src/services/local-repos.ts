@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, parse, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import type { FolderListing } from '@worklyn/shared';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { FolderError, git, listFolders as listFoldersHere } from '@worklyn/worker';
@@ -128,6 +128,26 @@ function assertProjectSized(folder: string) {
       },
     ]);
   }
+  if (isSystemFolder(full)) {
+    throw new HttpError(400, 'invalid', 'Pick the project’s own folder', [
+      { path: 'repoUrl', message: `${full} belongs to the system: pick a project’s own folder` },
+    ]);
+  }
+}
+
+/** Folders of the system itself (D256): Worklyn never starts tracking those. */
+export function isSystemFolder(folder: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const same = (p: string | undefined) => !!p && relative(p, folder) === '';
+  if (same(dirname(homedir()))) return true;
+  if (process.platform !== 'win32') {
+    return ['/etc', '/usr', '/bin', '/sbin', '/lib', '/var', '/opt', '/tmp', '/dev', '/proc']
+      .concat('/System', '/Library', '/Applications')
+      .some(same);
+  }
+  const windows = env.SystemRoot ?? 'C:\\Windows';
+  const inside = relative(windows, folder);
+  if (!inside.startsWith('..') && !isAbsolute(inside)) return true;
+  return [env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramData].some(same);
 }
 
 /** The first commit of whatever the folder holds, by Worklyn (also for "git init" with no commits). */

@@ -68,7 +68,7 @@ export function withSignInHint(message: string): string {
   }
   const fix = ssh
     ? `This computer has no SSH key that ${host} accepts. Add this computer's key to your account there, or use the project's HTTPS address.`
-    : `This computer's git isn't signed in to ${host}, so it can't read a private repository. Sign it in once on this computer: run "git ls-remote <the project's address>" in a terminal and log in when asked (Git Credential Manager), or run "gh auth login" then "gh auth setup-git". Then try again.`;
+    : `${notFound ? `The address may be wrong, or this computer's git isn't signed in to ${host}` : `This computer's git isn't signed in to ${host}`}, so it can't read a private repository. Sign it in once on this computer: run "git ls-remote <the project's address>" in a terminal and log in when asked (Git Credential Manager), or run "gh auth login" then "gh auth setup-git". Then try again.`;
   return `${message}\n\n${fix}`;
 }
 
