@@ -622,6 +622,15 @@ export function TaskDetailPage() {
         </div>
       </Card>
 
+      {/* What the agent needs from a person is above the views: in a narrow pane the side column
+          is behind "Details", and the question was easy to miss (D260). */}
+      <div className={cn('flex shrink-0 flex-col gap-3 empty:hidden', desk && 'px-4 pt-3')}>
+        {t.status === 'review' && view !== 'chat' && (
+          <WaitingQuestion taskId={t.id} onAnswer={() => setView('chat')} />
+        )}
+        <SecretRequestCard task={t} />
+      </div>
+
       {/* items-start: the side column never stretches the activity card. On wide screens the
           activity card fills the window height, with one scroll area inside. */}
       <div
@@ -747,11 +756,7 @@ export function TaskDetailPage() {
           {t.kind === 'work' && <CloneReviewCard task={t} />}
           <TryItCard task={t} events={events.data?.events ?? []} />
 
-          {t.status === 'review' && (
-            <WaitingQuestion taskId={t.id} onAnswer={() => setView('chat')} />
-          )}
           {e?.summary && <AgentSummary text={e.summary} plan={e.planOnly} />}
-          <SecretRequestCard task={t} />
           <TaskNotes task={t} />
 
           <SpotlightCard className="min-w-0 p-5">
