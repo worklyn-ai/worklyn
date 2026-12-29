@@ -84,7 +84,7 @@ export function git(
   extraConfig: [string, string][] = [],
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       'git',
       args,
       {
@@ -104,6 +104,13 @@ export function git(
               // Tells "git said no" from "git never answered".
               { cause: { code: err.code, killed: err.killed } },
             ),
+          );
+        } else if (child.killed) {
+          // Its time was up just as it finished: Node reports success, but the output is lost.
+          reject(
+            new Error(`git ${args[0]} failed: it took too long`, {
+              cause: { code: null, killed: true },
+            }),
           );
         } else {
           resolve(stdout);

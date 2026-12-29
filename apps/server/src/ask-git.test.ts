@@ -23,4 +23,14 @@ describe('asking git about a folder (D256)', () => {
     // One slow answer is asked again.
     expect(await askGit(repo, TOP, [1, 15_000])).toBe('.git');
   });
+
+  it('never takes a lost answer for an empty one', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'worklyn-ask-'));
+    execFileSync('git', ['init', '--quiet'], { cwd: repo });
+    // Time runs out before, while and after git answers.
+    for (let ms = 1; ms <= 60; ms += 1) {
+      const answer = await askGit(repo, TOP, [ms]).catch((e: { code?: string }) => e.code);
+      expect(['.git', 'git_slow']).toContain(answer);
+    }
+  });
 });
