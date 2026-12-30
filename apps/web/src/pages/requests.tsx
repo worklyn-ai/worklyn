@@ -7,6 +7,7 @@ import type { RequestStatus, RequestSummary } from '@worklyn/shared';
 import { EmptyMark } from '@/components/effects/empty-mark';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
 import { RequestCard } from '@/components/requests/request-card';
+import { StepHeading } from '@/components/requests/request-status';
 import { Rows } from '@/components/requests/request-list';
 import { Button } from '@/components/ui/button';
 import { ListLoading } from '@/components/ui/loading';
@@ -30,16 +31,11 @@ const ASIDE: RequestStatus[] = ['later', 'declined', 'withdrawn'];
 /** Per column and page. */
 const SHOWN = 8;
 
-function Column({ title, items }: { title: string; items: RequestSummary[] }) {
+function Column({ step, title, items }: { step: number; title: string; items: RequestSummary[] }) {
   const { shown, pager } = usePages(items, SHOWN);
   return (
     <section className={cn('min-w-0', items.length === 0 && 'hidden lg:block')}>
-      <h2 className="mb-3 flex items-center gap-2 text-sm font-medium">
-        {title}
-        <span className="text-xs font-normal text-muted-foreground tabular-nums">
-          {items.length}
-        </span>
-      </h2>
+      <StepHeading step={step} title={title} count={items.length} />
       <ul className="flex flex-col gap-2">
         {shown.map((r) => (
           <motion.li key={r.id} layout="position" transition={{ duration: 0.25 }}>
@@ -195,9 +191,10 @@ export function RequestsPage({ only = 'all' }: { only?: keyof typeof TEXT }) {
       ) : (
         <>
           <div className="grid gap-6 lg:grid-cols-5 lg:gap-4">
-            {COLUMNS.map((c) => (
+            {COLUMNS.map((c, step) => (
               <Column
                 key={c.title}
+                step={step}
                 title={c.title}
                 items={list
                   .filter((r) => c.has.includes(r.status))
