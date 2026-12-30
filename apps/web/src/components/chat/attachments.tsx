@@ -18,6 +18,8 @@ export interface ComposerFile {
   preview: string | null;
   status: 'uploading' | 'ready' | 'error';
   attachment: Attachment | null;
+  /** What it belongs to, when one message is about several things. */
+  group?: string;
 }
 
 const formatSize = (n: number) =>
@@ -41,7 +43,7 @@ export function useComposerFiles() {
   );
 
   const add = useCallback(
-    (list: FileList | File[]) => {
+    (list: FileList | File[], group?: string) => {
       const incoming = [...list];
       setFiles((current) => {
         const room = MAX_FILES - current.length;
@@ -62,6 +64,7 @@ export function useComposerFiles() {
             preview,
             status: 'uploading',
             attachment: null,
+            group,
           });
           // Not mutate's callbacks: with several files at once, only the last one's would run.
           upload.mutateAsync(file).then(

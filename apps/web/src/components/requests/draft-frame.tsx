@@ -49,9 +49,13 @@ export function useWholeWindow() {
 const AROUND = { phone: [10, 38, 20], tablet: [14, 30, 14], desktop: [0, 34, 0], none: [0, 0, 0] };
 
 export interface Picked {
+  /** Where it is in the page: the places of its parents, from the top. */
+  path: string;
   label: string;
   screen: string;
 }
+
+const NO_MARKS: string[] = [];
 
 const text = (v: unknown, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '');
 
@@ -63,6 +67,7 @@ export function DraftFrame({
   draft,
   src = `/api/request-drafts/${draft.id}`,
   pointing = false,
+  marks = NO_MARKS,
   onPick,
   screen,
   onScreen,
@@ -75,6 +80,8 @@ export function DraftFrame({
   src?: string;
   /** Clicking says what was clicked, in place of using it. */
   pointing?: boolean;
+  /** Places already picked, shown with their numbers (D265). */
+  marks?: string[];
   onPick?: (picked: Picked) => void;
   /** The screen to open on, so a new version shows the place someone was looking at. */
   screen?: string;
@@ -132,7 +139,11 @@ export function DraftFrame({
         onScreen?.(now);
       }
       if (m?.type === 'worklyn-picked') {
-        onPick?.({ label: text(m.label), screen: text(m.screen, 40) });
+        onPick?.({
+          path: text(m.path, 400),
+          label: text(m.label),
+          screen: text(m.screen, 40),
+        });
       }
     };
     window.addEventListener('message', hear);
@@ -142,6 +153,7 @@ export function DraftFrame({
   // The frame has no address of its own, so there is none to name here.
   const tell = (m: object) => frame.current?.contentWindow?.postMessage(m, '*');
   useEffect(() => tell({ type: 'worklyn-point', on: pointing }), [pointing]);
+  useEffect(() => tell({ type: 'worklyn-marks', paths: marks }), [marks]);
 
   const held = shape === 'phone' || shape === 'tablet';
   const [outerW, outerH] = [width + 2 * side, height + top + bottom];
@@ -257,7 +269,10 @@ export function DraftFrame({
               title={`Draft: ${draft.title}`}
               sandbox="allow-scripts"
               referrerPolicy="no-referrer"
-              onLoad={() => tell({ type: 'worklyn-point', on: pointing })}
+              onLoad={() => {
+                tell({ type: 'worklyn-point', on: pointing });
+                tell({ type: 'worklyn-marks', paths: marks });
+              }}
               style={{ width, height: tall, marginLeft: side }}
               className={cn(
                 'block border-0 bg-white',
@@ -277,7 +292,7 @@ export function DraftFrame({
       {pointing && (
         <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
           <MousePointerClick className="size-3.5" />
-          Click what should change
+          Click everything that should change
         </p>
       )}
     </div>
