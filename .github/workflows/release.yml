@@ -127,3 +127,11 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/linux-app.yml
+
+  # The Mac app (D255), added to the GitHub release once the repository has the secrets to sign it.
+  mac:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/mac-app.yml
+    secrets: inherit

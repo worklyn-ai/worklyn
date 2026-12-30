@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/command';
 import { useBusinessNav } from '@/components/business/nav';
 import { useBusinessView } from '@/lib/business-view';
+import { keysHere } from '@/lib/keyboard-shortcuts';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 import { useConversations, useGoals, useProjects } from '@/lib/queries';
 import { useRequests } from '@/lib/requests';
@@ -177,7 +178,7 @@ function Results({ groups, onPick }: { groups: [string, Hit[]][]; onPick: Pick }
       </CommandList>
       <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">
         <kbd className="font-mono">Enter</kbd> opens it here,{' '}
-        <kbd className="font-mono">Ctrl Enter</kbd> beside
+        <kbd className="font-mono">{keysHere('Ctrl Enter')}</kbd> beside
       </p>
     </div>
   );

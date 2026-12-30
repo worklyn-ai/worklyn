@@ -4,6 +4,8 @@ import { Terminal } from './vendor/xterm.mjs';
 
 const $ = (id) => document.getElementById(id);
 const { term } = window;
+/** There Command copies and pastes, from the app's menu; Ctrl is for the programs. */
+const MAC = /Mac/.test(navigator.platform);
 
 const DARK = {
   background: '#111111',
@@ -144,7 +146,7 @@ term.onOpened(({ id, name, folder }) => {
     if (key === 'c' && (event.shiftKey || xterm.hasSelection())) {
       if (xterm.hasSelection()) term.copy(xterm.getSelection());
       xterm.clearSelection();
-    } else if (key === 'v') void paste(t);
+    } else if (key === 'v' && !MAC) void paste(t);
     else return true;
     event.preventDefault();
     return false;

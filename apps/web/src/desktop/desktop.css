@@ -43,6 +43,7 @@ body {
 /* The line on top is the window's own: it is dragged by it, and leaves room for its buttons. */
 .dt-bar {
   -webkit-app-region: drag;
+  padding-left: calc(env(titlebar-area-x, 0px) + 0.5rem);
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 0.5rem);
 }
 .dt-bar :is(a, button, input, [role='tab']) {

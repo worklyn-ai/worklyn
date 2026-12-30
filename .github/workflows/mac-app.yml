@@ -1,0 +1,168 @@
+# Makes the Mac app (D255): a .dmg for Apple silicon and one for Intel, opened once each to check
+# them. Runs for a change to the app, by hand, and in a release.
+#
+# To sign it, the repository needs these secrets; without them the app is only made and tested:
+#   MAC_CERTIFICATE           the "Developer ID Application" .p12, as base64
+#   MAC_CERTIFICATE_PASSWORD  its password
+# and a way to sign in for Apple's check, one of these:
+#   APPLE_KEY, APPLE_KEY_ID, APPLE_ISSUER         an App Store Connect API key: the text of its .p8,
+#                                                 its Key ID and its Issuer ID
+#   APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID   an Apple account of the team, an app-specific
+#                                                 password of it and the Team ID
+name: Mac app
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Add it to this release, for example v0.4.7 (empty: only make it)'
+        required: false
+  workflow_call:
+  # Only until it is on main: a workflow can't be started by hand before that.
+  push:
+    branches: [feat/mac-app]
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'scripts/desktop.mjs'
+      - 'scripts/mac.mjs'
+      - '.github/workflows/mac-app.yml'
+
+permissions:
+  contents: read
+
+env:
+  ELECTRON: 45.8.2
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The checksums are from that release's SHASUMS256.txt.
+          - arch: arm64
+            os: macos-15
+            sha256: 4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e
+          - arch: x64
+            os: macos-15-intel
+            sha256: 5f24b6b10fdc4c40ca1ff4927cc4f7f29a3743f63230a4970d10c282f5b8ab2f
+    runs-on: ${{ matrix.os }}
+    outputs:
+      signed: ${{ steps.certificate.outputs.signed }}
+    env:
+      MAC_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Electron, checked
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/electron/electron/releases/download/v$ELECTRON/electron-v$ELECTRON-darwin-$MAC_ARCH.zip" -o electron.zip
+          echo "${{ matrix.sha256 }}  electron.zip" | shasum -a 256 -c -
+          mkdir electron && ditto -x -k electron.zip electron
+      - run: node scripts/desktop.mjs "$RUNNER_TEMP/electron"
+      # Never for a pull request: its code could be anyone's.
+      - name: The certificate, in a keychain of its own
+        id: certificate
+        if: github.event_name != 'pull_request'
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_KEY }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER }}
+          ACCOUNT: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER" ]; then with=key
+          elif [ -n "$ACCOUNT" ] && [ -n "$APP_PASSWORD" ] && [ -n "$TEAM" ]; then with=account
+          else with=
+          fi
+          if [ -z "$CERTIFICATE" ] || [ -z "$with" ]; then
+            echo "::notice::Not signed: the repository has no secrets for it yet"
+            exit 0
+          fi
+          umask 077
+          chain="$RUNNER_TEMP/sign.keychain-db"
+          pass=$(openssl rand -hex 24)
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$pass" "$chain"
+          security set-keychain-settings -lut 7200 "$chain"
+          security unlock-keychain -p "$pass" "$chain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$chain" -P "$PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$chain" > /dev/null
+          security list-keychains -d user -s "$chain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$chain" | grep 'Developer ID Application' | head -1 | awk '{print $2}')
+          if [ -z "$identity" ]; then
+            # Only the kind: this log is public, and the name in it is someone's.
+            kinds=$(security find-identity "$chain" | sed -n 's/.*"\([^":]*\):.*/\1/p' | sort -u | tr '\n' ' ')
+            echo "::error::It needs a valid \"Developer ID Application\" certificate with its private key. This file has: ${kinds:-none with a private key}"
+            exit 1
+          fi
+          # Apple says here at once when it does not accept the sign-in.
+          if [ "$with" = key ]; then
+            printf '%s\n' "$KEY" > "$RUNNER_TEMP/apple.p8"
+            set -- --key "$RUNNER_TEMP/apple.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+          else
+            set -- --apple-id "$ACCOUNT" --password "$APP_PASSWORD" --team-id "$TEAM"
+          fi
+          xcrun notarytool store-credentials worklyn --keychain "$chain" "$@"
+          rm -f "$RUNNER_TEMP/apple.p8"
+          {
+            echo "MAC_IDENTITY=$identity"
+            echo "APPLE_PROFILE=worklyn"
+            echo "APPLE_KEYCHAIN=$chain"
+          } >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - run: node scripts/mac.mjs
+      - name: Take the certificate and the key away
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/sign.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/apple.p8" "$RUNNER_TEMP/certificate.p12"
+      - name: Install it from the .dmg and open it
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/desktop/mac/*.dmg
+          ditto "$RUNNER_TEMP/dmg/Worklyn.app" "$RUNNER_TEMP/Applications/Worklyn.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          sh apps/desktop/mac/test.sh "$RUNNER_TEMP/Applications/Worklyn.app" pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.arch }}
+          path: pictures
+          if-no-files-found: ignore
+      # A signed one shows whose certificate it is: only for a release.
+      - uses: actions/upload-artifact@v4
+        if: steps.certificate.outputs.signed != 'true' || inputs.release != '' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: worklyn-mac-${{ matrix.arch }}
+          path: release/desktop/mac/Worklyn-*
+          if-no-files-found: error
+
+  # Only what Apple checked goes to people.
+  release:
+    if: needs.app.outputs.signed == 'true' && (inputs.release != '' || startsWith(github.ref, 'refs/tags/v'))
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: worklyn-mac-*, path: app, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release || github.ref_name }}
+        run: |
+          ls app/Worklyn-"${TAG#v}"-mac-*.dmg
+          (cd app && sha256sum -c ./*.sha256)
+          gh release upload "$TAG" app/Worklyn-* --clobber -R "$GITHUB_REPOSITORY"

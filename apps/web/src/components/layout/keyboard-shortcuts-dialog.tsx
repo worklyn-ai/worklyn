@@ -5,9 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { KEYBOARD_SHORTCUTS, shortcutKeys } from '@/lib/keyboard-shortcuts';
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+import { isMac, KEYBOARD_SHORTCUTS, shortcutKeys } from '@/lib/keyboard-shortcuts';
 
 /** Lists the global shortcuts. Radix closes it with Esc, like the other dialogs. */
 export function KeyboardShortcutsDialog({

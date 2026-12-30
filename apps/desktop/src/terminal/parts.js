@@ -29,14 +29,21 @@ function existing(folder, stat) {
 /** The shells this computer has, best first. */
 export function shellsOf(env, there = existsSync, platform = process.platform) {
   if (platform !== 'win32') {
-    const files = [env.SHELL, '/bin/bash', '/bin/zsh', '/usr/bin/fish', '/bin/sh'];
+    const mac = platform === 'darwin';
+    const usual = ['/bin/bash', '/bin/zsh'];
+    const files = [env.SHELL, ...(mac ? usual.reverse() : usual), '/usr/bin/fish', '/bin/sh'];
     const found = new Map();
     for (const file of files) {
       if (!file || !posix.isAbsolute(file) || !there(file)) continue;
       const id = basename(file);
       // sh is only for a computer with nothing better.
       if (!found.has(id) && (id !== 'sh' || !found.size))
-        found.set(id, { id, name: id[0].toUpperCase() + id.slice(1), file, args: [] });
+        found.set(id, {
+          id,
+          name: id[0].toUpperCase() + id.slice(1),
+          file,
+          args: mac ? ['-l'] : [],
+        });
     }
     return [...found.values()];
   }
