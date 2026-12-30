@@ -74,6 +74,44 @@ export function KindMark({ kind }: { kind: RequestKind }) {
   );
 }
 
+const KIND_TINT: Record<RequestKind, string> = {
+  feature: 'bg-ember/10 text-ember',
+  change: 'bg-running/10 text-running',
+  bug: 'bg-destructive/10 text-destructive',
+};
+
+/** The kind as a small coloured mark (D264), so a problem stands out from an idea. */
+export function KindTile({ kind, label = false }: { kind: RequestKind; label?: boolean }) {
+  const { label: name, icon: Icon } = KIND[kind];
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium" title={name}>
+      <span
+        className={cn(
+          'grid shrink-0 place-items-center',
+          label ? 'size-6 rounded-md' : 'size-9 rounded-lg',
+          KIND_TINT[kind],
+        )}
+      >
+        <Icon className={label ? 'size-3.5' : 'size-4'} aria-hidden />
+      </span>
+      <span className={label ? '' : 'sr-only'}>{name}</span>
+    </span>
+  );
+}
+
+/** How far it is, as five short bars; the badge beside it says the step in words. */
+export function RequestWay({ status }: { status: RequestStatus }) {
+  const at = STEP_OF[status];
+  if (at === undefined) return null;
+  return (
+    <span className="flex gap-0.5" title={`Step ${at + 1} of 5: ${STEPS[at]}`} aria-hidden>
+      {STEPS.map((s, i) => (
+        <span key={s} className={cn('h-1 w-4 rounded-full', i <= at ? 'bg-ember' : 'bg-muted')} />
+      ))}
+    </span>
+  );
+}
+
 export const SIZE_LABEL: Record<RequestSize, string> = { S: 'Small', M: 'Medium', L: 'Large' };
 
 /** Where a request is, in five steps; nothing when it was set aside or taken back. */

@@ -1221,6 +1221,11 @@ describe('requests', () => {
 
     const r = await send(mina.cookie, {}, first.id);
     expect(r.draft).toMatchObject({ id: one.id, version: 1 });
+    // The list shows how it looks (D264).
+    expect((await get<RequestSummary[]>('/api/requests', lee.cookie))[0]!.picture).toMatchObject({
+      kind: 'draft',
+      id: one.id,
+    });
     expect((await open(one.id, owner)).body).toContain('Version one');
     expect((await open(two.id, owner)).statusCode).toBe(404);
     // It stays with the request when the chat goes; the others go with the chat.
@@ -1233,6 +1238,33 @@ describe('requests', () => {
     const work = await draftForWork(t.handle.db, { taskId: built.dev!.taskId!, goalId: null });
     expect(work!.name).toBe('agreed-draft.html');
     expect(await draftForWork(t.handle.db, { taskId: 'other', goalId: 'other' })).toBeNull();
+  });
+
+  it('shows the first picture of a request in the list, and counts its files (D264)', async () => {
+    const mina = await join('business', 'Mina');
+    const r = await send(mina.cookie);
+    const seen = async () => (await get<RequestSummary[]>('/api/requests', owner))[0]!;
+    expect(await seen()).toMatchObject({ picture: null, files: 0 });
+    expect((await seen()).about.length).toBeGreaterThan(0);
+    const upload = async (name: string, mime: string) =>
+      (
+        (
+          await call('POST', '/api/attachments', mina.cookie, {
+            name,
+            mime,
+            data: Buffer.from('hello').toString('base64'),
+          })
+        ).json() as { id: string }
+      ).id;
+    const files = [await upload('a.txt', 'text/plain'), await upload('b.png', 'image/png')];
+    await acted(mina.cookie, r.id, {
+      do: 'edit',
+      kind: r.kind,
+      text: TEXT,
+      attachmentIds: files,
+      seenAt: r.updatedAt,
+    });
+    expect(await seen()).toMatchObject({ picture: { kind: 'image', id: files[1] }, files: 2 });
   });
 
   it('shows a draft where nothing in it can run, load or send', async () => {

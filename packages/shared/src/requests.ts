@@ -265,6 +265,17 @@ export const requestSummarySchema = z.object({
   projectName: z.string(),
   kind: requestKindSchema,
   title: z.string(),
+  /** What it is for, cut to a few lines. */
+  about: z.string(),
+  /** What it looks like (D264): the draft it was sent with, or else its first picture. */
+  picture: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('draft'), id: z.string(), device: draftDeviceSchema }),
+      z.object({ kind: z.literal('image'), id: z.string() }),
+    ])
+    .nullable(),
+  /** How many files came with it. */
+  files: z.number().int(),
   status: requestStatusSchema,
   size: requestSizeSchema,
   due: z.string().nullable(),

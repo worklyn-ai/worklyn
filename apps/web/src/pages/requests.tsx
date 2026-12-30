@@ -6,11 +6,8 @@ import { Link } from 'react-router';
 import type { RequestStatus, RequestSummary } from '@worklyn/shared';
 import { EmptyMark } from '@/components/effects/empty-mark';
 import { SpotlightCard } from '@/components/effects/spotlight-card';
-import { Dot, Rows } from '@/components/requests/request-list';
-import { ClientMark, Due, Progress } from '@/components/requests/request-people';
-import { Also, Crew } from '@/components/requests/request-together';
-import { KindMark, RequestStatusBadge } from '@/components/requests/request-status';
-import { timeAgo } from '@/components/tasks/task-status';
+import { RequestCard } from '@/components/requests/request-card';
+import { Rows } from '@/components/requests/request-list';
 import { Button } from '@/components/ui/button';
 import { ListLoading } from '@/components/ui/loading';
 import { Pick } from '@/components/ui/select';
@@ -33,62 +30,6 @@ const ASIDE: RequestStatus[] = ['later', 'declined', 'withdrawn'];
 /** Per column and page. */
 const SHOWN = 8;
 
-function Card({ r }: { r: RequestSummary }) {
-  return (
-    <Link
-      to={`/requests/${r.id}`}
-      className="block rounded-xl border bg-card p-3 outline-none transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring/60"
-    >
-      <span className="flex items-center gap-2">
-        <KindMark kind={r.kind} />
-        <span className="ml-auto flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-          <Also r={r} />
-          {r.needsYou && <Dot />}R-{r.number}
-        </span>
-      </span>
-      <span className="mt-2 line-clamp-3 text-sm leading-snug font-medium break-words">
-        {r.title}
-      </span>
-      {r.need && (
-        <span className="mt-1 block truncate text-xs text-muted-foreground" title={r.need.title}>
-          Part {r.need.part} of {r.need.of}: {r.need.title}
-        </span>
-      )}
-      {r.client && (
-        <span className="mt-2 flex empty:hidden">
-          <ClientMark r={r} />
-        </span>
-      )}
-      {(r.status === 'question' || r.status === 'approval' || r.checking) && (
-        <span className="mt-2 block">
-          <RequestStatusBadge status={r.status} checking={r.checking} />
-        </span>
-      )}
-      {r.progress && (
-        <span className="mt-2 block text-xs">
-          <Progress p={r.progress} />
-        </span>
-      )}
-      {(r.dueOn || r.due) && (
-        <span className="mt-2 flex text-xs text-muted-foreground">
-          <Due r={r} />
-        </span>
-      )}
-      <span className="mt-2 block truncate text-xs text-muted-foreground">
-        {r.by?.name ?? 'Former member'} · {timeAgo(r.updatedAt)}
-      </span>
-      {r.handler && (
-        <span className="mt-2 flex items-center gap-1.5 border-t pt-2 text-xs text-muted-foreground">
-          <span className="sr-only">Handled by</span>
-          <span className="min-w-0 text-foreground">
-            <Crew r={r} />
-          </span>
-        </span>
-      )}
-    </Link>
-  );
-}
-
 function Column({ title, items }: { title: string; items: RequestSummary[] }) {
   const { shown, pager } = usePages(items, SHOWN);
   return (
@@ -102,7 +43,7 @@ function Column({ title, items }: { title: string; items: RequestSummary[] }) {
       <ul className="flex flex-col gap-2">
         {shown.map((r) => (
           <motion.li key={r.id} layout="position" transition={{ duration: 0.25 }}>
-            <Card r={r} />
+            <RequestCard r={r} />
           </motion.li>
         ))}
         {items.length === 0 && (

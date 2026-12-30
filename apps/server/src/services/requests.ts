@@ -15,6 +15,7 @@ import {
   type RequestSize,
   type RequestStatus,
   type RequestDraft,
+  type DraftDevice,
   type RequestSummary,
   type RequestText,
   type UserRole,
@@ -431,9 +432,38 @@ async function peopleOf(
     .execute();
 }
 
+/** What each looks like (D264): the draft it was sent with, or else its first picture. */
+async function picturesOf(db: Kysely<Database>, rows: Full[]) {
+  const drafts = rows.flatMap((r) => (r.draft_id ? [r.draft_id] : []));
+  const files = rows.flatMap((r) => (r.draft_id ? [] : parseIds(r.attachments)));
+  const [drawn, images] = await Promise.all([
+    drafts.length
+      ? db.selectFrom('request_drafts').select(['id', 'device']).where('id', 'in', drafts).execute()
+      : [],
+    files.length
+      ? db
+          .selectFrom('attachments')
+          .select('id')
+          .where('id', 'in', files)
+          .where('mime', 'in', ['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+          .execute()
+      : [],
+  ]);
+  const isImage = new Set(images.map((i) => i.id));
+  const pictures = new Map<string, NonNullable<RequestSummary['picture']>>();
+  for (const r of rows) {
+    const draft = drawn.find((d) => d.id === r.draft_id);
+    const image = parseIds(r.attachments).find((id) => isImage.has(id));
+    if (draft) {
+      pictures.set(r.id, { kind: 'draft', id: draft.id, device: draft.device as DraftDevice });
+    } else if (image) pictures.set(r.id, { kind: 'image', id: image });
+  }
+  return pictures;
+}
+
 /** What a summary needs besides its row. */
 async function besides(db: Kysely<Database>, rows: Full[], me: Viewer) {
-  const [teams, parts, changes, needs, supporters] = await Promise.all([
+  const [teams, parts, changes, needs, supporters, pictures] = await Promise.all([
     teamsOf(db, rows),
     partsOf(db, rows),
     changesOf(db, rows),
@@ -442,6 +472,7 @@ async function besides(db: Kysely<Database>, rows: Full[], me: Viewer) {
       db,
       rows.map((r) => r.id),
     ),
+    picturesOf(db, rows),
   ]);
   const others = new Map<string, typeof supporters>();
   for (const s of supporters) {
@@ -449,7 +480,7 @@ async function besides(db: Kysely<Database>, rows: Full[], me: Viewer) {
     if (me.role === 'client' && s.client_id !== me.clientId) continue;
     others.set(s.request_id, [...(others.get(s.request_id) ?? []), s]);
   }
-  return { teams, parts, changes, needs, others, me };
+  return { teams, parts, changes, needs, others, pictures, me };
 }
 type Besides = Awaited<ReturnType<typeof besides>>;
 
@@ -479,6 +510,9 @@ const summary = (r: Full, can: RequestRights, more: Besides): RequestSummary => 
   projectName: r.project_name,
   kind: r.kind as RequestKind,
   title: r.title,
+  about: r.why.replace(/\s+/g, ' ').trim().slice(0, 200),
+  picture: more.pictures.get(r.id) ?? null,
+  files: parseIds(r.attachments).length,
   status: statusFor(r, more.me),
   // How the team judges it, and who helps, stays with the team (D224).
   size: more.me.role === 'client' ? 'M' : (r.size as RequestSize),
