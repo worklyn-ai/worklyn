@@ -43,7 +43,7 @@ describe('links with a request (D267)', () => {
       ],
       ['https://www.figma.com/design/AbC123/Order-page?node-id=1-2', 'figma', 'Order page'],
       ['https://github.com/example/shop/issues/4', 'github', 'shop #4'],
-      ['https://gitlab.com/example/team/shop/-/merge_requests/8', 'gitlab', 'shop pull request 8'],
+      ['https://gitlab.com/example/team/shop/-/merge_requests/8', 'gitlab', 'shop merge request 8'],
       ['https://example.com/help/return-an-order.html', null, 'return an order'],
       ['https://example.com/x/12345', null, 'example.com'],
       // Not the real one: no logo, and its own address.

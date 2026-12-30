@@ -1,4 +1,4 @@
-export const WORKLYN_VERSION = '0.4.8';
+export const WORKLYN_VERSION = '0.4.9';
 export const DEFAULT_PORT = 5690;
 
 export * from './health.js';

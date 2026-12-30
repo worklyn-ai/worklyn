@@ -94,7 +94,10 @@ export function linkLook(link: string): LinkLook {
     const at = parts.findIndex((p) => ['issues', 'pull', 'merge_requests'].includes(p));
     const repo = parts[at > 0 && parts[at - 1] === '-' ? at - 2 : at > 0 ? at - 1 : 1];
     return at > 0 && /^\d+$/.test(parts[at + 1] ?? '')
-      ? look(service, `${repo} ${parts[at] === 'issues' ? '#' : 'pull request '}${parts[at + 1]}`)
+      ? look(
+          service,
+          `${repo} ${parts[at] === 'issues' ? '#' : service === 'github' ? 'pull request ' : 'merge request '}${parts[at + 1]}`,
+        )
       : look(service, parts.slice(0, 2).join('/'));
   }
   if (on('asana.com')) return look('asana', 'Asana task');
