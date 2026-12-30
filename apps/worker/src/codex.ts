@@ -1,4 +1,4 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MODEL_ID, type RuntimeEvent } from '@worklyn/shared';
@@ -272,6 +272,17 @@ export async function windowsSandbox(
 }
 
 /**
+ * On Windows Codex sets permissions on every file of the temp folder before a command may write.
+ * With hundreds of thousands of files there it never got to the command and kept a core busy
+ * (D262), so a run that writes gets a small temp folder of its own.
+ */
+export const ownTemp = (
+  runDir: string,
+  write: boolean,
+  platform: NodeJS.Platform = process.platform,
+): string | null => (write && platform === 'win32' ? join(runDir, 'tmp') : null);
+
+/**
  * Runs Codex headless (`codex exec --json`). It works in Codex's own sandbox: read-only for
  * answers and plans, the workspace (the task's worktree) for work. The prompt goes on stdin.
  */
@@ -288,6 +299,13 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
   }
   const model = input.model && MODEL_ID.test(input.model) ? input.model : null;
   const env = agentEnv(process.env, { ...input.env, ...mcp.env }, 'codex');
+  const temp = ownTemp(input.runDir, write);
+  if (temp) {
+    await mkdir(temp, { recursive: true });
+    // Windows names have no case: "Temp" and "TEMP" together would leave it open which one counts.
+    for (const key of Object.keys(env)) if (/^(TEMP|TMP)$/i.test(key)) delete env[key];
+    Object.assign(env, { TEMP: temp, TMP: temp });
+  }
   const configArgs = [...(await windowsSandbox(env)), ...mcp.args];
   // An answer someone waits for shows as it is written; an older Codex tells it at the end.
   if (input.readOnly && input.onPartial) {
@@ -314,7 +332,7 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
 
   const parser = codexParser(input.cwd, model);
   let done: RuntimeEvent | null = null;
-  return runCli({
+  const run = runCli({
     label: 'Codex',
     command: input.command,
     args,
@@ -341,4 +359,6 @@ export async function runCodex(input: AgentRunInput): Promise<AgentRunResult> {
       return { ok: false, reason: failureReason('Codex', code, parser.lastError || stderr) };
     },
   });
+  // A program the agent left running may still hold a file there: the clean-up takes it later.
+  return run.finally(() => temp && rm(temp, { recursive: true, force: true }).catch(() => {}));
 }

@@ -28,8 +28,17 @@ async function commandsIn(
   const at = (f: string) => (dir ? posix.join(dir, f) : f);
   if (has(at('package.json'))) {
     let test: string | undefined;
+    let packages: boolean;
     try {
-      const json = JSON.parse(await read(at('package.json'))) as { scripts?: { test?: unknown } };
+      const json = JSON.parse(await read(at('package.json'))) as {
+        scripts?: { test?: unknown };
+        dependencies?: object;
+        devDependencies?: object;
+        workspaces?: unknown;
+      };
+      packages =
+        !!json.workspaces ||
+        Object.keys({ ...json.dependencies, ...json.devDependencies }).length > 0;
       if (typeof json.scripts?.test === 'string') test = json.scripts.test;
     } catch {
       return null;
@@ -38,12 +47,10 @@ async function commandsIn(
     if (!test || /no test specified/i.test(test) || /--watch(?!=false|All=false)/.test(test)) {
       return null;
     }
-    const [, setup, run] = JS_LOCKS.find(([lock]) => has(at(lock))) ?? [
-      '',
-      'npm install',
-      'npm test',
-    ];
-    return { setup, test: run };
+    const lock = JS_LOCKS.find(([file]) => has(at(file)));
+    if (lock) return { setup: lock[1], test: lock[2] };
+    // A lockfile it doesn't have must not appear among the agent's changes.
+    return { ...(packages && { setup: 'npm install --no-package-lock' }), test: 'npm test' };
   }
   // Their test commands fetch what they need themselves.
   if (has(at('gradlew'))) return { test: 'sh ./gradlew test' };

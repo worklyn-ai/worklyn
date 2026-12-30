@@ -437,7 +437,11 @@ const EventLine = memo(function EventLine({
     case 'done':
       return (
         <p className={e.ok ? 'text-emerald-400' : 'text-rose-400'}>
-          {e.ok ? `✓ Finished in ${e.turns ?? '?'} turns` : '✗ Agent stopped with an error'}
+          {e.ok
+            ? e.turns
+              ? `✓ Finished in ${e.turns} turns`
+              : '✓ Finished'
+            : '✗ Agent stopped with an error'}
         </p>
       );
   }

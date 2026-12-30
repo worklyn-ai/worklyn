@@ -1086,7 +1086,7 @@ function OwnCommands({
         <Input
           value={setup}
           onChange={(e) => setSetup(e.target.value)}
-          placeholder="npm ci"
+          placeholder="Optional"
           className="h-8 font-mono text-xs md:text-xs"
         />
       </label>

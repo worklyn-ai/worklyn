@@ -214,6 +214,8 @@ describe('running each AI (D96)', () => {
     const work = input(FAKE_CODEX, { model: 'gpt-6.2-sol', thinking: 'deep' });
     expect(await runCodex(work.run)).toEqual({ ok: true, reason: null });
     expect(existsSync(join(work.cwd, 'codex.txt'))).toBe(true);
+    // The temp folder of its own on Windows is gone again (D262).
+    expect(existsSync(join(work.run.runDir, 'tmp'))).toBe(false);
     const answer = work.events.find((e) => e.type === 'done');
     expect(answer).toMatchObject({
       summary: expect.stringContaining('sandbox=workspace-write model=gpt-6.2-sol'),
@@ -254,6 +256,9 @@ describe('running each AI (D96)', () => {
     await runCodex(more.run);
     expect(doneOf(more.events)).toMatchObject({
       summary: expect.stringContaining('resumed=thread-1'),
+      // Only this answer, not the chat before it.
+      tokensIn: 1200,
+      tokensOut: 90,
     });
   });
 

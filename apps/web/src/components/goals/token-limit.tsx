@@ -28,7 +28,7 @@ export function TokenLimit({ goal }: { goal: Goal }) {
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <Coins className={cn('h-3.5 w-3.5 text-muted-foreground', paused && 'text-warning')} />
       <span className="text-muted-foreground">
-        {used > 0 ? `${tokens(used)} tokens used, stops at` : 'Stops at'}
+        {used > 0 ? `${tokens(used)} tokens used, limit` : 'Token limit'}
       </span>
       <Pick
         size="sm"

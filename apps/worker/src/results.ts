@@ -38,17 +38,20 @@ export function sameRun(before: Done | null, next: Done): Done {
 /**
  * The work and a repair after it (D262), as one result. A continued session may report the cost
  * of the whole session or only of the repair: a repair that "costs" more than all the work did
- * is the first kind.
+ * is the first kind. Codex counts the tokens of the whole session (`wholeSession`), the others
+ * only those of the repair.
  */
-export function withRepair(work: Done | null, repair: Done): Done {
+export function withRepair(work: Done | null, repair: Done, wholeSession = false): Done {
   if (!work) return repair;
+  const tokens = (before: number | null, now: number | null) =>
+    wholeSession ? (now ?? before) : plus(before, now);
   const whole = work.costUsd !== null && (repair.costUsd ?? 0) >= work.costUsd;
   return {
     ...repair,
     summary: `${work.summary.trim()}\n\n**After the tests failed:** ${repair.summary.trim()}`,
     turns: plus(work.turns, repair.turns),
     costUsd: whole ? repair.costUsd : plus(work.costUsd, repair.costUsd),
-    tokensIn: plus(work.tokensIn, repair.tokensIn),
-    tokensOut: plus(work.tokensOut, repair.tokensOut),
+    tokensIn: tokens(work.tokensIn, repair.tokensIn),
+    tokensOut: tokens(work.tokensOut, repair.tokensOut),
   };
 }

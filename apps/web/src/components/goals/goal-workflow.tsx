@@ -68,7 +68,7 @@ const MANAGER = '__manager__';
 const NEW = '__new__';
 const CARD_W = 240;
 const COL_GAP = 110;
-const ROW_H = 168;
+const ROW_H = 184;
 const ROLES = ['architect', 'backend', 'frontend', 'qa'] as const;
 
 type Draft = PlanTask;
@@ -205,10 +205,10 @@ function TaskCard({
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         {task ? (
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex shrink-0 items-center gap-1.5">
             <TaskStatusBadge status={task.status} />
             {noteOf(task) && (
-              <span className="truncate text-[11px] text-muted-foreground">{noteOf(task)}</span>
+              <span className="text-[11px] text-muted-foreground">{noteOf(task)}</span>
             )}
           </span>
         ) : problem ? (
@@ -671,27 +671,25 @@ export function LiveWorkflow({
             task={t}
             {...(!shipped && !fresh && { onAddAfter: () => startNew([key]) })}
             footer={
-              (t.status === 'review' || t.status === 'merge_conflict') && (
-                <>
-                  {hasFindings(t) && goal.status === 'running' && (
-                    <RepairButton task={t} className="mt-3 w-full" />
+              (t.status === 'review' || t.status === 'merge_conflict') &&
+              // Findings: repairing is the next step; accepting them is in the panel.
+              (hasFindings(t) && goal.status === 'running' ? (
+                <RepairButton task={t} className="mt-3 w-full" />
+              ) : (
+                <Button
+                  size="sm"
+                  className="mt-3 w-full"
+                  disabled={acceptingId === t.id}
+                  onClick={() => onAccept(t)}
+                >
+                  {acceptingId === t.id ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <GitMerge className="size-3.5" />
                   )}
-                  <Button
-                    size="sm"
-                    variant={hasFindings(t) ? 'outline' : 'default'}
-                    className={cn('w-full', hasFindings(t) ? 'mt-1.5' : 'mt-3')}
-                    disabled={acceptingId === t.id}
-                    onClick={() => onAccept(t)}
-                  >
-                    {acceptingId === t.id ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <GitMerge className="size-3.5" />
-                    )}
-                    {t.status === 'merge_conflict' ? 'Let the agent settle it' : 'Accept & merge'}
-                  </Button>
-                </>
-              )
+                  {t.status === 'merge_conflict' ? 'Let the agent settle it' : 'Accept & merge'}
+                </Button>
+              ))
             }
           />
         ),

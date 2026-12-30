@@ -47,6 +47,8 @@ describe('several reports of one run (D262)', () => {
       summary: 'Built it.\n\n**After the tests failed:** Fixed a test.',
     });
     expect(withRepair(work, done('Fixed a test.', 1.2, 10)).costUsd).toBe(1.2);
+    // Codex counts the whole session: the first part is already in it.
+    expect(withRepair(work, done('Fixed a test.', null, 150), true).tokensIn).toBe(150);
     expect(withRepair(done('x', null, 1), done('y', null, 1)).costUsd).toBeNull();
   });
 });

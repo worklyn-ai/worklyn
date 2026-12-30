@@ -47,6 +47,9 @@ if (args[0] === 'app-server') {
     else if (method === 'thread/start' || method === 'thread/resume') {
       settings = params;
       out({ id, result: { thread: { id: 'thread-1' } } });
+      const was = { inputTokens: 5000, outputTokens: 300 };
+      if (params.threadId)
+        say('thread/tokenUsage/updated', { turnId: 'old', tokenUsage: { total: was, last: was } });
     }
     if (method !== 'turn/start') continue;
     out({ id, result: { turn: { id: 'turn-1' } } });
@@ -71,8 +74,10 @@ if (args[0] === 'app-server') {
       await new Promise((r) => setTimeout(r, 200));
     }
     item({ type: 'agentMessage', id: 'm1', text });
-    const total = { inputTokens: 1200, outputTokens: 90 };
-    say('thread/tokenUsage/updated', { threadId: 'thread-1', tokenUsage: { total } });
+    // A resumed session counts on from what it used before.
+    const last = { inputTokens: 1200, outputTokens: 90 };
+    const total = settings.threadId ? { inputTokens: 6200, outputTokens: 390 } : last;
+    say('thread/tokenUsage/updated', { turnId: 'turn-1', tokenUsage: { total, last } });
     say('turn/completed', { turn: { id: 'turn-1', status: 'completed', error: null } });
     // Slow to close, like the real one.
     await new Promise((r) => setTimeout(r, 3_000));

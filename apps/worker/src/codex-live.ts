@@ -68,6 +68,9 @@ export async function answerLive(
   let refused = false;
   let writing = '';
   let usage: Json = {};
+  let turnId = '';
+  /** What the chat used before this answer: Codex counts the whole session (D262). */
+  let earlier: { input: number; output: number } | null = null;
   let say: (message: Json) => void = () => undefined;
   let hangUp: () => void = () => undefined;
   const exec = (message: Json) => {
@@ -140,6 +143,9 @@ export async function answerLive(
               ...(input.thinking === 'deep' && { effort: 'high' }),
             },
           });
+        } else if (msg.id === 3) {
+          const turn = isObj(msg.result) && isObj(msg.result.turn) ? msg.result.turn : {};
+          turnId = str(turn.id);
         }
         return;
       }
@@ -164,9 +170,23 @@ export async function answerLive(
             });
           return;
         case 'thread/tokenUsage/updated': {
-          const total = isObj(params.tokenUsage) ? params.tokenUsage.total : null;
-          if (isObj(total))
-            usage = { input_tokens: total.inputTokens, output_tokens: total.outputTokens };
+          const { total, last } = isObj(params.tokenUsage) ? params.tokenUsage : ({} as Json);
+          if (!isObj(total)) return;
+          const now = { input: Number(total.inputTokens), output: Number(total.outputTokens) };
+          // A resumed chat first repeats where it was, for its last turn.
+          if (params.turnId !== turnId) {
+            earlier = now;
+            return;
+          }
+          const step = input.resumeSessionId && isObj(last) ? last : total;
+          earlier ??= {
+            input: now.input - Number(step.inputTokens),
+            output: now.output - Number(step.outputTokens),
+          };
+          usage = {
+            input_tokens: now.input - earlier.input,
+            output_tokens: now.output - earlier.output,
+          };
           return;
         }
         case 'error':

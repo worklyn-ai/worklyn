@@ -515,7 +515,7 @@ export async function runAssignment(
             const before = work;
             const mended = await repair(repairPrompt(tested.run!), (event) => {
               if (event.type !== 'done') return report(event);
-              work = withRepair(before, event);
+              work = withRepair(before, event, engine === 'codex');
               emit(work);
             });
             if (signal.aborted) return null;

@@ -281,7 +281,7 @@ describe('finished means it works (D261, D262, D263)', () => {
       'GET',
       `/api/projects/${projectId}/map`,
     );
-    expect(map.repo.suggested).toEqual({ setup: 'npm install', test: 'npm test' });
+    expect(map.repo.suggested).toEqual({ test: 'npm test' });
   });
 });
 
@@ -316,6 +316,11 @@ describe('commands found in a project', () => {
     expect(await found({ 'package.json': pkg('vitest run'), 'pnpm-lock.yaml': '' })).toEqual({
       setup: 'pnpm install --frozen-lockfile',
       test: 'pnpm test',
+    });
+    const plain = JSON.stringify({ scripts: { test: 'mocha' }, devDependencies: { mocha: '1' } });
+    expect(await found({ 'package.json': plain })).toEqual({
+      setup: 'npm install --no-package-lock',
+      test: 'npm test',
     });
     expect(await found({ 'go.mod': '' })).toEqual({ test: 'go test ./...' });
     expect(await found({ 'pubspec.yaml': 'dependencies:\n  flutter:\n    sdk: flutter' })).toEqual({
