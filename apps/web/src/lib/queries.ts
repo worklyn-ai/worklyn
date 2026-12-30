@@ -84,6 +84,7 @@ import type {
   GoalTaskInput,
   GoalTaskUpdate,
   Automation,
+  AutomationRunPage,
   AutomationCreateInput,
   AutomationUpdate,
   Inbox,
@@ -1223,6 +1224,15 @@ export function useTaskPullRequest() {
   });
 }
 
+/** An accepted task outside a goal, into the main branch (D257). */
+export function useMergeTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<Task>('POST', `/api/tasks/${id}/merge`),
+    onSettled: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+  });
+}
+
 /** Delete a task or a goal made by mistake (D74). */
 export function useDeleteTask() {
   const qc = useQueryClient();
@@ -1594,6 +1604,19 @@ export function useAutomations() {
   return useQuery({
     queryKey: automationKeys.all,
     queryFn: () => api<Automation[]>('GET', '/api/automations'),
+  });
+}
+
+/** One page of an automation's runs (D259); its newest are in the list already. */
+export function useAutomationRuns(id: string, page: number, pageSize: number) {
+  return useQuery({
+    queryKey: [...automationKeys.all, id, 'runs', page, pageSize],
+    queryFn: () =>
+      api<AutomationRunPage>(
+        'GET',
+        `/api/automations/${id}/runs?limit=${pageSize}&offset=${page * pageSize}`,
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 

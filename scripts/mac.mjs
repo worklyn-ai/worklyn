@@ -4,8 +4,8 @@
 //
 // MAC_IDENTITY is the "Developer ID Application: …" certificate in the keychain. Without it the
 // app is only signed for the computer it is made on: fine to try it, not to give to people.
-// With APPLE_KEY (the path of an App Store Connect .p8), APPLE_KEY_ID and APPLE_ISSUER, Apple
-// checks it too, so macOS opens it without a warning.
+// With APPLE_PROFILE, a sign-in saved by `xcrun notarytool store-credentials` (in APPLE_KEYCHAIN,
+// or the usual keychain), Apple checks it too, so macOS opens it without a warning.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -32,12 +32,7 @@ const made = join(app, 'Contents', 'Resources', 'app', 'package.json');
 if (!existsSync(made)) throw new Error('Run `node scripts/desktop.mjs <Electron folder>` first');
 const { version } = JSON.parse(readFileSync(made, 'utf8'));
 const arch = process.env.MAC_ARCH ?? process.arch;
-const {
-  MAC_IDENTITY: identity,
-  APPLE_KEY: key,
-  APPLE_KEY_ID: keyId,
-  APPLE_ISSUER: issuer,
-} = process.env;
+const { MAC_IDENTITY: identity, APPLE_PROFILE: profile, APPLE_KEYCHAIN: keychain } = process.env;
 const run = (program, ...args) => execFileSync(program, args, { stdio: 'inherit' });
 
 /* ---------------------------------- signing ---------------------------------- */
@@ -86,21 +81,22 @@ run('codesign', '--verify', '--deep', '--strict', app);
 
 /* ------------------------------ Apple's check ------------------------------ */
 
-const checked = Boolean(identity && key && keyId && issuer);
+const checked = Boolean(identity && profile);
+const signIn = ['--keychain-profile', profile, ...(keychain ? ['--keychain', keychain] : [])];
 function check(file) {
   const said = JSON.parse(
     execFileSync(
       'xcrun',
       [
         ...['notarytool', 'submit', file, '--wait', '--timeout', '40m', '--output-format', 'json'],
-        ...['--key', key, '--key-id', keyId, '--issuer', issuer],
+        ...signIn,
       ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
     ),
   );
   console.log(`Apple: ${said.status} (${said.id})`);
   if (said.status === 'Accepted') return;
-  run('xcrun', 'notarytool', 'log', said.id, '--key', key, '--key-id', keyId, '--issuer', issuer);
+  run('xcrun', 'notarytool', 'log', said.id, ...signIn);
   throw new Error('Apple did not accept it');
 }
 
@@ -136,7 +132,7 @@ if (identity) run('codesign', '--sign', identity, '--timestamp', dmg);
 if (checked) {
   check(dmg);
   run('xcrun', 'stapler', 'staple', dmg);
-  run('spctl', '--assess', '--type', 'execute', '--verbose=2', app);
+  run('spctl', '--assess', '--type', 'execute', app);
 }
 rmSync(work, { recursive: true, force: true });
 

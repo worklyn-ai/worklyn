@@ -179,7 +179,11 @@ export function AgentSetupCard({ project }: { project: Project }) {
           {info.isPending ? (
             <Shimmer className="h-6 w-72" />
           ) : h?.error ? (
-            <p className="text-xs text-muted-foreground">Could not read the repository yet.</p>
+            <div className="max-w-2xl text-xs text-muted-foreground">
+              <p className="text-warning">Agents can’t work in this project yet.</p>
+              {/* What git said and what to do, not only that it failed (D256). */}
+              <p className="mt-1 whitespace-pre-line break-words">{h.error}</p>
+            </div>
           ) : h ? (
             <HarnessChips info={h} />
           ) : null}

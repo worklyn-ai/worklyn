@@ -252,6 +252,8 @@ export const automationDraftSchema = z.object({
 export type AutomationDraft = z.infer<typeof automationDraftSchema>;
 
 export const automationRunStatusSchema = z.enum([
+  /** Something happened while a run was going (D258): it starts when that one ends. */
+  'waiting',
   'running',
   /** The check passed: nothing to do. */
   'passed',
@@ -327,6 +329,12 @@ export const automationSchema = z.object({
   updatedAt: z.string(),
 });
 export type Automation = z.infer<typeof automationSchema>;
+
+/** One page of an automation's runs, newest first (D259). */
+export interface AutomationRunPage {
+  items: AutomationRun[];
+  total: number;
+}
 
 /* ---------- Inbox (D110) ---------- */
 

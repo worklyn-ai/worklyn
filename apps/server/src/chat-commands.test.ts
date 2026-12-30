@@ -210,6 +210,42 @@ describe('/commands in chat (D175)', () => {
     );
   });
 
+  it('lets any task stop for an answer or a key, and never closes it as done (D260)', async () => {
+    const run = async (mode: string) => {
+      process.env.FAKE_CLAUDE_MODE = mode;
+      const task = await api<Task>('POST', '/api/tasks', {
+        projectId,
+        role: 'backend',
+        title: 'Show prices',
+        description: 'Show the prices on the page',
+      });
+      return waitFor(
+        () => api<Task>('GET', `/api/tasks/${task.id}`),
+        (t) => ['review', 'accepted', 'failed'].includes(t.status),
+      );
+    };
+    const asked = await run('asks');
+    expect(asked.status).toBe('review');
+    expect(asked.latestExecution?.summary).toBe(
+      'Told how to ask: true.\n\n**Waiting for your answer:** Which currency?',
+    );
+    const conv = await api<Conversation>('POST', '/api/conversations', {
+      projectId,
+      taskId: asked.id,
+    });
+    const { messages } = await api<ConversationDetail>('GET', `/api/conversations/${conv.id}`);
+    await api('POST', `/api/conversations/${conv.id}/messages/${messages.at(-1)!.id}/choose`, {
+      choice: 'Riel',
+    });
+    const next = await waitFor(
+      () => api<Task>('GET', `/api/tasks/${asked.id}`),
+      (t) => t.latestExecution?.attempt === 2 && t.status === 'review',
+    );
+    expect(next.latestExecution?.changes.map((c) => c.path)).toEqual(['hello.txt']);
+
+    expect((await run('needs-key')).status).toBe('review');
+  });
+
   it('offers workflows to start with, and setup starts one as a skill session (D177)', async () => {
     const options = await api<ChatCommand[]>('GET', `/api/workflows?projectId=${projectId}`);
     expect(options.map((c) => [c.command, c.source])).toEqual([

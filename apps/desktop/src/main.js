@@ -1,6 +1,6 @@
 // The Worklyn desktop app (D232): a window, an icon near the clock and Quick ask, around the
 // screens the server delivers. Pages get no rights on this computer beyond preload.cjs.
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -81,7 +81,10 @@ Object.assign(settings, placesFrom(settings));
 const save = (change) => {
   Object.assign(settings, change);
   try {
-    writeFileSync(FILE, JSON.stringify(settings, null, 2));
+    // Beside it first, on the disk for sure, then in its place: after a power cut it is the old
+    // one or the new one, never an empty file that forgot every team (D256).
+    writeFileSync(`${FILE}.new`, JSON.stringify(settings, null, 2), { flush: true });
+    renameSync(`${FILE}.new`, FILE);
   } catch {
     // Only means it asks again next time.
   }

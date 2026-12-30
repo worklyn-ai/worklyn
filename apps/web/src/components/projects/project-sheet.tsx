@@ -635,6 +635,9 @@ function ProjectForm({
   );
   const [browsing, setBrowsing] = useState(false);
 
+  /** The address whose answer the person has seen (D258); they may still go on with it. */
+  const [seenUrl, setSeenUrl] = useState(project?.repoUrl ?? '');
+
   /** Detect the folder or remote once the address is filled in, and suggest its branch. */
   const detect = (value?: string) => {
     const url = (value ?? values.repoUrl).trim();
@@ -643,6 +646,7 @@ function ProjectForm({
     inspect.mutate(url, {
       onSuccess: (r) => {
         setFound(r);
+        setSeenUrl(url);
         if (r.defaultBranch) setValues((v) => ({ ...v, defaultBranch: r.defaultBranch! }));
         setErrors((e) => ({ ...e, repoUrl: '' }));
       },
@@ -655,19 +659,44 @@ function ProjectForm({
   };
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
+    if (key === 'repoUrl') setFound(null);
     setValues((v) => ({ ...v, [key]: value }));
     setErrors((e) => ({ ...e, [key]: '' }));
   };
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    const url = values.repoUrl.trim();
+    // Clicking the button right after typing: the address is checked before anything is made.
+    if (source === 'git' && url && url !== seenUrl && validate(projectInputSchema, toInput()).ok) {
+      setCheckedUrl(url);
+      inspect.mutate(url, {
+        onSuccess: (r) => {
+          setFound(r);
+          setSeenUrl(url);
+          const branch = values.defaultBranch === 'main' ? r.defaultBranch : null;
+          if (branch) setValues((v) => ({ ...v, defaultBranch: branch }));
+          if (!r.problem) save({ ...toInput(), ...(branch && { defaultBranch: branch }) });
+        },
+        onError: (err) =>
+          setErrors((all) => ({
+            ...all,
+            repoUrl: serverFieldErrors(err).repoUrl ?? errorMessage(err),
+          })),
+      });
+      return;
+    }
+    save(toInput());
+  };
+
+  const toInput = () => {
     const { harnessEnabled, mcpServers, plugins, ...rest } = values;
     const list = (v: string) =>
       v
         .split(/[\s,]+/)
         .map((n) => n.trim())
         .filter(Boolean);
-    const input = {
+    return {
       ...rest,
       flowProjectId: values.flowProjectId.trim() || null,
       harness: {
@@ -676,6 +705,9 @@ function ProjectForm({
         plugins: list(plugins),
       },
     };
+  };
+
+  const save = (input: ReturnType<typeof toInput>) => {
     const result = validate(projectInputSchema, input);
     if (!result.ok) return setErrors(result.errors);
     if (onNext) return onNext(input);
@@ -797,6 +829,10 @@ function ProjectForm({
               inspect.isPending ? (
                 <span className="inline-flex items-center gap-1.5">
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking…
+                </span>
+              ) : found?.problem ? (
+                <span className="whitespace-pre-line text-amber-700 dark:text-warning">
+                  {found.problem} You can go on, but agents can’t start until this works.
                 </span>
               ) : found ? (
                 <span className="flex flex-col gap-1">
@@ -1021,15 +1057,17 @@ function ProjectForm({
                 <ArrowLeft className="h-4 w-4" />
                 Back
               </Button>
-              <Button type="submit">Next: agents</Button>
+              <Button type="submit" disabled={inspect.isPending}>
+                {found?.problem ? 'Go on anyway' : 'Next: agents'}
+              </Button>
             </>
           ) : (
             <>
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              <SubmitButton pending={pending}>
-                {isEdit ? 'Save changes' : 'Create project'}
+              <SubmitButton pending={pending || inspect.isPending}>
+                {isEdit ? 'Save changes' : found?.problem ? 'Create it anyway' : 'Create project'}
               </SubmitButton>
             </>
           )}

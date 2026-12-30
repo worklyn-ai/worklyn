@@ -8,6 +8,7 @@ import { resolveAccessToken } from '../services/access-tokens.js';
 import { loadMe, resolveSession, SESSION_TTL_MS } from '../services/identity.js';
 import {
   gateAsker,
+  gateFiles,
   gateRequest,
   projectsOf,
   requestProjectsOf,
@@ -104,14 +105,16 @@ export async function registerAuth(
         userId: request.me.user.id,
       });
     }
-    if (!request.projects) return;
-    await gateRequest(db, request.projects, {
+    const asked = {
       route: request.routeOptions.url ?? '',
       params: request.params,
       query: request.query,
       body: request.body,
       userId: request.me.user.id,
-    });
+    };
+    await gateFiles(db, request.projects, asked);
+    if (!request.projects) return;
+    await gateRequest(db, request.projects, asked);
   });
 }
 
@@ -209,6 +212,20 @@ export class LoginLimiter {
     if (entry && entry.resetAt > Date.now() && entry.count >= this.max) {
       throw new HttpError(429, 'too_many_attempts', 'Too many failed sign-ins. Try again later.');
     }
+  }
+
+  /**
+   * Counts a try before its password is checked, so many tries at once can't all pass (D256).
+   * `succeed` or `giveBack` takes it off again.
+   */
+  take(key: string) {
+    this.check(key);
+    this.fail(key);
+  }
+
+  giveBack(key: string) {
+    const entry = this.failures.get(key);
+    if (entry) entry.count -= 1;
   }
 
   fail(key: string) {

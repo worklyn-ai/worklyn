@@ -16,6 +16,7 @@ const ROLE_OF: Record<string, PersonRole> = {
   'task.accepted': 'accepted',
   'task.merged': 'accepted',
   'task.pull_request': 'shipped',
+  'task.shipped': 'shipped',
   'goal.pull_request': 'shipped',
   'goal.pushed': 'shipped',
   'goal.shipped': 'shipped',

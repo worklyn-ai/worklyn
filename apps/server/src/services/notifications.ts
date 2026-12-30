@@ -117,7 +117,8 @@ async function dropDeleted(scope: Scope, userId: string): Promise<void> {
             eb('link', 'like', `${path}%`),
             eb.not(
               eb.exists(
-                sql`(select 1 from ${sql.table(table)} as kept where ${path} || kept.id = notifications.link)`,
+                // The id is cut from the link, not the link made from every id: that read them all.
+                sql`(select 1 from ${sql.table(table)} as kept where kept.id = substr(notifications.link, ${sql.lit(path.length + 1)}))`,
               ),
             ),
           ]),
@@ -167,7 +168,7 @@ async function settleMovedOn(scope: Scope, userId: string): Promise<void> {
               eb
                 .selectFrom('tasks')
                 .select('tasks.id')
-                .where(sql<string>`'/tasks/' || tasks.id`, '=', eb.ref('notifications.link'))
+                .where('tasks.id', '=', sql<string>`substr(notifications.link, 8)`)
                 // Checks and answers don't wait for anyone: only reading settles those.
                 .where((t) =>
                   t.or([
@@ -185,7 +186,7 @@ async function settleMovedOn(scope: Scope, userId: string): Promise<void> {
               eb
                 .selectFrom('goals')
                 .select('goals.id')
-                .where(sql<string>`'/goals/' || goals.id`, '=', eb.ref('notifications.link'))
+                .where('goals.id', '=', sql<string>`substr(notifications.link, 8)`)
                 .where('goals.status', 'in', ['awaiting_approval', 'planning_failed']),
             ),
           ),

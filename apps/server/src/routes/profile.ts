@@ -35,9 +35,8 @@ export async function profileRoutes(
     const scope = requireScope(request, db);
     const input = parse(passwordChangeSchema, request.body);
     const who = scope.actor.id!;
-    guesses.check(who);
+    guesses.take(who);
     if (!(await changePassword(scope, input, request.sessionToken))) {
-      guesses.fail(who);
       throw new HttpError(400, 'wrong_password', 'Your current password is incorrect', [
         { path: 'currentPassword', message: 'Incorrect password' },
       ]);

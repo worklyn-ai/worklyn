@@ -13,7 +13,7 @@ import {
   type SetupDoc,
 } from '@worklyn/shared';
 import { withRepoLock } from '@worklyn/worker';
-import { HttpError } from '../http/errors.js';
+import { gitProblem, HttpError } from '../http/errors.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { newBranch } from './branches.js';
 import { audit, newId, type Scope } from './context.js';
@@ -167,7 +167,8 @@ export async function detectHarness(
       error: null,
     };
   } catch (err) {
-    return { ...empty, error: err instanceof Error ? err.message : String(err) };
+    const error = err instanceof Error ? err : new Error(String(err));
+    return { ...empty, error: gitProblem(error, 'member') ?? error.message };
   }
 }
 

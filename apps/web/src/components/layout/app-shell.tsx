@@ -96,7 +96,7 @@ export function ShellFrame({
               </motion.span>
             </AnimatePresence>
           </div>
-          <div className="ml-auto flex flex-1 items-center justify-end gap-2">
+          <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
             {search}
             <div className="hidden sm:block md:hidden">
               <StatusPill status={status} />
@@ -110,6 +110,8 @@ export function ShellFrame({
         </header>
 
         <main className="flex-1">
+          {/* Chat shows no title of its own: screen readers still hear where they are. */}
+          {fullBleed && <h1 className="sr-only">{title}</h1>}
           <AnimatePresence mode="wait">
             <motion.div
               // Moving between settings changes the page beside the list, not the whole screen.

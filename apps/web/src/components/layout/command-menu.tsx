@@ -50,13 +50,13 @@ export function CommandMenu() {
         onClick={() => setOpen(true)}
         aria-label="Search or jump to a page"
         // Just its icon on a phone, where the bar has no room for more.
-        className="glass group flex size-9 shrink-0 items-center justify-center gap-2 rounded-full text-sm sm:w-full sm:max-w-xs sm:shrink sm:px-3.5 text-muted-foreground transition-colors hover:text-foreground"
+        className="glass group flex size-9 shrink-0 items-center justify-center gap-2 rounded-full text-sm sm:w-full sm:min-w-0 sm:max-w-xs sm:shrink sm:px-3.5 text-muted-foreground transition-colors hover:text-foreground"
       >
         <Search className="h-4 w-4 shrink-0" />
         <span className="hidden min-w-0 flex-1 truncate text-left sm:block">
           Search or jump to…
         </span>
-        <kbd className="hidden rounded-md border bg-background/60 px-1.5 sm:inline py-0.5 font-mono text-[10px]">
+        <kbd className="hidden rounded-md border bg-background/60 px-1.5 lg:inline py-0.5 font-mono text-[10px]">
           {isMac ? '⌘' : 'Ctrl'} K
         </kbd>
       </button>

@@ -27,6 +27,19 @@ export function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<
   );
 }
 
+/**
+ * Git said no (a wrong address, no access, a full disk): people see why and what to do (D256),
+ * not "Something went wrong". Business and clients never see the project's addresses.
+ */
+export function gitProblem(err: Error, role: string | undefined): string | null {
+  const said = /^git [\w-]+ failed: ([\s\S]+)$/.exec(err.message)?.[1];
+  if (!said) return null;
+  const what = 'Worklyn could not open the project’s code';
+  if (role !== 'owner' && role !== 'member') return `${what}. Ask a developer to look at it.`;
+  // An address can hold a password.
+  return `${what}: ${said.replace(/\/\/[^\s/@]+@/g, '//')}`;
+}
+
 export function registerErrorHandler(app: FastifyInstance) {
   app.setErrorHandler((err: FastifyError | HttpError, request, reply) => {
     if (err instanceof HttpError) {
@@ -40,6 +53,8 @@ export function registerErrorHandler(app: FastifyInstance) {
         .send({ error: err.code ?? 'bad_request', message: err.message });
     }
     request.log.error(err);
+    const git = gitProblem(err, request.me?.user.role);
+    if (git) return reply.code(502).send({ error: 'git_failed', message: git });
     return reply.code(500).send({ error: 'internal_error', message: 'Something went wrong' });
   });
 }

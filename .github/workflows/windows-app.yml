@@ -31,8 +31,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # The npm package holds the worker that teammates install from this app's server.
-      - run: node scripts/release.mjs
       - name: Electron, checked
         shell: pwsh
         run: |

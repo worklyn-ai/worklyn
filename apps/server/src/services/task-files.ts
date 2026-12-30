@@ -139,7 +139,7 @@ export async function readTaskFile(
   let changedLines: number[] = [];
   if (!binary && main) {
     try {
-      const base = (await git(repo, ['merge-base', `origin/${main}`, head])).trim();
+      const base = await startOf(repo, `origin/${main}`, head);
       if (base) {
         changedLines = changedLinesFrom(
           await git(repo, ['diff', '-U0', '--no-color', base, head, '--', found]),
@@ -150,6 +150,25 @@ export async function readTaskFile(
     }
   }
   return { path: found, ref, content: binary ? '' : raw, binary, changedLines };
+}
+
+/**
+ * Where work began, seen from the branch it goes into. Once merged, all of it is in that branch
+ * and the two "meet" at the work's own end, so its changes looked empty (D258): then it is where
+ * they met just before that merge.
+ */
+async function startOf(repo: string, into: string, head: string): Promise<string | null> {
+  const meet = async (a: string) => (await git(repo, ['merge-base', a, head])).trim() || null;
+  const base = await meet(into);
+  if (!base || base !== (await git(repo, ['rev-parse', `${head}^{commit}`])).trim()) return base;
+  const later = await git(repo, [
+    'rev-list',
+    '--first-parent',
+    '--ancestry-path',
+    `${base}..${into}`,
+  ]);
+  const merge = later.trim().split('\n').pop();
+  return merge ? await meet(`${merge}^1`) : base;
 }
 
 /** At most this much diff text is sent to the page (the rest is counted as omitted). */
@@ -197,7 +216,7 @@ export async function readTaskDiff(
   for (const ref of starts) {
     if (!(await commitExists(repo, ref))) continue;
     try {
-      base = (await git(repo, ['merge-base', ref, headRef])).trim() || null;
+      base = await startOf(repo, ref, headRef);
     } catch {
       base = null;
     }

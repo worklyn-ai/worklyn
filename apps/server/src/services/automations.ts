@@ -22,6 +22,7 @@ import {
   type AutomationEvent,
   type AutomationFields,
   type AutomationRun,
+  type AutomationRunPage,
   type AutomationRunStatus,
   type AutomationSchedule,
   type AutomationPatch,
@@ -92,6 +93,8 @@ export function verifyWebhook(
 export const PAUSE_AFTER_FAILURES = 3;
 /** Runs listed per automation. */
 const RECENT_RUNS = 10;
+/** Events of one automation that may wait for their turn (D258). */
+const MAX_WAITING = 20;
 /** Run history kept. */
 const KEEP_RUNS_DAYS = 60;
 /** The scheduler looks again at least this often, whatever is due. */
@@ -146,7 +149,7 @@ function parseRunEvent(json: string): RunEvent | null {
   try {
     const v = JSON.parse(json) as Partial<RunEvent>;
     return typeof v.label === 'string' && typeof v.context === 'string'
-      ? { label: v.label, context: v.context }
+      ? { label: v.label, context: v.context, ...(v.item !== undefined && { item: v.item }) }
       : null;
   } catch {
     return null;
@@ -239,39 +242,24 @@ export async function listAutomations(scope: Scope, projectId?: string): Promise
   if (projectId) q = q.where('automations.project_id', '=', projectId);
   const rows = await q.execute();
   if (rows.length === 0) return [];
-  const runs = await scope.db
-    .selectFrom('automation_runs')
-    .selectAll()
-    .where(
-      'automation_id',
-      'in',
-      rows.map((r) => r.id),
-    )
-    .where('started_at', '>', new Date(Date.now() - 14 * 86_400_000).toISOString())
-    .orderBy('started_at', 'desc')
-    .execute();
-  // Only the runs shown, and one query for what their AI runs cost (D111).
-  const shown = new Map<string, typeof runs>();
-  for (const r of runs) {
-    const list = shown.get(r.automation_id) ?? [];
-    if (list.length < RECENT_RUNS) list.push(r);
-    shown.set(r.automation_id, list);
-  }
-  const taskIds = [...shown.values()]
-    .flat()
-    .flatMap((r) => [r.check_task_id, r.task_id])
-    .filter((id): id is string => !!id);
-  const cost = new Map<string, number>();
-  if (taskIds.length) {
-    const spent = await scope.db
-      .selectFrom('executions')
-      .select(['task_id', (eb) => eb.fn.sum<number>('cost_usd').as('usd')])
-      .where('task_id', 'in', taskIds)
-      .where('cost_usd', 'is not', null)
-      .groupBy('task_id')
-      .execute();
-    for (const s of spent) if (s.usd !== null) cost.set(s.task_id, Number(s.usd));
-  }
+  // Each automation's newest runs, and every open one: there may be many events waiting (D258).
+  // Asked one by one, so a list never reads thousands of older runs (D259).
+  const shown = new Map(
+    await Promise.all(
+      rows.map(async (r) => {
+        const of = scope.db
+          .selectFrom('automation_runs')
+          .selectAll()
+          .where('automation_id', '=', r.id)
+          .orderBy('started_at', 'desc');
+        const newest = await of.limit(RECENT_RUNS).execute();
+        const open = await of.where('status', 'in', ['running', 'waiting']).execute();
+        const has = new Set(newest.map((n) => n.id));
+        return [r.id, [...newest, ...open.filter((o) => !has.has(o.id))]] as const;
+      }),
+    ),
+  );
+  const cost = await costOf(scope, [...shown.values()].flat());
   const byAutomation = new Map<string, AutomationRun[]>();
   for (const [id, list] of shown)
     byAutomation.set(
@@ -280,6 +268,47 @@ export async function listAutomations(scope: Scope, projectId?: string): Promise
     );
   const owner = await isOwner(scope);
   return rows.map((r) => toDto(r, r.project_name, byAutomation.get(r.id) ?? [], owner, scope));
+}
+
+/** What the AI runs of these cost (D111). */
+async function costOf(
+  scope: Scope,
+  runs: { check_task_id: string | null; task_id: string | null }[],
+): Promise<Map<string, number>> {
+  const cost = new Map<string, number>();
+  const taskIds = runs.flatMap((r) => [r.check_task_id, r.task_id]).filter((id) => id !== null);
+  if (!taskIds.length) return cost;
+  const spent = await scope.db
+    .selectFrom('executions')
+    .select(['task_id', (eb) => eb.fn.sum<number>('cost_usd').as('usd')])
+    .where('task_id', 'in', taskIds)
+    .where('cost_usd', 'is not', null)
+    .groupBy('task_id')
+    .execute();
+  for (const s of spent) if (s.usd !== null) cost.set(s.task_id, Number(s.usd));
+  return cost;
+}
+
+/** All runs that are kept, a page at a time (D259). */
+export async function pageRuns(
+  scope: Scope,
+  id: string,
+  { limit, offset }: { limit: number; offset: number },
+): Promise<AutomationRunPage> {
+  await getAutomation(scope, id);
+  const of = scope.db.selectFrom('automation_runs').where('automation_id', '=', id);
+  const { total } = await of
+    .select((eb) => eb.fn.countAll<number>().as('total'))
+    .executeTakeFirstOrThrow();
+  const runs = await of
+    .selectAll()
+    .orderBy('started_at', 'desc')
+    .orderBy('id')
+    .limit(limit)
+    .offset(offset)
+    .execute();
+  const cost = await costOf(scope, runs);
+  return { items: runs.map((r) => runToDto(r, cost)), total: Number(total) };
 }
 
 function toDto(
@@ -627,11 +656,13 @@ export class AutomationEngine {
   start() {
     this.stopped = false;
     void this.reschedule();
+    this.sweepWaitingSafely();
     // New commits on main (D115): a light check every couple of minutes, only for projects
     // with an automation waiting for them.
     this.pushTimer = setInterval(() => {
       void this.checkPushes();
       void this.checkServiceItems();
+      this.sweepWaitingSafely();
     }, this.deps.pushPollMs ?? PUSH_POLL_MS);
     this.pushTimer.unref?.();
     // Flows waiting on people or goals (D116): deadlines and goal progress.
@@ -715,11 +746,95 @@ export class AutomationEngine {
     return getAutomation(scope, id);
   }
 
-  /** Start a run, or record why it was skipped. */
-  async startRun(
+  /** One start at a time per automation: two calls at once must not both see "nothing runs". */
+  private readonly starting = new Map<string, Promise<unknown>>();
+  private inTurn<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const next = (this.starting.get(id) ?? Promise.resolve()).then(fn, fn);
+    const settled = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.starting.set(id, settled);
+    void settled.then(() => {
+      if (this.starting.get(id) === settled) this.starting.delete(id);
+    });
+    return next;
+  }
+
+  /** Start a run, or record why it was skipped or has to wait. */
+  startRun(
     row: Row,
     trigger: 'schedule' | 'manual' | 'event',
     event: RunEvent | null = null,
+  ): Promise<AutomationRun> {
+    return this.inTurn(row.id, () => this.begin(row, trigger, event));
+  }
+
+  /** A run ended: start the oldest event that waited for it (D258). */
+  private startWaiting(automationId: string): Promise<void> {
+    return this.inTurn(automationId, async () => {
+      const { db } = this.deps;
+      const row = await db
+        .selectFrom('automations')
+        .selectAll()
+        .where('id', '=', automationId)
+        .executeTakeFirst();
+      if (!row || this.stopped) return;
+      const active = await db
+        .selectFrom('automation_runs')
+        .selectAll()
+        .where('automation_id', '=', automationId)
+        .where('status', '=', 'running')
+        .executeTakeFirst();
+      if (active && !(await this.settleIfOrphaned(active))) return;
+      for (;;) {
+        const next = await db
+          .selectFrom('automation_runs')
+          .selectAll()
+          .where('automation_id', '=', automationId)
+          .where('status', '=', 'waiting')
+          .orderBy('started_at')
+          .executeTakeFirst();
+        if (!next) return;
+        if (row.enabled !== 1) {
+          await db
+            .updateTable('automation_runs')
+            .set({ status: 'skipped', note: 'It was switched off', ended_at: nowIso() })
+            .where('automation_id', '=', automationId)
+            .where('status', '=', 'waiting')
+            .execute();
+          this.deps.bus.publish(row.organization_id, { type: 'automations.updated' });
+          return;
+        }
+        const event = next.event ? parseRunEvent(next.event) : null;
+        const run = await this.begin(row, 'event', event, next.id);
+        if (run.status !== 'skipped') return;
+      }
+    });
+  }
+
+  /** Events left waiting by a restart, or by a run whose work was deleted. */
+  private async sweepWaiting(): Promise<void> {
+    const rows = await this.deps.db
+      .selectFrom('automation_runs')
+      .select('automation_id')
+      .distinct()
+      .where('status', '=', 'waiting')
+      .execute();
+    for (const r of rows) await this.startWaiting(r.automation_id);
+  }
+
+  private readonly sweepWaitingSafely = () =>
+    void this.sweepWaiting().catch((err: unknown) =>
+      this.deps.log.error('Could not start waiting events', err),
+    );
+
+  private async begin(
+    row: Row,
+    trigger: 'schedule' | 'manual' | 'event',
+    event: RunEvent | null,
+    /** The record of an event that waited; it becomes the run. */
+    waitedId?: string,
   ): Promise<AutomationRun> {
     const { db } = this.deps;
     const now = nowIso();
@@ -728,26 +843,35 @@ export class AutomationEngine {
       note: string | null,
       headSha: string | null,
     ) => {
-      const id = newId();
-      await db
-        .insertInto('automation_runs')
-        .values({
-          id,
-          organization_id: row.organization_id,
-          automation_id: row.id,
-          status,
-          trigger,
-          note,
-          head_sha: headSha,
-          check_task_id: null,
-          task_id: null,
-          goal_id: null,
-          conversation_id: null,
-          event: event ? JSON.stringify(event) : null,
-          started_at: now,
-          ended_at: status === 'running' ? null : now,
-        })
-        .execute();
+      const id = waitedId ?? newId();
+      const open = status === 'running' || status === 'waiting';
+      if (waitedId) {
+        await db
+          .updateTable('automation_runs')
+          .set({ status, note, head_sha: headSha, started_at: now, ended_at: open ? null : now })
+          .where('id', '=', waitedId)
+          .execute();
+      } else {
+        await db
+          .insertInto('automation_runs')
+          .values({
+            id,
+            organization_id: row.organization_id,
+            automation_id: row.id,
+            status,
+            trigger,
+            note,
+            head_sha: headSha,
+            check_task_id: null,
+            task_id: null,
+            goal_id: null,
+            conversation_id: null,
+            event: event ? JSON.stringify(event) : null,
+            started_at: now,
+            ended_at: open ? null : now,
+          })
+          .execute();
+      }
       await db
         .deleteFrom('automation_runs')
         .where('automation_id', '=', row.id)
@@ -779,11 +903,25 @@ export class AutomationEngine {
       .selectFrom('automation_runs')
       .selectAll()
       .where('automation_id', '=', row.id)
-      .where('status', '!=', 'skipped')
+      .where('status', 'not in', ['skipped', 'waiting'])
       .orderBy('started_at', 'desc')
       .executeTakeFirst();
     if (last?.status === 'running' && !(await this.settleIfOrphaned(last))) {
-      return runToDto(await record('skipped', 'The last run is still going', null));
+      if (trigger !== 'event') {
+        return runToDto(await record('skipped', 'The last run is still going', null));
+      }
+      // What happened isn't lost (D258): it runs next, with its own details.
+      const queue = await db
+        .selectFrom('automation_runs')
+        .select((eb) => eb.fn.countAll<number>().as('n'))
+        .where('automation_id', '=', row.id)
+        .where('status', '=', 'waiting')
+        .executeTakeFirst();
+      return runToDto(
+        Number(queue?.n ?? 0) >= MAX_WAITING
+          ? await record('skipped', `${MAX_WAITING} events are waiting already`, null)
+          : await record('waiting', 'Starts when the run before it ends', null),
+      );
     }
 
     const project = await db
@@ -802,7 +940,7 @@ export class AutomationEngine {
         .select((eb) => eb.fn.countAll<number>().as('n'))
         .where('automation_id', '=', row.id)
         .where('trigger', 'in', ['schedule', 'event'])
-        .where('status', '!=', 'skipped')
+        .where('status', 'not in', ['skipped', 'waiting'])
         .where('started_at', '>', since)
         .executeTakeFirst();
       if (Number(today?.n ?? 0) >= row.max_runs_per_day) {
@@ -1342,8 +1480,11 @@ export class AutomationEngine {
       label: name ? `Webhook: ${name}` : 'Webhook called',
       context: `${name ? `Event: ${name}\n` : ''}Payload:\n\n\`\`\`\n${pretty.slice(0, 8000)}\n\`\`\``,
     });
-    return started.status === 'skipped'
-      ? { status: 202, message: `Skipped: ${started.note ?? ''}` }
+    if (started.status === 'skipped') {
+      return { status: 202, message: `Skipped: ${started.note ?? ''}` };
+    }
+    return started.status === 'waiting'
+      ? { status: 202, message: 'Waiting: it starts when the run before it ends' }
       : { status: 202, message: 'Started' };
   }
 
@@ -1467,8 +1608,17 @@ export class AutomationEngine {
     );
   }
 
+  /** Close a run, then start what waited for it (D258). */
+  private async finish(...args: Parameters<AutomationEngine['close']>): Promise<void> {
+    await this.close(...args);
+    // Not awaited: this may itself be inside a start.
+    void this.startWaiting(args[0].id).catch((err: unknown) =>
+      this.deps.log.error('A waiting event could not start', err, { automation: args[0].id }),
+    );
+  }
+
   /** Close a run, tell its creator, and pause after repeated failures. */
-  private async finish(
+  private async close(
     row: Row,
     runId: string,
     status: AutomationRunStatus,
@@ -1509,7 +1659,7 @@ export class AutomationEngine {
       .selectFrom('automation_runs')
       .select('status')
       .where('automation_id', '=', row.id)
-      .where('status', '!=', 'skipped')
+      .where('status', 'not in', ['skipped', 'waiting'])
       .orderBy('started_at', 'desc')
       .limit(PAUSE_AFTER_FAILURES)
       .execute();

@@ -4,9 +4,11 @@
 # To sign it, the repository needs these secrets; without them the app is only made and tested:
 #   MAC_CERTIFICATE           the "Developer ID Application" .p12, as base64
 #   MAC_CERTIFICATE_PASSWORD  its password
-#   APPLE_KEY                 the text of an App Store Connect API key (.p8)
-#   APPLE_KEY_ID              its Key ID
-#   APPLE_ISSUER              its Issuer ID
+# and a way to sign in for Apple's check, one of these:
+#   APPLE_KEY, APPLE_KEY_ID, APPLE_ISSUER         an App Store Connect API key: the text of its .p8,
+#                                                 its Key ID and its Issuer ID
+#   APPLE_ID, APPLE_APP_PASSWORD, APPLE_TEAM_ID   an Apple account of the team, an app-specific
+#                                                 password of it and the Team ID
 name: Mac app
 
 on:
@@ -16,6 +18,9 @@ on:
         description: 'Add it to this release, for example v0.4.7 (empty: only make it)'
         required: false
   workflow_call:
+  # Only until it is on main: a workflow can't be started by hand before that.
+  push:
+    branches: [feat/mac-app]
   pull_request:
     paths:
       - 'apps/desktop/**'
@@ -56,8 +61,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      # The npm package holds the worker that teammates install from this app's server.
-      - run: node scripts/release.mjs
       - name: Electron, checked
         run: |
           cd "$RUNNER_TEMP"
@@ -75,8 +78,15 @@ jobs:
           KEY: ${{ secrets.APPLE_KEY }}
           KEY_ID: ${{ secrets.APPLE_KEY_ID }}
           ISSUER: ${{ secrets.APPLE_ISSUER }}
+          ACCOUNT: ${{ secrets.APPLE_ID }}
+          APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -z "$CERTIFICATE" ] || [ -z "$KEY" ] || [ -z "$KEY_ID" ] || [ -z "$ISSUER" ]; then
+          if [ -n "$KEY" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER" ]; then with=key
+          elif [ -n "$ACCOUNT" ] && [ -n "$APP_PASSWORD" ] && [ -n "$TEAM" ]; then with=account
+          else with=
+          fi
+          if [ -z "$CERTIFICATE" ] || [ -z "$with" ]; then
             echo "::notice::Not signed: the repository has no secrets for it yet"
             exit 0
           fi
@@ -93,15 +103,24 @@ jobs:
           security list-keychains -d user -s "$chain" $(security list-keychains -d user | tr -d '"')
           identity=$(security find-identity -v -p codesigning "$chain" | grep 'Developer ID Application' | head -1 | awk '{print $2}')
           if [ -z "$identity" ]; then
-            echo "::error::The certificate is not a valid \"Developer ID Application\" one with its private key"
+            # Only the kind: this log is public, and the name in it is someone's.
+            kinds=$(security find-identity "$chain" | sed -n 's/.*"\([^":]*\):.*/\1/p' | sort -u | tr '\n' ' ')
+            echo "::error::It needs a valid \"Developer ID Application\" certificate with its private key. This file has: ${kinds:-none with a private key}"
             exit 1
           fi
-          printf '%s\n' "$KEY" > "$RUNNER_TEMP/apple.p8"
+          # Apple says here at once when it does not accept the sign-in.
+          if [ "$with" = key ]; then
+            printf '%s\n' "$KEY" > "$RUNNER_TEMP/apple.p8"
+            set -- --key "$RUNNER_TEMP/apple.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+          else
+            set -- --apple-id "$ACCOUNT" --password "$APP_PASSWORD" --team-id "$TEAM"
+          fi
+          xcrun notarytool store-credentials worklyn --keychain "$chain" "$@"
+          rm -f "$RUNNER_TEMP/apple.p8"
           {
             echo "MAC_IDENTITY=$identity"
-            echo "APPLE_KEY=$RUNNER_TEMP/apple.p8"
-            echo "APPLE_KEY_ID=$KEY_ID"
-            echo "APPLE_ISSUER=$ISSUER"
+            echo "APPLE_PROFILE=worklyn"
+            echo "APPLE_KEYCHAIN=$chain"
           } >> "$GITHUB_ENV"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - run: node scripts/mac.mjs
@@ -122,7 +141,9 @@ jobs:
           name: pictures-${{ matrix.arch }}
           path: pictures
           if-no-files-found: ignore
+      # A signed one shows whose certificate it is: only for a release.
       - uses: actions/upload-artifact@v4
+        if: steps.certificate.outputs.signed != 'true' || inputs.release != '' || startsWith(github.ref, 'refs/tags/v')
         with:
           name: worklyn-mac-${{ matrix.arch }}
           path: release/desktop/mac/Worklyn-*

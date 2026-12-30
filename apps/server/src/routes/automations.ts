@@ -7,6 +7,7 @@ import {
   automationUpdateSchema,
   inboxViewSchema,
   type Automation,
+  type AutomationRunPage,
   type Inbox,
 } from '@worklyn/shared';
 import { requireScope } from '../http/auth-plugin.js';
@@ -17,6 +18,7 @@ import {
   createAutomation,
   deleteAutomation,
   listAutomations,
+  pageRuns,
   updateAutomation,
   WEBHOOK_PATH,
   type AutomationEngine,
@@ -46,6 +48,15 @@ export async function automationRoutes(
     '/api/automations',
     async (request): Promise<Automation[]> =>
       listAutomations(requireScope(request, db), request.query.projectId || undefined),
+  );
+
+  app.get<IdParams & { Querystring: { limit?: string; offset?: string } }>(
+    '/api/automations/:id/runs',
+    async (request): Promise<AutomationRunPage> =>
+      pageRuns(requireScope(request, db), request.params.id, {
+        limit: Math.min(100, Math.max(1, Math.trunc(Number(request.query.limit)) || 10)),
+        offset: Math.max(0, Math.trunc(Number(request.query.offset)) || 0),
+      }),
   );
 
   app.post('/api/automations', async (request, reply): Promise<Automation> => {

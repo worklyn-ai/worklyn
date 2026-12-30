@@ -164,9 +164,10 @@ function useAutomationParts(a: Automation) {
   const run = useRunAutomation();
   const save = useSaveAutomation();
   const directory = useAgentDirectory();
-  const running = a.runs[0]?.status === 'running' || run.isPending;
+  const running = a.runs.some((r) => r.status === 'running') || run.isPending;
+  const waiting = a.runs.filter((r) => r.status === 'waiting').length;
   const next = whenNext(a.nextRunAt);
-  const last = a.runs.find((r) => r.status !== 'skipped');
+  const last = a.runs.find((r) => r.status !== 'skipped' && r.status !== 'waiting');
   const nameOf = (id: string | null) => (id ? (directory.byId.get(id)?.name ?? null) : null);
   const steps = a.flow ? flatten(a.flow).length : 0;
   const does = a.flow
@@ -178,9 +179,9 @@ function useAutomationParts(a: Automation) {
       {running ? (
         <>
           <Loader2 className="size-3 animate-spin text-running" aria-hidden />
-          Running now
+          Running now{waiting > 0 && ` · ${waiting} waiting`}
         </>
-      ) : a.runs[0]?.approval ? (
+      ) : a.runs.some((r) => r.approval) ? (
         <span className="font-medium text-amber-700 dark:text-warning">
           Waiting for your approval
         </span>

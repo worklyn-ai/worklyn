@@ -236,23 +236,41 @@ export async function gateRequest(
         if (typeof id === 'string' && id && !projects.includes(id)) throw notFound('Project');
       }
     }
-    // Sending a file on shows it to the agent, and lets the task's people open it.
-    const files = (from as Record<string, unknown>)['attachmentIds'];
-    for (const id of new Set(Array.isArray(files) ? files.slice(0, 20) : [])) {
-      if (typeof id === 'string' && !(await seesFile(db, projects, id, request.userId))) {
-        throw notFound('Attachment');
-      }
-    }
   }
+}
+
+/**
+ * Files, for everyone (D258), also people who open every project: one that wasn't sent yet, or
+ * was sent in someone else's private chat, is only its owner's.
+ */
+export async function gateFiles(
+  db: Kysely<Database>,
+  projects: string[] | null,
+  request: { route: string; params: unknown; query: unknown; body: unknown; userId: string },
+): Promise<void> {
+  const ids: unknown[] = [];
   if (request.route === '/api/attachments/:id') {
-    if (!(await seesFile(db, projects, params['id'] ?? '', request.userId))) {
+    ids.push((request.params as Record<string, string> | null)?.['id'] ?? '');
+  }
+  // Sending a file on shows it to the agent, and lets the task's people open it.
+  for (const from of [request.query, request.body]) {
+    const sent = from && typeof from === 'object' ? (from as Record<string, unknown>) : {};
+    if (Array.isArray(sent['attachmentIds'])) ids.push(...sent['attachmentIds'].slice(0, 20));
+  }
+  for (const id of new Set(ids)) {
+    if (typeof id === 'string' && !(await seesFile(db, projects, id, request.userId))) {
       throw notFound('Attachment');
     }
   }
 }
 
 /** A file is seen by who added it, and where the task or chat it was sent to can be opened. */
-async function seesFile(db: Kysely<Database>, projects: string[], id: string, userId: string) {
+async function seesFile(
+  db: Kysely<Database>,
+  projects: string[] | null,
+  id: string,
+  userId: string,
+) {
   const file = await db
     .selectFrom('attachments')
     .select(['id', 'created_by'])
@@ -261,22 +279,35 @@ async function seesFile(db: Kysely<Database>, projects: string[], id: string, us
   if (!file) return false;
   if (file.created_by === userId) return true;
   if (await sentWithRequest(db, projects, file.id, userId)) return true;
-  const open = idsIn(projects);
+  const open = idsIn(projects ?? []);
   const task = await db
     .selectFrom('tasks')
     .select('id')
-    .where('project_id', 'in', open)
+    .$if(projects !== null, (q) => q.where('project_id', 'in', open))
     .where('kind', '!=', 'chat')
     .where('attachments', 'like', `%"${file.id}"%`)
     .executeTakeFirst();
   if (task) return true;
+  // Screenshots a UI kit was compared with (D254) show on the project's page.
+  const kit = await db
+    .selectFrom('project_kits')
+    .select('id')
+    .$if(projects !== null, (q) => q.where('project_id', 'in', open))
+    .where('pictures', 'like', `%"${file.id}"%`)
+    .executeTakeFirst();
+  if (kit) return true;
   const message = await db
     .selectFrom('messages')
     .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
     .select('messages.id')
-    .where('conversations.project_id', 'in', open)
+    .$if(projects !== null, (q) => q.where('conversations.project_id', 'in', open))
     // Someone else's private chat stays theirs (D76).
-    .where('conversations.task_id', 'is not', null)
+    .where((eb) =>
+      eb.or([
+        eb('conversations.task_id', 'is not', null),
+        eb('conversations.created_by', '=', userId),
+      ]),
+    )
     .where('messages.attachments', 'like', `%"${file.id}"%`)
     .executeTakeFirst();
   return !!message;
