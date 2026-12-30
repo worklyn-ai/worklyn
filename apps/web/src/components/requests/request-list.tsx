@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import type { RequestSummary } from '@worklyn/shared';
 import { ClientMark, Due, Progress } from '@/components/requests/request-people';
 import { Also, Crew } from '@/components/requests/request-together';
-import { RequestStatusBadge } from '@/components/requests/request-status';
+import { KindTile, RequestStatusBadge, RequestWay } from '@/components/requests/request-status';
 import { timeAgo } from '@/components/tasks/task-status';
 import { Pager, usePages } from '@/components/ui/pager';
 
@@ -32,8 +32,8 @@ export function Rows({ items }: { items: RequestSummary[] }) {
               to={`/requests/${r.id}`}
               className="flex items-center gap-3 px-4 py-3 outline-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/60"
             >
-              <span className="hidden w-12 shrink-0 font-mono text-xs text-muted-foreground sm:block">
-                R-{r.number}
+              <span className="hidden shrink-0 sm:block">
+                <KindTile kind={r.kind} />
               </span>
               <span className="min-w-0 flex-1">
                 {/* On a phone the company goes under the name, which needs the room. */}
@@ -55,6 +55,7 @@ export function Rows({ items }: { items: RequestSummary[] }) {
                   </span>
                 )}
                 <span className="block truncate text-xs text-muted-foreground">
+                  <span className="font-mono text-[11px]">R-{r.number}</span> ·{' '}
                   {r.by?.name ?? 'Former member'} ·{' '}
                   <ProjectName id={r.projectId} name={r.projectName} /> · {timeAgo(r.updatedAt)}
                 </span>
@@ -73,8 +74,14 @@ export function Rows({ items }: { items: RequestSummary[] }) {
                 <Due r={r} />
                 <Crew r={r} />
               </span>
+              <span className="hidden shrink-0 lg:block">
+                <RequestWay status={r.status} />
+              </span>
               {r.needsYou && <Dot />}
-              <RequestStatusBadge status={r.status} checking={r.checking} />
+              {/* One width, so the bars stand under each other. */}
+              <span className="flex shrink-0 lg:w-30">
+                <RequestStatusBadge status={r.status} checking={r.checking} />
+              </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground/60" />
             </Link>
           </li>

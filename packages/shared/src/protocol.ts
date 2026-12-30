@@ -6,6 +6,7 @@ import {
   installedEngineSchema,
   planWindowsSchema,
 } from './engines.js';
+import { testRunSchema } from './checks.js';
 import { projectScriptsSchema } from './scripts.js';
 import { fileChangeSchema, runtimeEventSchema } from './tasks.js';
 
@@ -299,6 +300,8 @@ export const workerToServerSchema = z.discriminatedUnion('type', [
     reason: z.string().nullable(),
     headSha: z.string().nullable(),
     changes: z.array(fileChangeSchema),
+    /** The project's tests after the work (D262). Older workers don't run them. */
+    tests: testRunSchema.nullable().default(null),
   }),
   /** Outcome of a publish request (D80). */
   z.object({

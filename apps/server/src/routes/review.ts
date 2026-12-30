@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import {
+  reviewVerdict,
   canReopen,
   reworkInputSchema,
   shipInputSchema,
@@ -19,6 +20,7 @@ import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { audit, nowIso, type Scope } from '../services/context.js';
 import { getGoal, type GoalEffects } from '../services/goals.js';
+import { isCheck, testsFailed } from '../services/goal-checks.js';
 import { resolveGoalConflicts } from '../services/goal-edits.js';
 import type { WorkerHub } from '../live/worker-hub.js';
 import { localFolderOf } from '../services/local-repos.js';
@@ -470,6 +472,7 @@ export async function reviewRoutes(
         'goals.title as goal_title',
         'tasks.created_by',
         'goals.created_by as goal_creator',
+        'tasks.kind',
       ])
       .where('tasks.organization_id', '=', scope.orgId)
       .where('tasks.kind', '=', 'work')
@@ -478,6 +481,28 @@ export async function reviewRoutes(
         q.where('tasks.project_id', 'in', idsIn(scope.projects!)),
       )
       .execute();
+
+    // Why finished work waits (D261, D262): from each task's newest run.
+    const runs = tasks.length
+      ? await db
+          .selectFrom('executions')
+          .select(['task_id', 'summary', 'tests'])
+          .where(
+            'task_id',
+            'in',
+            tasks.map((t) => t.id),
+          )
+          .orderBy('attempt')
+          .execute()
+      : [];
+    const newest = new Map(runs.map((r) => [r.task_id, r]));
+    const problemOf = (t: (typeof tasks)[number]): Approval['problem'] => {
+      const run = newest.get(t.id);
+      if (t.status !== 'review') return null;
+      if (testsFailed(run?.tests)) return 'tests';
+      const verdict = isCheck({ ...t, goalId: t.goal_id }) ? reviewVerdict(run?.summary) : null;
+      return verdict === 'changes' || verdict === 'reject' ? 'findings' : null;
+    };
 
     const items: Approval[] = [
       ...goals.map((g): Approval => ({
@@ -492,6 +517,7 @@ export async function reviewRoutes(
         role: g.status === 'awaiting_approval' ? 'manager' : null,
         askedBy: g.created_by ?? null,
         since: g.updated_at,
+        problem: null,
       })),
       ...tasks.map((t): Approval => ({
         kind: t.status === 'review' ? 'review' : 'conflict',
@@ -506,6 +532,7 @@ export async function reviewRoutes(
         // Whose work it is: the goal's creator, else who asked for the task.
         askedBy: t.goal_creator ?? t.created_by ?? null,
         since: t.updated_at,
+        problem: problemOf(t),
       })),
     ];
     return items.sort((a, b) => a.since.localeCompare(b.since));

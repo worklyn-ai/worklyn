@@ -1331,6 +1331,16 @@ export const useRemoveGoalTask = () =>
     api<Goal>('DELETE', `/api/goals/${id}/tasks/${taskId}`),
   );
 
+/** Tokens a goal may use before it stops and asks (D263). */
+export const useSetGoalTokenLimit = () =>
+  useGoalMutation(({ id, tokenLimit }: { id: string; tokenLimit: number | null }) =>
+    api<Goal>('PATCH', `/api/goals/${id}`, { tokenLimit }),
+  );
+
+/** QA's findings go to a developer, then QA looks again (D261). */
+export const useRepairFindings = () =>
+  useGoalMutation((taskId: string) => api<Goal>('POST', `/api/tasks/${taskId}/repair`));
+
 export const useSetGoalAutoMerge = () =>
   useGoalMutation(({ id, autoMerge }: { id: string; autoMerge: boolean }) =>
     api<Goal>('PATCH', `/api/goals/${id}`, { autoMerge }),

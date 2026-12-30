@@ -16,6 +16,7 @@ import { notFound } from '../http/errors.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
 import { getProject } from './projects.js';
+import { suggestCommands } from './suggest-commands.js';
 
 /* ---------- Project memory (D70) ---------- */
 
@@ -329,6 +330,7 @@ export async function projectMap(
     brief: '',
     scripts: null,
     scriptsError: null,
+    suggested: null,
     error: null,
   };
   try {
@@ -353,6 +355,8 @@ export async function projectMap(
       const read = readScripts(await git(dir, ['show', `${ref}:worklyn.json`]));
       repo.scripts = read.scripts;
       repo.scriptsError = read.error;
+    } else {
+      repo.suggested = await suggestCommands(files, (f) => git(dir, ['show', `${ref}:${f}`]));
     }
     // The mirror keeps the default branch checked out: the same map agents get (D106).
     repo.brief = await buildProjectMap(dir).catch(() => '');

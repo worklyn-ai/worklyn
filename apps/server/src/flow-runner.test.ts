@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readVerdict, withoutVerdict } from './services/flow-runner.js';
+import { withoutVerdict } from '@worklyn/shared';
+import { readVerdict } from './services/flow-runner.js';
 
 describe('AI review verdicts (D116)', () => {
   it('reads the last verdict line, and counts none as changes needed', () => {

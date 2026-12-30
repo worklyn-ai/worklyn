@@ -7,8 +7,10 @@ import {
   engineIdSchema,
   executionStatusSchema,
   fileChangeSchema,
+  reviewVerdict,
   runtimeEventSchema,
   taskStatusSchema,
+  testRunSchema,
   type AiChoice,
   type Execution,
   type ExecutionEvent,
@@ -57,6 +59,8 @@ export function executionToDto(
     planOnly: Number(row.plan_only) === 1,
     waitReason: row.status === 'queued' ? row.wait_reason : null,
     workerOwnerId,
+    verdict: reviewVerdict(row.summary),
+    tests: row.tests ? testRunSchema.parse(JSON.parse(row.tests)) : null,
   };
 }
 
@@ -97,6 +101,7 @@ export function newExecution(
     engine: null,
     model: null,
     plan_only: extra.planOnly ? 1 : 0,
+    tests: null,
   };
 }
 
@@ -212,6 +217,7 @@ export async function loadTasks(
       goalId: r.goal_id,
       kind: r.kind,
       key: r.task_key,
+      fixesTaskId: r.fixes_task_id,
       dependsOn: JSON.parse(r.depends_on) as string[],
       acceptanceCriteria: JSON.parse(r.acceptance_criteria) as string[],
       flow: r.flow_project_id ? { taskId: r.flow_task_id, error: r.flow_error } : null,

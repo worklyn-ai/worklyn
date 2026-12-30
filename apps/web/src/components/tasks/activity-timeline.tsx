@@ -231,7 +231,13 @@ function EventRow({ row, live }: { row: Row; live: boolean }) {
       return (
         <TextRow
           icon={e.ok ? CheckCircle2 : XCircle}
-          text={e.ok ? `Finished in ${e.turns ?? '?'} turns` : 'Agent stopped with an error'}
+          text={
+            e.ok
+              ? e.turns
+                ? `Finished in ${e.turns} turns`
+                : 'Finished'
+              : 'Agent stopped with an error'
+          }
           tone={e.ok ? 'muted' : 'error'}
         />
       );

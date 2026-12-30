@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { windowsSandbox } from './codex.js';
+import { ownTemp, windowsSandbox } from './codex.js';
 import { colorsIn, lookText, readLook, screenOf, toHex } from './project-look.js';
 
 function folder(files: Record<string, string>) {
@@ -116,6 +116,12 @@ describe('the look of a project (D248)', () => {
 });
 
 describe('Codex on Windows (D248)', () => {
+  it('gives a run that writes its own temp folder, only there (D262)', () => {
+    expect(ownTemp('run', true, 'win32')).toBe(join('run', 'tmp'));
+    expect(ownTemp('run', false, 'win32')).toBeNull();
+    expect(ownTemp('run', true, 'linux')).toBeNull();
+  });
+
   it('names a sandbox, so it may read, unless the person chose one', async () => {
     const without = folder({ 'config.toml': 'model = "x"\n[other]\nsandbox = "y"\n' }).dir;
     const own = folder({ 'config.toml': '[windows]\nsandbox = "elevated"\n[other]\na = 1\n' }).dir;

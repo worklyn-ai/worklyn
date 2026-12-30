@@ -30,6 +30,7 @@ import {
 import { Markdown } from '@/components/chat/markdown';
 import { FollowUp, Follows, Later } from '@/components/requests/follow-up';
 import { DraftViewer } from '@/components/requests/draft-frame';
+import { RequestLinks } from '@/components/requests/request-links';
 import {
   KindMark,
   RequestStatusBadge,
@@ -1186,6 +1187,12 @@ export function RequestDetailPage() {
                       </li>
                     ))}
                   </ul>
+                </section>
+              )}
+              {r.links.length > 0 && (
+                <section>
+                  <h2 className="mb-2 text-sm font-semibold">Links</h2>
+                  <RequestLinks links={r.links} />
                 </section>
               )}
             </>

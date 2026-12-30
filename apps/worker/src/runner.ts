@@ -7,6 +7,7 @@ import {
   type EngineId,
   type FileChange,
   type RuntimeEvent,
+  type TestRun,
   READ_ONLY_TOOLS,
 } from '@worklyn/shared';
 import {
@@ -40,6 +41,14 @@ import {
   type MergeOutcome,
 } from './git.js';
 import { minutes, runCheck } from './check.js';
+import {
+  MAX_TEST_FIXES,
+  repairPrompt,
+  runProjectTests,
+  waitsForPerson,
+  worthTesting,
+} from './project-tests.js';
+import { withRepair } from './results.js';
 import { addFlowMcp, addHttpMcp, prepareHarness, type HarnessSetup } from './harness.js';
 import { buildProjectMap } from './project-map.js';
 import { prepareReferences, type ReadyReference } from './references.js';
@@ -66,6 +75,8 @@ export interface RunOutcome {
   reason: string | null;
   headSha: string | null;
   changes: FileChange[];
+  /** The project's tests after the work (D262); absent or null = not run. */
+  tests?: TestRun | null | undefined;
 }
 
 const short = (id: string) => id.replace(/-/g, '').slice(0, 12);
@@ -93,6 +104,9 @@ const commandFor = (deps: RunnerDeps, engine: EngineId): string[] =>
 /** How long a project's setup command may run (D144). */
 const SETUP_TIMEOUT_MS = 20 * 60_000;
 
+/** The AIs that can go on in an earlier session. */
+const RESUMES = new Set<EngineId>(['claude', 'codex', 'gemini']);
+
 /** The reason a run is stopped with to save its work first (D139). */
 export const SAVE_AND_STOP = 'save-and-stop';
 
@@ -113,6 +127,7 @@ export async function runAssignment(
   if (cancelled.aborted) stop();
   cancelled.addEventListener('abort', stop);
   let timedOut = false;
+  const endsAt = a.timeLimitMs ? Date.now() + a.timeLimitMs : null;
   const timer = a.timeLimitMs
     ? setTimeout(() => {
         timedOut = true;
@@ -458,6 +473,81 @@ export async function runAssignment(
             ...(a.readOnly && onPartial && { onPartial }),
           });
 
+        // The run's result so far, and its session: a repair (D262) goes on from both.
+        let work: Extract<RuntimeEvent, { type: 'done' }> | null = null;
+        let session: string | null = null;
+        const report = (event: RuntimeEvent) => {
+          if (event.type === 'done') work = event;
+          if (event.type === 'started' && event.sessionId) session = event.sessionId;
+          emit(event);
+        };
+
+        /**
+         * The project's tests after the work, and the same agent again while they fail (D262).
+         * Changes `result` only when a repair itself went wrong.
+         */
+        const testWork = async (): Promise<TestRun | null> => {
+          const command = a.scripts?.test;
+          const said = work as Extract<RuntimeEvent, { type: 'done' }> | null;
+          if (!command || a.readOnly || waitsForPerson(said?.summary ?? '')) return null;
+          if ((await filesWithConflictMarkers(worktree, conflicts)).length) return null;
+          // Kept before the tests run, so what they write is not taken for the agent's work.
+          let head = await commitAll(worktree, commitMessage(a));
+          if (!worthTesting(await branchChanges(worktree, baseRef))) return null;
+          for (let fixes = 0; ; fixes++) {
+            const tested = await runProjectTests({
+              command,
+              cwd: worktree,
+              signal,
+              emit,
+              env: a.secrets,
+              fixes,
+              endsAt,
+            });
+            if (tested.status !== 'failed' || !tested.repairable || fixes >= MAX_TEST_FIXES) {
+              return tested.run;
+            }
+            emit({
+              type: 'log',
+              level: 'warn',
+              text: `The tests fail: the agent repairs it (${fixes + 1} of ${MAX_TEST_FIXES})`,
+            });
+            const before = work;
+            const mended = await repair(repairPrompt(tested.run!), (event) => {
+              if (event.type !== 'done') return report(event);
+              work = withRepair(before, event, engine === 'codex');
+              emit(work);
+            });
+            if (signal.aborted) return null;
+            if (!mended.ok) {
+              // E.g. at its usage limit: the run goes on elsewhere, from the work so far.
+              result = mended;
+              return tested.run;
+            }
+            const now = await commitAll(worktree, commitMessage(a));
+            // It changed nothing: the tests would only say the same again.
+            if (now === head) return { ...tested.run!, fixes: fixes + 1 };
+            head = now;
+          }
+        };
+
+        /** Goes on in the agent's own session where that works, else tells it everything again. */
+        const repair = async (prompt: string, onEvent: typeof emit) => {
+          if (session && RESUMES.has(engine)) {
+            let started = false;
+            const again = await runWith(prompt, session, (event) => {
+              if (event.type === 'started') started = true;
+              if (started) onEvent(event);
+            });
+            if (started || again.ok || signal.aborted) return again;
+          }
+          return runWith(
+            `${fullPrompt}\nYou did this task already; your work is in this folder. What is left:\n\n${prompt}\n`,
+            null,
+            onEvent,
+          );
+        };
+
         // A chat follow-up continues the earlier session on this machine (D137): the AI already
         // has the conversation and what it read, so only the new message goes. If the session
         // can't be continued (gone, another folder, an older AI), it runs as usual instead.
@@ -471,9 +561,9 @@ export async function runAssignment(
             if (event.type === 'started') {
               started = true;
               emit({ type: 'log', level: 'info', text: 'Continuing the earlier conversation' });
-              for (const e of held.splice(0)) emit(e);
+              for (const e of held.splice(0)) report(e);
             }
-            if (started) emit(event);
+            if (started) report(event);
             else held.push(event);
           });
           if (!started && !result.ok && !signal.aborted) {
@@ -482,11 +572,14 @@ export async function runAssignment(
               level: 'info',
               text: "Couldn't continue the earlier conversation here: starting it fresh",
             });
-            result = await runWith(fullPrompt, null, emit);
+            result = await runWith(fullPrompt, null, report);
           }
         } else {
-          result = await runWith(fullPrompt, null, emit);
+          result = await runWith(fullPrompt, null, report);
         }
+
+        let tests: TestRun | null = null;
+        if (result.ok && !signal.aborted) tests = await testWork();
 
         if (signal.aborted) {
           // Moved to another machine (D139): keep what the agent did, so the next attempt
@@ -534,7 +627,10 @@ export async function runAssignment(
 
         // Capture the work even if the agent failed part-way, so it can be reviewed or retried.
         try {
-          return await record(result.ok, result.reason);
+          return {
+            ...(await record(result.ok, result.reason)),
+            tests: withoutSecrets(a.secrets)(tests),
+          };
         } catch (err) {
           return fail(
             `Could not record changes: ${err instanceof Error ? err.message : String(err)}`,
@@ -790,10 +886,16 @@ export function redactingEmit(
   emit: (event: RuntimeEvent) => void,
   secrets: Record<string, string>,
 ): (event: RuntimeEvent) => void {
+  const clean = withoutSecrets(secrets);
+  return (event) => emit(clean(event));
+}
+
+/** The same for anything else a run reports, e.g. what its tests printed (D262). */
+export function withoutSecrets(secrets: Record<string, string>): <T>(value: T) => T {
   const pairs = Object.entries(secrets)
     .filter(([, v]) => v.length >= 4)
     .sort((x, y) => y[1].length - x[1].length);
-  if (!pairs.length) return emit;
+  if (!pairs.length) return (value) => value;
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') {
       let out = value;
@@ -806,5 +908,5 @@ export function redactingEmit(
     }
     return value;
   };
-  return (event) => emit(clean(event) as RuntimeEvent);
+  return <T>(value: T) => clean(value) as T;
 }

@@ -159,6 +159,8 @@ export interface RequestsTable {
   try_note: Generated<string>;
   /** JSON array of attachment ids. */
   attachments: Generated<string>;
+  /** JSON array of web addresses (D267); null: none. */
+  links: Generated<string | null>;
   conversation_id: string | null;
   created_by: string | null;
   /** Who handles it; before it is accepted, who it was given to (D253). */
@@ -437,6 +439,8 @@ export interface TasksTable {
   goal_id: string | null;
   kind: 'work' | 'plan' | 'chat' | 'check';
   task_key: string | null;
+  /** The check whose findings this task repairs (D261). */
+  fixes_task_id: Generated<string | null>;
   /** JSON array of task keys. */
   depends_on: string;
   /** JSON array of strings. */
@@ -618,6 +622,8 @@ export interface GoalsTable {
   created_by: string | null;
   /** Finished tasks merge into the goal branch by themselves (D85). */
   auto_merge: Generated<number>;
+  /** Tokens it may use before it stops and asks (D263); null = no limit. */
+  token_limit: Generated<number | null>;
   created_at: string;
   updated_at: string;
   shipped_at: string | null;
@@ -681,6 +687,8 @@ export interface ExecutionsTable {
   /** The AI and model that ran it (D96), set when it is handed to a worker. */
   engine: string | null;
   model: string | null;
+  /** JSON TestRun: the project's tests after the work (D262); null = not run. */
+  tests: Generated<string | null>;
 }
 
 export interface ExecutionEventsTable {

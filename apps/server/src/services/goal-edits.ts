@@ -4,8 +4,9 @@ import { listSpecialists, type Specialist } from './agents.js';
 import { attachedNote, attachmentsByIds } from './attachments.js';
 import { audit, nowIso, type Scope } from './context.js';
 import { removeTasks, type CancelExecution } from './deletion.js';
-import { advanceGoal, getGoal, insertGoalTask, type GoalEffects } from './goals.js';
-import { newExecution } from './tasks.js';
+import { advanceGoal, getGoal, insertGoalTask, queueWaiting, type GoalEffects } from './goals.js';
+import { findingsOf, foundProblems, whoRepairs } from './goal-checks.js';
+import { getTask } from './tasks.js';
 
 /*
  * Changing a goal while it runs (D102, D129): add a task, change one that has not
@@ -196,6 +197,73 @@ export async function resolveGoalConflicts(
   return getGoal(scope, goalId);
 }
 
+/**
+ * Turns a check's findings into a task for a developer, and lets the check wait for it. Used by
+ * Worklyn (auto-merge goals) and by the button on the task.
+ */
+export async function repairFindings(scope: Scope, fx: GoalEffects, taskId: string): Promise<Goal> {
+  const check = await getTask(scope, taskId);
+  if (!foundProblems(check) || check.status !== 'review') {
+    throw new HttpError(409, 'invalid_state', 'This task has no findings to repair');
+  }
+  const goal = await getGoal(scope, check.goalId!);
+  if (goal.status !== 'running') {
+    throw new HttpError(409, 'invalid_state', 'This goal is not running');
+  }
+  if (goal.tasks.length >= MAX_GOAL_TASKS) {
+    throw new HttpError(409, 'limit', `A goal can have at most ${MAX_GOAL_TASKS} tasks`);
+  }
+  const findings = findingsOf(check.latestExecution?.summary);
+  const by = whoRepairs(goal, findings);
+  const specialist = by?.agentId
+    ? (await listSpecialists(scope.db, scope.orgId)).find((a) => a.id === by.agentId)
+    : undefined;
+  const taken = new Set(goal.tasks.map((t) => t.key));
+  let n = 1;
+  while (taken.has(`fix-${n}`)) n += 1;
+  const key = `fix-${n}`;
+  const task: PlanTask = {
+    key,
+    title: `Repair what “${check.title}” found`.slice(0, 120),
+    role: by?.role === 'frontend' ? 'frontend' : 'backend',
+    description: `The work of this goal was checked, and these problems were found. Repair each one, on top of what is there, and keep the rest as it is.
+
+${findings}
+
+If one of them is not a real problem, leave it and say why in your summary: the check runs again and reads it.`,
+    acceptanceCriteria: ['Every problem in the list is solved', 'What worked before still works'],
+    dependsOn: check.dependsOn,
+    ...(by?.ai.engine && { ai: by.ai }),
+  };
+  const now = nowIso();
+  await scope.db.transaction().execute(async (trx) => {
+    // Only one press counts, and never after someone else decided about it.
+    const res = await trx
+      .updateTable('tasks')
+      .set({
+        status: 'pending',
+        depends_on: JSON.stringify([...check.dependsOn, key]),
+        updated_at: now,
+      })
+      .where('id', '=', check.id)
+      .where('organization_id', '=', scope.orgId)
+      .where('status', '=', 'review')
+      .executeTakeFirst();
+    if (Number(res.numUpdatedRows) !== 1) {
+      throw new HttpError(409, 'invalid_state', 'This task has no findings to repair');
+    }
+    await insertGoalTask(trx, scope, goal, task, specialist, {
+      ready: true,
+      now,
+      fixes: { taskId: check.id, createdBy: goal.createdBy },
+    });
+  });
+  await audit(scope, 'goal.findings_sent', { type: 'goal', id: goal.id }, { check: check.id, key });
+  fx.publish(scope.orgId, goal.id);
+  fx.dispatch();
+  return getGoal(scope, goal.id);
+}
+
 export async function updateGoalTask(
   scope: Scope,
   fx: GoalEffects,
@@ -256,12 +324,8 @@ export async function updateGoalTask(
       })
       .where('id', '=', taskId)
       .execute();
-    if (task.status === 'pending' && ready) {
-      await trx
-        .insertInto('executions')
-        .values(newExecution(scope.orgId, taskId, 1))
-        .execute();
-    }
+    if (task.status === 'pending' && ready)
+      await queueWaiting(trx, scope.orgId, taskId, goal.branch);
   });
   await audit(
     scope,
@@ -317,6 +381,28 @@ export async function removeGoalTask(
   await audit(scope, 'goal.task_removed', { type: 'goal', id: goalId }, { key: task.key });
   // Starts tasks that no longer wait, and completes the goal if all the rest merged.
   await advanceGoal(scope, fx, goalId);
+  return getGoal(scope, goalId);
+}
+
+/** How far a goal goes before it stops and asks (D263); more room starts what waits. */
+export async function setGoalTokenLimit(
+  scope: Scope,
+  fx: GoalEffects,
+  goalId: string,
+  tokenLimit: number | null,
+): Promise<Goal> {
+  const goal = await getGoal(scope, goalId);
+  if (goal.status === 'shipped') {
+    throw new HttpError(409, 'invalid_state', 'This goal is shipped');
+  }
+  await scope.db
+    .updateTable('goals')
+    .set({ token_limit: tokenLimit, updated_at: nowIso() })
+    .where('id', '=', goalId)
+    .execute();
+  await audit(scope, 'goal.token_limit_changed', { type: 'goal', id: goalId }, { tokenLimit });
+  fx.publish(scope.orgId, goalId);
+  fx.dispatch();
   return getGoal(scope, goalId);
 }
 

@@ -6,7 +6,7 @@ import fastifyWebsocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
-import { WORKLYN_VERSION, type HealthResponse } from '@worklyn/shared';
+import { WORKLYN_VERSION, reviewVerdict, type HealthResponse } from '@worklyn/shared';
 import { silentLogger, type Logger } from '@worklyn/shared/log';
 import { registerAuth } from './http/auth-plugin.js';
 import { registerOneAtATime } from './http/one-at-a-time.js';
@@ -81,6 +81,9 @@ import {
 import { postTaskResult } from './services/chat-results.js';
 import { RequestReminders } from './services/request-assign.js';
 import { alertSettled } from './services/work-alerts.js';
+import { checkRounds, isCheck, MAX_CHECK_ROUNDS, testsFailed } from './services/goal-checks.js';
+import { repairFindings } from './services/goal-edits.js';
+import { alertGoalLimit } from './services/goal-limit.js';
 import { projectFileReader } from './services/drawing-assets.js';
 import { referencesFor } from './services/references.js';
 import { requestRoutes } from './routes/requests.js';
@@ -223,6 +226,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         .executeTakeFirst();
       if (org) fx.chat(org.organization_id, told);
     }
+    await alertGoalLimit(db, bus, taskId).catch(() => undefined);
     // Whatever now waits for a person reaches their Inbox, and their Telegram (D159).
     await alertSettled(db, bus, taskId).catch((err: unknown) =>
       log.warn('Could not put a finished task in the Inbox', {
@@ -251,6 +255,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         'tasks.branch',
         'goals.branch as goal_branch',
         'goals.auto_merge',
+        'tasks.role',
+        'tasks.goal_id as goalId',
       ])
       .where('tasks.id', '=', taskId)
       .executeTakeFirst();
@@ -258,7 +264,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // It stopped because a key isn't set (D147): the work is not done yet.
     const run = await db
       .selectFrom('executions')
-      .select('summary')
+      .select(['summary', 'tests'])
       .where('task_id', '=', taskId)
       .orderBy('attempt', 'desc')
       .executeTakeFirst();
@@ -269,6 +275,33 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       actor: { type: 'system' as const, id: null },
       projects: null,
     };
+    // The project's tests fail, also after the agent's repairs (D262): not merged on its own.
+    if (testsFailed(run?.tests)) {
+      await audit(scope, 'task.auto_merge_held', { type: 'task', id: taskId }, { tests: 'failed' });
+      return;
+    }
+    // QA found problems (D261): a developer repairs them and QA looks again, at most twice.
+    const verdict = isCheck(row) ? reviewVerdict(run?.summary) : null;
+    if (verdict === 'changes' || verdict === 'reject') {
+      if (verdict === 'changes' && (await checkRounds(db, taskId)) < MAX_CHECK_ROUNDS) {
+        const sent = await repairFindings(scope, fx, taskId).then(
+          () => true,
+          (err: unknown) => {
+            log.warn('Could not send findings back', {
+              task: taskId,
+              reason: err instanceof Error ? err.message : String(err),
+            });
+            return false;
+          },
+        );
+        if (sent) {
+          bus.publish(row.organization_id, { type: 'task.updated', taskId });
+          return;
+        }
+      }
+      await audit(scope, 'task.auto_merge_held', { type: 'task', id: taskId }, { verdict });
+      return;
+    }
     // Changes to agent settings, instructions or CI always wait for a person.
     const held = await repos
       .changedFiles(row.project_id, row.goal_branch, row.branch)

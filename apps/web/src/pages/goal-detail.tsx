@@ -14,6 +14,7 @@ import { PeopleStack, usePeople } from '@/components/people/people';
 import { RunsOn } from '@/components/people/runs-on';
 import { Markdown } from '@/components/chat/markdown';
 import { LiveWorkflow } from '@/components/goals/goal-workflow';
+import { TokenLimit } from '@/components/goals/token-limit';
 import { ShipPanel } from '@/components/goals/ship-panel';
 import { FixGoalCard } from '@/components/goals/fix-goal-card';
 import { PlanEditor } from '@/components/goals/plan-editor';
@@ -277,7 +278,7 @@ export function GoalDetailPage() {
           <GoalPeople goal={g} />
         </div>
         {g.status !== 'shipped' && (
-          <div className="mt-4">
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
             <RunsOn
               projectId={g.projectId}
               value={g.assigneeId}
@@ -296,6 +297,7 @@ export function GoalDetailPage() {
                 )
               }
             />
+            <TokenLimit goal={g} />
           </div>
         )}
         {g.brief.trim() && (

@@ -62,6 +62,8 @@ export const projectMapSchema = z.object({
     /** What worklyn.json declares (D144); null = no file. scriptsError: it couldn't be read. */
     scripts: projectScriptsSchema.nullable(),
     scriptsError: z.string().nullable(),
+    /** Commands Worklyn recognised when there is no worklyn.json (D262): to look at and approve. */
+    suggested: projectScriptsSchema.nullable(),
     error: z.string().nullable(),
   }),
   harness: z.object({

@@ -254,29 +254,28 @@ export function ProjectMapView({
       on: readsFrom.length > 0,
     },
     // The project's commands from worklyn.json (D144): run only once an owner approves them.
-    ...(map.repo.scripts || project.scripts || map.repo.scriptsError
-      ? [
-          {
-            id: 'scripts' as const,
-            icon: TerminalSquare,
-            label: 'Project commands',
-            detail: map.repo.scriptsError
-              ? 'worklyn.json has a problem'
-              : !project.scripts
-                ? 'In worklyn.json, not approved'
-                : !sameScripts(project.scripts, map.repo.scripts)
-                  ? 'worklyn.json changed: review'
-                  : [
-                      project.scripts.setup && 'setup',
-                      project.scripts.test && 'test',
-                      project.scripts.dev && 'run',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'Approved',
-            on: !!project.scripts,
-          },
-        ]
-      : []),
+    // Without a worklyn.json an owner sets them here (D262), so Worklyn can run the tests.
+    {
+      id: 'scripts',
+      icon: TerminalSquare,
+      label: 'Project commands',
+      detail: map.repo.scriptsError
+        ? 'worklyn.json has a problem'
+        : !project.scripts
+          ? map.repo.scripts
+            ? 'In worklyn.json, not approved'
+            : 'Set the test command'
+          : map.repo.scripts && !sameScripts(project.scripts, map.repo.scripts)
+            ? 'worklyn.json changed: review'
+            : [
+                project.scripts.setup && 'setup',
+                project.scripts.test && 'test',
+                project.scripts.dev && 'run',
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'Approved',
+      on: !!project.scripts,
+    },
     {
       id: 'skills',
       icon: BookMarked,
@@ -970,12 +969,12 @@ function ScriptsBody({ project, map }: { project: Project; map: ProjectMap }) {
   const { save, busy, canEdit } = useSave(project);
   const file = map.repo.scripts;
   const approved = project.scripts;
-  const changed = !!approved && !sameScripts(approved, file);
+  const changed = !!approved && !!file && !sameScripts(approved, file);
   const rows = (s: ProjectScripts) =>
     (
       [
         ['Set up', s.setup, 'Runs once in a new checkout, and when dependencies change'],
-        ['Test', s.test, 'Agents run it to check their work'],
+        ['Test', s.test, 'Worklyn runs it after an agent’s work; a failure goes back to the agent'],
         ['Run', s.dev, s.previewUrl ? `Opens at ${s.previewUrl}` : 'For Try it'],
       ] as const
     ).filter(([, cmd]) => cmd);
@@ -993,11 +992,12 @@ function ScriptsBody({ project, map }: { project: Project; map: ProjectMap }) {
   return (
     <>
       <Note>
-        From worklyn.json in the repository. These run on teammates&apos; machines, so they only run
-        once an owner approves them, exactly as shown; if the file changes, approve again.
+        {file
+          ? 'From worklyn.json in the repository. These run on teammates’ machines, so they only run once an owner approves them, exactly as shown; if the file changes, approve again.'
+          : 'Worklyn runs the tests itself after each agent’s work, without AI. They run on teammates’ machines, so an owner sets them.'}
       </Note>
       {map.repo.scriptsError && <p className="text-xs text-destructive">{map.repo.scriptsError}</p>}
-      {approved && (
+      {approved && (file || !canEdit) && (
         <div className="space-y-2">
           <div className="text-xs font-semibold">Approved{changed ? ' (still in use)' : ''}</div>
           {list(approved)}
@@ -1022,6 +1022,18 @@ function ScriptsBody({ project, map }: { project: Project; map: ProjectMap }) {
           )}
         </div>
       )}
+      {!file && canEdit && (
+        <OwnCommands
+          key={JSON.stringify(approved)}
+          from={approved ?? map.repo.suggested}
+          approved={approved}
+          busy={busy}
+          onSave={(scripts) => save({ scripts }, 'Commands approved')}
+        />
+      )}
+      {!file && !canEdit && !approved && (
+        <p className="text-xs text-muted-foreground">Not set yet. A workspace owner sets them.</p>
+      )}
       {approved && canEdit && (
         <Button
           size="sm"
@@ -1034,6 +1046,67 @@ function ScriptsBody({ project, map }: { project: Project; map: ProjectMap }) {
         </Button>
       )}
     </>
+  );
+}
+
+/** The setup and test command without a worklyn.json (D262), filled in with what Worklyn found. */
+function OwnCommands({
+  from,
+  approved,
+  busy,
+  onSave,
+}: {
+  from: ProjectScripts | null;
+  approved: ProjectScripts | null;
+  busy: boolean;
+  onSave: (scripts: ProjectScripts) => void;
+}) {
+  const [setup, setSetup] = useState(from?.setup ?? '');
+  const [test, setTest] = useState(from?.test ?? '');
+  const next: ProjectScripts = {
+    // What only a file could set before stays as it is.
+    ...(approved?.dev && { dev: approved.dev }),
+    ...(approved?.previewUrl && { previewUrl: approved.previewUrl }),
+    ...(setup.trim() && { setup: setup.trim() }),
+    ...(test.trim() && { test: test.trim() }),
+  };
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(next);
+      }}
+    >
+      {!approved && from && (
+        <p className="text-xs text-muted-foreground">Found in the project’s files. Check them.</p>
+      )}
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-muted-foreground">Set up</span>
+        <Input
+          value={setup}
+          onChange={(e) => setSetup(e.target.value)}
+          placeholder="Optional"
+          className="h-8 font-mono text-xs md:text-xs"
+        />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-xs font-medium text-muted-foreground">Test</span>
+        <Input
+          value={test}
+          onChange={(e) => setTest(e.target.value)}
+          placeholder="npm test"
+          className="h-8 font-mono text-xs md:text-xs"
+        />
+      </label>
+      <Button
+        size="sm"
+        type="submit"
+        disabled={busy || (!next.setup && !next.test) || sameScripts(approved, next)}
+      >
+        {approved ? 'Save' : 'Approve these commands'}
+      </Button>
+    </form>
   );
 }
 

@@ -1,6 +1,8 @@
 import type { Kysely } from 'kysely';
 import type { Database } from '@worklyn/db';
 import type { LiveBus } from '../live/bus.js';
+import { reviewVerdict } from '@worklyn/shared';
+import { findingsOf, isCheck, testsFailed } from './goal-checks.js';
 import { notify } from './notifications.js';
 
 const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
@@ -51,6 +53,7 @@ export async function alertSettled(
       'tasks.organization_id',
       'tasks.title',
       'tasks.kind',
+      'tasks.role',
       'tasks.status',
       'tasks.created_by',
       'tasks.automation_id',
@@ -125,7 +128,7 @@ export async function alertSettled(
   if (task.goal_id && (await goalOfAutomation(db, task.goal_id))) return;
   const e = await db
     .selectFrom('executions')
-    .select(['summary', 'plan_only', 'exit_reason', 'pinned_user_id'])
+    .select(['summary', 'plan_only', 'exit_reason', 'pinned_user_id', 'tests'])
     .where('task_id', '=', taskId)
     .orderBy('attempt', 'desc')
     .executeTakeFirst();
@@ -138,15 +141,22 @@ export async function alertSettled(
   const where = task.goal_title ? `\n\nGoal: ${task.goal_title}` : '';
   if (task.status === 'review') {
     const plan = Number(e?.plan_only) === 1;
+    const verdict = isCheck({ ...task, goalId: task.goal_id }) ? reviewVerdict(e?.summary) : null;
+    // Why it waits although the work is done (D261, D262).
+    const what = plan
+      ? 'A plan needs your approval'
+      : testsFailed(e?.tests)
+        ? 'The tests fail'
+        : verdict === 'changes' || verdict === 'reject'
+          ? 'QA found problems'
+          : 'Ready for review';
     for (const userId of tell(continuing)) {
       await notify(db, bus, {
         orgId,
         userId,
         tone: 'warning',
-        title: plan
-          ? `A plan needs your approval: ${task.title}`
-          : `Ready for review: ${task.title}`,
-        body: `${gist(e?.summary)}${where}`.trim(),
+        title: `${what}: ${task.title}`,
+        body: `${gist(verdict ? findingsOf(e?.summary) : e?.summary)}${where}`.trim(),
         link: `/tasks/${taskId}`,
       });
     }

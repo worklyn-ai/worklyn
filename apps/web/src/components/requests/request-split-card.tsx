@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Send } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import type { ChatMessage, RequestText } from '@worklyn/shared';
+import { joinLinks, type ChatMessage, type RequestText } from '@worklyn/shared';
 import { DraftGoes, RequestFields, asText, readText } from '@/components/requests/request-fields';
 import { RequestStatusBadge } from '@/components/requests/request-status';
 import { Also, JoinButton } from '@/components/requests/request-together';
@@ -19,16 +19,21 @@ export function RequestSplitCard({
   message,
   latest,
   draftNote,
+  links,
 }: {
   conversationId: string;
   message: ChatMessage;
   latest: boolean;
   draftNote: string | null;
+  /** What they pasted in the chat: every part gets it, like the files. */
+  links: string[];
 }) {
   const send = useSendParts();
   const all = useRequests().data;
   const split = message.proposal?.kind === 'split' ? message.proposal.split : null;
-  const [texts, setTexts] = useState<RequestText[]>(() => split?.requests.map(asText) ?? []);
+  const [texts, setTexts] = useState<RequestText[]>(
+    () => split?.requests.map((r) => ({ ...asText(r), links: joinLinks(r.links, links) })) ?? [],
+  );
   const [left, setLeft] = useState<number[]>([]);
   const [open, setOpen] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);

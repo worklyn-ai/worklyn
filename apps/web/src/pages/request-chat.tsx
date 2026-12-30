@@ -30,6 +30,7 @@ export function RequestChatPage() {
   const current = chat?.conversation;
   const drafts = (chat?.messages ?? []).flatMap((m) => (m.draft ? [m.draft] : []));
   const newest = drafts.at(-1);
+  const pending = chat?.messages.find((m) => m.status === 'pending');
   // A new draft opens by itself where there is room beside the chat; a closed one stays closed.
   const [seen, setSeen] = useState<string | null>(null);
   const [shownId, setShownId] = useState<string | null>(null);
@@ -91,7 +92,8 @@ export function RequestChatPage() {
           conversationId={id}
           drafts={drafts}
           shown={shown}
-          busy={chat?.messages.some((m) => m.status === 'pending') ?? false}
+          busy={!!pending}
+          taskId={pending?.taskId ?? null}
           onShow={setShownId}
           onClose={() => setShownId(null)}
         />

@@ -173,7 +173,7 @@ Put a `worklyn.json` at the root of your repository so agents set up, test and r
 }
 ```
 
-`setup` runs once in each new checkout (and again when lockfiles change), so agents don't spend turns installing; agents are told to use `test` to check their work; **Try it** shows `dev` and a link to `previewUrl`. Because these run on teammates' machines, nothing runs until a workspace owner approves the exact commands in **Project → Map → Project commands**, and a changed file needs approving again.
+`setup` runs once in each new checkout (and again when lockfiles change), so agents don't spend turns installing; agents use `test` to check their work, and Worklyn runs it again itself after each piece of work: when it fails, the agent repairs it, and work that still fails is not merged on its own; **Try it** shows `dev` and a link to `previewUrl`. Because these run on teammates' machines, nothing runs until a workspace owner approves the exact commands in **Project → Map → Project commands**, and a changed file needs approving again. Without a `worklyn.json`, an owner can set the setup and test commands there; Worklyn suggests what it finds in the project's files.
 
 ### Private repositories
 

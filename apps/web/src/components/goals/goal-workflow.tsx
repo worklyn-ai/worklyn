@@ -28,6 +28,7 @@ import {
 import { AgentAvatar } from '@/components/agent-avatar';
 import { AiPicker } from '@/components/ai/ai-picker';
 import { FlowCanvas, type FlowEdge, type FlowNode } from '@/components/flow/flow-canvas';
+import { hasFindings, RepairButton } from '@/components/tasks/checks-card';
 import { TaskStatusBadge } from '@/components/tasks/task-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,11 +56,19 @@ import { cn } from '@/lib/utils';
  * shown as it is, with its actions.
  */
 
+/** Why a task is where it is, when its status alone doesn't say it (D261, D262). */
+function noteOf(t: Task): string | null {
+  if (hasFindings(t)) return 'Found problems';
+  if (t.status === 'review' && t.latestExecution?.tests?.ok === false) return 'Tests fail';
+  if (t.status === 'pending' && t.latestExecution) return 'Checks again';
+  return null;
+}
+
 const MANAGER = '__manager__';
 const NEW = '__new__';
 const CARD_W = 240;
 const COL_GAP = 110;
-const ROW_H = 168;
+const ROW_H = 184;
 const ROLES = ['architect', 'backend', 'frontend', 'qa'] as const;
 
 type Draft = PlanTask;
@@ -196,7 +205,12 @@ function TaskCard({
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
         {task ? (
-          <TaskStatusBadge status={task.status} />
+          <span className="flex shrink-0 items-center gap-1.5">
+            <TaskStatusBadge status={task.status} />
+            {noteOf(task) && (
+              <span className="text-[11px] text-muted-foreground">{noteOf(task)}</span>
+            )}
+          </span>
         ) : problem ? (
           <span className="truncate text-[11px] text-destructive">{problem}</span>
         ) : ghost ? (
@@ -657,7 +671,11 @@ export function LiveWorkflow({
             task={t}
             {...(!shipped && !fresh && { onAddAfter: () => startNew([key]) })}
             footer={
-              (t.status === 'review' || t.status === 'merge_conflict') && (
+              (t.status === 'review' || t.status === 'merge_conflict') &&
+              // Findings: repairing is the next step; accepting them is in the panel.
+              (hasFindings(t) && goal.status === 'running' ? (
+                <RepairButton task={t} className="mt-3 w-full" />
+              ) : (
                 <Button
                   size="sm"
                   className="mt-3 w-full"
@@ -671,7 +689,7 @@ export function LiveWorkflow({
                   )}
                   {t.status === 'merge_conflict' ? 'Let the agent settle it' : 'Accept & merge'}
                 </Button>
-              )
+              ))
             }
           />
         ),
@@ -974,7 +992,11 @@ function EditTaskPanel({
         subtitle={
           <>
             <span className="font-mono">{task.key}</span> ·{' '}
-            {task.status === 'pending' ? 'Waiting, not started' : 'Queued, not started'}
+            {task.status !== 'pending'
+              ? 'Queued, not started'
+              : task.latestExecution
+                ? 'Checks again after the repairs'
+                : 'Waiting, not started'}
           </>
         }
         onClose={onClose}

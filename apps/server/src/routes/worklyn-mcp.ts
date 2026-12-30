@@ -111,6 +111,7 @@ const requestFull = (r: Request) => ({
   ...requestBrief(r),
   why: r.why,
   doneWhen: r.doneWhen,
+  links: r.links,
   due: r.due,
   sensitive: r.sensitive,
   tryNote: r.tryNote,
@@ -299,6 +300,11 @@ const TOOLS: WorklynTool[] = [
           description: 'What people can check when it is done, 1-10',
         },
         dueOn: { type: 'string', description: 'Deadline, like 2027-01-15' },
+        links: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Web addresses with more about it, at most 8',
+        },
       },
       ['projectId', 'kind', 'title', 'why', 'doneWhen'],
     ),
@@ -307,7 +313,7 @@ const TOOLS: WorklynTool[] = [
       requestFull(
         await api<Request>('POST', '/api/request-forms', {
           ...given(a, ['projectId', 'kind']),
-          text: given(a, ['title', 'why', 'doneWhen', 'dueOn']),
+          text: given(a, ['title', 'why', 'doneWhen', 'dueOn', 'links']),
         }),
       ),
   },

@@ -357,9 +357,59 @@ The person who asked confirmed the attached agreed-draft.html. Build what it sho
 
 /* ---------- Showing it ---------- */
 
-/** Worklyn's own script in the frame: moves between screens and says what was pointed at. */
+/** Worklyn's own script in the frame: moves between screens, says what was pointed at, and shows
+ *  the numbers of the places picked so far (D265). */
 const RUNTIME = `(() => {
-  let pointing = false, over = null;
+  let pointing = false, over = null, layer = null, root = null, marks = [];
+  const inPage = () => [...document.body.children].filter((c) => c !== layer);
+  const pathOf = (el) => {
+    const path = [];
+    for (let at = el; at && at !== document.body; at = at.parentElement) {
+      const all = at.parentElement === document.body ? inPage() : [...(at.parentElement?.children ?? [])];
+      path.unshift(all.indexOf(at));
+    }
+    return path.join('/');
+  };
+  const at = (path) => {
+    let el = document.body;
+    for (const i of path ? path.split('/') : []) {
+      el = (el === document.body ? inPage() : [...el.children])[Number(i)];
+      if (!el) return null;
+    }
+    return el;
+  };
+  // Drawn over the page, so the draft itself stays as it is.
+  const place = () => {
+    for (const { el, box } of marks) {
+      const r = el.getBoundingClientRect();
+      box.hidden = !r.width && !r.height;
+      box.style.cssText = 'left:' + (r.left - 3) + 'px;top:' + (r.top - 3) + 'px;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px';
+      box.firstChild.style.cssText = 'left:' + Math.max(2 - r.left, -11) + 'px;top:' + Math.max(2 - r.top, -11) + 'px';
+    }
+  };
+  const mark = (paths) => {
+    if (!document.body) return;
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+      root = layer.attachShadow({ mode: 'closed' });
+      root.innerHTML = '<style>[hidden]{display:none!important}div{position:fixed;box-sizing:border-box;border:2px solid #f97316;border-radius:8px}span{position:absolute;min-width:22px;height:22px;padding:0 5px;box-sizing:border-box;border-radius:11px;background:#c2410c;color:#fff;font:600 12px/22px system-ui,sans-serif;text-align:center}</style><section></section>';
+      document.body.append(layer);
+    }
+    const list = root.querySelector('section');
+    list.replaceChildren();
+    marks = paths.flatMap((path, i) => {
+      const el = at(path);
+      if (!el) return [];
+      const box = document.createElement('div');
+      const number = document.createElement('span');
+      number.textContent = String(i + 1);
+      box.append(number);
+      list.append(box);
+      return [{ el, box }];
+    });
+    place();
+  };
   const say = (m) => parent.postMessage(m, '*');
   const screens = () => [...document.querySelectorAll('[data-screen]')];
   const name = (s) => s.getAttribute('data-screen') || '';
@@ -370,8 +420,11 @@ const RUNTIME = `(() => {
     if (!next) return;
     screens().forEach((s) => { s.hidden = s !== next; });
     scrollTo(0, 0);
+    place();
     tell();
   };
+  addEventListener('scroll', place, true);
+  addEventListener('resize', place);
   const unmark = () => { if (over) over.removeAttribute('data-worklyn-over'); over = null; };
   addEventListener('DOMContentLoaded', () => {
     screens().forEach((s, i) => { s.hidden = i > 0; });
@@ -380,6 +433,7 @@ const RUNTIME = `(() => {
   addEventListener('message', (e) => {
     if (e.source !== parent || !e.data) return;
     if (e.data.type === 'worklyn-go') go(String(e.data.name));
+    if (e.data.type === 'worklyn-marks' && Array.isArray(e.data.paths)) mark(e.data.paths.map(String));
     if (e.data.type === 'worklyn-point') {
       pointing = !!e.data.on;
       document.documentElement.toggleAttribute('data-worklyn-point', pointing);
@@ -400,7 +454,7 @@ const RUNTIME = `(() => {
       e.preventDefault();
       e.stopPropagation();
       const label = t.getAttribute('aria-label') || t.getAttribute('placeholder') || t.innerText || t.textContent || '';
-      say({ type: 'worklyn-picked', label: label.replace(/\\s+/g, ' ').trim().slice(0, 80), screen: now() ? name(now()) : '' });
+      say({ type: 'worklyn-picked', path: pathOf(t), label: label.replace(/\\s+/g, ' ').trim().slice(0, 80), screen: now() ? name(now()) : '' });
       return;
     }
     const act = t.closest('[data-go],[data-show],a[href]');
@@ -410,6 +464,7 @@ const RUNTIME = `(() => {
     else if (act.hasAttribute('data-show')) {
       const part = document.getElementById(act.getAttribute('data-show'));
       if (part) part.hidden = !part.hidden;
+      place();
     }
   }, true);
 })();`;

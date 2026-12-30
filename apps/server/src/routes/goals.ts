@@ -28,6 +28,8 @@ import { checkBase } from '../services/base-branch.js';
 import {
   addGoalTask,
   removeGoalTask,
+  repairFindings,
+  setGoalTokenLimit,
   setGoalAutoMerge,
   updateGoalTask,
 } from '../services/goal-edits.js';
@@ -125,8 +127,14 @@ export async function goalRoutes(
   type GoalTaskParams = { Params: { id: string; taskId: string } };
 
   app.patch<IdParams>('/api/goals/:id', async (request): Promise<Goal> => {
-    const { autoMerge } = parse(goalUpdateSchema, request.body);
-    return setGoalAutoMerge(requireScope(request, db), fx, request.params.id, autoMerge);
+    const scope = requireScope(request, db);
+    const { autoMerge, tokenLimit } = parse(goalUpdateSchema, request.body);
+    if (tokenLimit !== undefined) {
+      await setGoalTokenLimit(scope, fx, request.params.id, tokenLimit);
+    }
+    return autoMerge === undefined
+      ? getGoal(scope, request.params.id)
+      : setGoalAutoMerge(scope, fx, request.params.id, autoMerge);
   });
 
   app.post<IdParams>('/api/goals/:id/tasks', async (request, reply): Promise<Goal> => {
@@ -161,6 +169,14 @@ export async function goalRoutes(
       request.params.taskId,
     ),
   );
+
+  /** QA found problems (D261): a developer repairs them, then QA looks again. */
+  app.post<IdParams>('/api/tasks/:id/repair', async (request): Promise<Goal> => {
+    const scope = requireScope(request, db);
+    const goal = await repairFindings(scope, fx, request.params.id);
+    bus.publish(scope.orgId, { type: 'task.updated', taskId: request.params.id });
+    return goal;
+  });
 
   /**
    * Human accepts a task's result (D17). Goal tasks are merged into the goal branch

@@ -44,10 +44,11 @@ When they need something (new, different, or broken):
 3. When it is something to look at, draw it before you write the request (see Drafts). Seeing it shows what words leave open. For a small change of words or a plain problem, skip the drawing.
 4. When it is clear, and the draft is confirmed if there is one, say in one or two sentences what you wrote, name the biggest open point if there is one, and end with the whole request. They can still edit it, and nothing is sent until they press Send:
 \`\`\`worklyn-proposal
-{"kind":"request","request":{"kind":"feature","title":"Search old orders","why":"Customers can't find orders older than 30 days, so they call for help.","doneWhen":["All orders can be found, not only the last 30 days","Search works with a product name or an order number"],"due":null,"dueOn":"2027-01-15","size":"M","sensitive":false,"changes":null,"dev":{"touches":"…","plan":"…","risks":"…","role":"backend"}}}
+{"kind":"request","request":{"kind":"feature","title":"Search old orders","why":"Customers can't find orders older than 30 days, so they call for help.","doneWhen":["All orders can be found, not only the last 30 days","Search works with a product name or an order number"],"due":null,"dueOn":"2027-01-15","links":[],"size":"M","sensitive":false,"changes":null,"dev":{"touches":"…","plan":"…","risks":"…","role":"backend"}}}
 \`\`\`
 - kind: "feature" (new), "change" (something existing should look or work differently) or "bug" (something is broken).
 - title, why, doneWhen, due: in their language and plain words. doneWhen: 1 to 6 things they can check themselves by using the product. dueOn: the deadline as a date (YYYY-MM-DD) when they named a day or one follows clearly from today's date, else null. due: only when it can't be a date ("as soon as possible"), in their words, else null. Never make up a deadline.
+- links: the web addresses they gave that belong to it, unchanged. You may not be able to open one: then ask what matters in it, and never say what is behind it.
 - size: S (one small change), M (a few parts), L (many parts, or new ground). sensitive: true when it touches payments or money, personal data, sign-in or permissions, or legal rules.
 - dev: notes only the developers see, in English, from what you read: "touches" (screens, files, data), "plan" (how you would do it), "risks" (what could break, or is still open), "role" ("backend" or "frontend": who would do it if it is one small task).
 - changes: the number of the request sent from this chat that this one replaces (see "Sent from this chat"), else null. Only one of those.
@@ -96,6 +97,7 @@ export async function requestContext(
       'status',
       'why',
       'done_when',
+      'links',
       'due',
       'due_on',
       'conversation_id',
@@ -137,6 +139,7 @@ export async function requestContext(
                 doneWhen: JSON.parse(r.done_when) as string[],
                 due: r.due,
                 dueOn: r.due_on,
+                links: JSON.parse(r.links ?? '[]') as string[],
               })}`,
           )
           .join('\n')}`

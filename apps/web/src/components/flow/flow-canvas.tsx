@@ -290,6 +290,16 @@ export function FlowCanvas({
     return () => ro.disconnect();
   }, [full]);
 
+  // A card that came by itself (a repair QA asked for, D261) is shown too, on the same terms.
+  const shown = useRef(0);
+  const sized = nodes.every((n) => sizes[n.id]) ? nodes.length : 0;
+  useEffect(() => {
+    if (!sized) return;
+    const more = shown.current > 0 && sized > shown.current;
+    shown.current = sized;
+    if (more && !selectedId && !touched.current && !beforeAutoPan.current) fitRef.current();
+  }, [sized, selectedId]);
+
   // Bring the selected card into view when it is hidden (e.g. a new one, or behind the panel).
   // When the panel closes, the view glides back to where it was, unless the person moved it.
   const selectedKnown = !!(selectedId && sizes[selectedId]);

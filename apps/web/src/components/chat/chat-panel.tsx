@@ -40,6 +40,8 @@ import {
   type AiChoice,
   type ChatMessage,
   type ChatProposal,
+  joinLinks,
+  linksIn,
 } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { ProblemGuard } from '@/components/problem-guard';
@@ -55,6 +57,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { readDraft, writeDraft } from '@/lib/drafts';
+import { DrawingCard } from '@/components/chat/drawing';
 import { blockBeingWritten, hasLostDraft, readable } from '@/lib/answer-text';
 import { clearLiveText, useLiveText } from '@/lib/live-text';
 import {
@@ -93,6 +96,8 @@ export interface AskingCards {
   Existing: typeof ExistingRequestCard;
 }
 
+const NO_LINKS: string[] = [];
+
 type WorkRole = Exclude<AgentRole, 'manager'>;
 const WORK_ROLES: WorkRole[] = ['backend', 'frontend', 'architect', 'qa'];
 const VERBS: Record<string, string> = {
@@ -127,6 +132,7 @@ function PendingReply({
   const live = useLiveText(taskId);
   const words = live ? readable(live) : '';
   const block = live ? blockBeingWritten(live) : null;
+  const drawing = block === 'draft' || block === 'kit';
   useEffect(() => () => clearLiveText(taskId), [taskId]);
   // Someone asking for work (D218) isn't shown what the agent reads.
   const events = useTaskEvents(taskId, !asking).data?.events ?? [];
@@ -153,23 +159,23 @@ function PendingReply({
         <AgentAvatar role="manager" state="thinking" size={30} badge={false} />
         <div className="min-w-0 flex-1">
           {words && (
-            <div className="streaming-text">
+            <div className={drawing ? undefined : 'streaming-text'}>
               <Markdown text={words} />
             </div>
           )}
-          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <motion.span
-              animate={{ opacity: [0.4, 1, 0.4] }}
-              transition={{ duration: 1.4, repeat: Infinity }}
-            >
-              {block === 'draft'
-                ? 'Drawing the draft…'
-                : block === 'kit'
-                  ? 'Drawing the UI kit…'
-                  : 'Writing…'}
-            </motion.span>
-            {stop}
-          </p>
+          {drawing ? (
+            <DrawingCard text={live} action={stop} />
+          ) : (
+            <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              <motion.span
+                animate={{ opacity: [0.4, 1, 0.4] }}
+                transition={{ duration: 1.4, repeat: Infinity }}
+              >
+                Writing…
+              </motion.span>
+              {stop}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -697,6 +703,7 @@ const MessageRow = memo(function MessageRow({
   newestDraft = false,
   sentBefore = false,
   draftNote = null,
+  links = NO_LINKS,
   onDraft,
   cards,
 }: {
@@ -711,6 +718,8 @@ const MessageRow = memo(function MessageRow({
   sentBefore?: boolean;
   /** The confirmed draft's name; '' when none of the chat's drafts is confirmed (D219). */
   draftNote?: string | null;
+  /** The web addresses the person pasted in this chat (D267). */
+  links?: string[];
   onDraft?: ((id: string) => void) | undefined;
   cards?: AskingCards | undefined;
   /** The request a developer talks through here (D220). */
@@ -834,6 +843,7 @@ const MessageRow = memo(function MessageRow({
                 latest={newestDraft}
                 sentBefore={sentBefore}
                 draftNote={draftNote}
+                links={links}
               />
             )
           ) : m.proposal.kind === 'split' ? (
@@ -843,6 +853,7 @@ const MessageRow = memo(function MessageRow({
                 message={m}
                 latest={newestDraft}
                 draftNote={draftNote}
+                links={links}
               />
             )
           ) : m.proposal.kind === 'existing' ? (
@@ -1065,6 +1076,9 @@ export function ChatPanel({
     : undefined;
   const sentBefore = asking && messages.some((m) => m.proposalResult?.requestId);
   const confirmed = messages.find((m) => m.draft?.confirmed)?.draft;
+  const links = asking
+    ? joinLinks(...messages.filter((m) => m.role === 'user').map((m) => linksIn(m.content)))
+    : NO_LINKS;
   const draftNote = confirmed
     ? `${confirmed.title}, version ${confirmed.version}`
     : messages.some((m) => m.draft)
@@ -1144,6 +1158,7 @@ export function ChatPanel({
                 newestDraft={m.id === newestDraft}
                 sentBefore={sentBefore}
                 draftNote={draftNote}
+                links={links}
                 onDraft={onDraft}
                 cards={cards}
                 onStop={stopRun}

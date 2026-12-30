@@ -392,7 +392,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
             }
           : undefined,
       );
-      send({ type: 'result', executionId: a.executionId, ...outcome });
+      send({ type: 'result', executionId: a.executionId, tests: null, ...outcome });
       if (outcome.status === 'succeeded') runLog.success(`Done: ${a.title}`, { took: took() });
       else if (outcome.status === 'failed')
         runLog.error(`Failed: ${a.title}`, undefined, {
@@ -409,6 +409,7 @@ export function startWorker(options: WorkerOptions): WorkerHandle {
         reason: err instanceof Error ? err.message : String(err),
         headSha: null,
         changes: [],
+        tests: null,
       });
     } finally {
       running.delete(a.executionId);

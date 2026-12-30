@@ -1,15 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Check, Loader2, Maximize2, Minimize2, MousePointerClick, Shuffle, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { RequestDraftView } from '@worklyn/shared';
-import { AttachButton, ComposerFiles, useComposerFiles } from '@/components/chat/attachments';
+import { useComposerFiles } from '@/components/chat/attachments';
+import { useDrawing } from '@/components/chat/drawing';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Pick } from '@/components/ui/select';
 import { errorMessage } from '@/lib/api';
+import { changesMessage, type DraftPlace, MAX_PLACES } from '@/lib/draft-changes';
 import { useSendMessage } from '@/lib/queries';
 import { useConfirmDraft } from '@/lib/requests';
 import { cn } from '@/lib/utils';
+import { DraftChanges } from './draft-changes';
 import { DraftFrame, firstView, useWholeWindow, type DraftView, type Picked } from './draft-frame';
 
 /** The draft beside the chat (D219): look at it, click through it, point at it, confirm it. */
@@ -18,6 +20,7 @@ export function DraftPane({
   drafts,
   shown,
   busy,
+  taskId,
   onShow,
   onClose,
 }: {
@@ -27,6 +30,8 @@ export function DraftPane({
   shown: RequestDraftView;
   /** The AI is answering: nothing can be sent now. */
   busy: boolean;
+  /** The answer being written, to show when it draws the next version. */
+  taskId: string | null;
   onShow: (id: string) => void;
   onClose: () => void;
 }) {
@@ -35,17 +40,33 @@ export function DraftPane({
   const { full, toggle, place } = useWholeWindow();
   const [view, setView] = useState<DraftView>(firstView);
   const [pointing, setPointing] = useState(false);
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const [places, setPlaces] = useState<DraftPlace[]>([]);
+  /** The version they were clicked in: another one may come while the notes are written. */
+  const [clickedIn, setClickedIn] = useState(shown);
+  const here = !places.length || clickedIn.id === shown.id;
+  /** The place clicked last; clicking it again goes back to its note. */
+  const [focus, setFocus] = useState({ path: '', at: 0 });
   const [screen, setScreen] = useState('');
-  const [change, setChange] = useState('');
+  const drawing = useDrawing(taskId);
   const attach = useComposerFiles();
-  const nothing = !change.trim() && !attach.ready.length;
   const waiting = busy || send.isPending || confirm.isPending;
 
-  const pick = useCallback((p: Picked) => {
-    setPicked(p);
-    setPointing(false);
-  }, []);
+  // Only when the places change, not at every letter of a note.
+  const paths = places.map((p) => p.path).join(' ');
+  const marks = useMemo(() => (paths && here ? paths.split(' ') : []), [paths, here]);
+  const pick = useCallback(
+    (p: Picked) => {
+      setPlaces((all) => {
+        if (all.some((x) => x.path === p.path)) return all;
+        if (all.length < MAX_PLACES) return [...all, { ...p, text: '' }];
+        toast.error(`Up to ${MAX_PLACES} places at once`);
+        return all;
+      });
+      setClickedIn(shown);
+      setFocus((f) => ({ path: p.path, at: f.at + 1 }));
+    },
+    [shown],
+  );
   const say = async (content: string, attachmentIds: string[] = []) => {
     try {
       await send.mutateAsync({ id: conversationId, input: { content, attachmentIds } });
@@ -55,21 +76,19 @@ export function DraftPane({
       return false;
     }
   };
-  const sendChange = async () => {
-    if (!picked || waiting || attach.uploading || nothing) return;
-    const where = [
-      picked.label && `“${picked.label}”`,
-      picked.screen && `on the screen “${picked.screen}”`,
-    ]
-      .filter(Boolean)
-      .join(' ');
-    const version = drafts.length > 1 ? ` (version ${shown.version})` : '';
-    const wish = change.trim() || 'Make it like the picture.';
-    if (await say(`Draft${version}${where && `, ${where}`}: ${wish}`, attach.ready)) {
-      setPicked(null);
-      setChange('');
-      attach.clear();
-    }
+  const stop = () => {
+    setPlaces([]);
+    setPointing(false);
+    attach.clear();
+  };
+  const sendChanges = async () => {
+    // The files go along in this order, so each place can name its own.
+    const files = attach.files.filter((f) => f.attachment);
+    const content = changesMessage(places, {
+      version: drafts.length > 1 ? clickedIn.version : undefined,
+      files: places.map((p) => files.flatMap((f, i) => (f.group === p.path ? [i + 1] : []))),
+    });
+    if (await say(content, attach.ready)) stop();
   };
   const accept = async () => {
     try {
@@ -125,58 +144,47 @@ export function DraftPane({
           <X className="size-4" />
         </Button>
       </header>
-      <DraftFrame
-        key={shown.id}
-        draft={shown}
-        pointing={pointing}
-        onPick={pick}
-        screen={screen}
-        onScreen={setScreen}
-        view={view}
-        onView={setView}
-        className="flex-1 p-4"
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {drawing && (
+          <span
+            aria-hidden
+            className="page-progress absolute inset-x-0 top-0 h-0.5 overflow-hidden"
+          />
+        )}
+        <DraftFrame
+          key={shown.id}
+          draft={shown}
+          pointing={pointing && here && !waiting}
+          marks={marks}
+          onPick={pick}
+          screen={screen}
+          onScreen={setScreen}
+          view={view}
+          onView={setView}
+          className="flex-1 p-4"
+        />
+      </div>
       <footer className="border-t px-4 py-3">
-        {picked ? (
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendChange();
+        {places.length > 0 ? (
+          <DraftChanges
+            places={places}
+            attach={attach}
+            pointing={pointing}
+            focus={focus}
+            sending={send.isPending}
+            waiting={waiting}
+            elsewhere={here ? null : clickedIn.version}
+            onText={(path, text) =>
+              setPlaces((all) => all.map((p) => (p.path === path ? { ...p, text } : p)))
+            }
+            onRemove={(path) => {
+              attach.files.filter((f) => f.group === path).forEach((f) => attach.remove(f.key));
+              setPlaces((all) => all.filter((p) => p.path !== path));
             }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              attach.add(e.dataTransfer.files);
-            }}
-            onPaste={(e) => {
-              if (!e.clipboardData.files.length) return;
-              e.preventDefault();
-              attach.add(e.clipboardData.files);
-            }}
-          >
-            <label htmlFor="draft-change" className="truncate text-sm">
-              What should change{picked.label ? ` at “${picked.label}”` : ' here'}?
-            </label>
-            <ComposerFiles files={attach.files} onRemove={attach.remove} />
-            <div className="flex items-center gap-2">
-              <AttachButton onAdd={attach.add} />
-              <Input
-                id="draft-change"
-                autoFocus
-                maxLength={1000}
-                value={change}
-                onChange={(e) => setChange(e.target.value)}
-              />
-              <Button type="submit" disabled={waiting || attach.uploading || nothing}>
-                {send.isPending && <Loader2 className="size-4 animate-spin" />}
-                Send
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => setPicked(null)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
+            onPointing={() => setPointing((p) => !p)}
+            onCancel={stop}
+            onSend={() => void sendChanges()}
+          />
         ) : (
           <div className="flex flex-wrap items-center gap-2">
             {shown.confirmed ? (
@@ -216,7 +224,7 @@ export function DraftPane({
             {busy && (
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Loader2 className="size-3 animate-spin" />
-                The AI is working
+                {drawing ? 'Drawing the new version…' : 'The AI is working'}
               </span>
             )}
           </div>

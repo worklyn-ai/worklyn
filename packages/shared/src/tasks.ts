@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { agentRoleSchema, agentStateSchema } from './agents.js';
+import { testRunSchema, verdictSchema } from './checks.js';
 import { aiChoiceSchema, engineIdSchema } from './engines.js';
 import { BRANCH } from './git.js';
 
@@ -148,6 +149,10 @@ export const executionSchema = z.object({
   waitReason: z.string().nullable(),
   /** Whose machine (and AI account) ran it; null for a shared machine or before it starts. */
   workerOwnerId: z.string().nullable(),
+  /** What a check decided (D261); null when it didn't say. */
+  verdict: verdictSchema.nullable(),
+  /** The project's tests, run by Worklyn after the work (D262); null = not run. */
+  tests: testRunSchema.nullable(),
 });
 export type Execution = z.infer<typeof executionSchema>;
 
@@ -179,6 +184,8 @@ export const taskSchema = z.object({
   goalId: z.string().nullable(),
   kind: z.enum(['work', 'plan', 'chat', 'check']),
   key: z.string().nullable(),
+  /** The check whose findings this task repairs (D261). */
+  fixesTaskId: z.string().nullable(),
   dependsOn: z.array(z.string()),
   acceptanceCriteria: z.array(z.string()),
   /** Flow sync state (null when the project is not linked to Flow). */
