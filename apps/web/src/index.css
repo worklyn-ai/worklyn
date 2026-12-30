@@ -578,3 +578,66 @@
     transform: scaleX(0);
   }
 }
+
+/* A draft being drawn (D266): dots of drawing paper, a light over it, and its parts. Only
+   transform and opacity move, so it costs the computer next to nothing. */
+.drawing-dots {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--foreground) 16%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 12px 12px;
+}
+.drawing-light {
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    color-mix(in oklab, var(--ember) 14%, transparent) 46%,
+    color-mix(in oklab, var(--background) 70%, transparent) 50%,
+    color-mix(in oklab, var(--running) 12%, transparent) 54%,
+    transparent 62%
+  );
+  pointer-events: none;
+}
+.drawing-part {
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+  transform-origin: left;
+}
+.drawing-now {
+  background: color-mix(in oklab, var(--ember) 32%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .drawing-light {
+    animation: drawing-light 2.8s ease-in-out infinite;
+  }
+  .drawing-part {
+    animation: drawing-part 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .drawing-now {
+    animation:
+      drawing-part 0.7s cubic-bezier(0.22, 1, 0.36, 1) both,
+      drawing-now 1.5s ease-in-out 0.7s infinite;
+  }
+  .drawing-words {
+    animation: drawing-now 1.5s ease-in-out infinite;
+  }
+}
+@keyframes drawing-light {
+  from {
+    transform: translateX(-55%);
+  }
+  to {
+    transform: translateX(55%);
+  }
+}
+@keyframes drawing-part {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes drawing-now {
+  50% {
+    opacity: 0.5;
+  }
+}

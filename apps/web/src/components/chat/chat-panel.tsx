@@ -55,6 +55,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { errorMessage } from '@/lib/api';
 import { readDraft, writeDraft } from '@/lib/drafts';
+import { DrawingCard } from '@/components/chat/drawing';
 import { blockBeingWritten, hasLostDraft, readable } from '@/lib/answer-text';
 import { clearLiveText, useLiveText } from '@/lib/live-text';
 import {
@@ -127,6 +128,7 @@ function PendingReply({
   const live = useLiveText(taskId);
   const words = live ? readable(live) : '';
   const block = live ? blockBeingWritten(live) : null;
+  const drawing = block === 'draft' || block === 'kit';
   useEffect(() => () => clearLiveText(taskId), [taskId]);
   // Someone asking for work (D218) isn't shown what the agent reads.
   const events = useTaskEvents(taskId, !asking).data?.events ?? [];
@@ -153,23 +155,23 @@ function PendingReply({
         <AgentAvatar role="manager" state="thinking" size={30} badge={false} />
         <div className="min-w-0 flex-1">
           {words && (
-            <div className="streaming-text">
+            <div className={drawing ? undefined : 'streaming-text'}>
               <Markdown text={words} />
             </div>
           )}
-          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <motion.span
-              animate={{ opacity: [0.4, 1, 0.4] }}
-              transition={{ duration: 1.4, repeat: Infinity }}
-            >
-              {block === 'draft'
-                ? 'Drawing the draft…'
-                : block === 'kit'
-                  ? 'Drawing the UI kit…'
-                  : 'Writing…'}
-            </motion.span>
-            {stop}
-          </p>
+          {drawing ? (
+            <DrawingCard text={live} action={stop} />
+          ) : (
+            <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              <motion.span
+                animate={{ opacity: [0.4, 1, 0.4] }}
+                transition={{ duration: 1.4, repeat: Infinity }}
+              >
+                Writing…
+              </motion.span>
+              {stop}
+            </p>
+          )}
         </div>
       </div>
     );

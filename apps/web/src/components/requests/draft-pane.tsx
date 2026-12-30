@@ -3,6 +3,7 @@ import { Check, Loader2, Maximize2, Minimize2, MousePointerClick, Shuffle, X } f
 import { toast } from 'sonner';
 import type { RequestDraftView } from '@worklyn/shared';
 import { useComposerFiles } from '@/components/chat/attachments';
+import { useDrawing } from '@/components/chat/drawing';
 import { Button } from '@/components/ui/button';
 import { Pick } from '@/components/ui/select';
 import { errorMessage } from '@/lib/api';
@@ -19,6 +20,7 @@ export function DraftPane({
   drafts,
   shown,
   busy,
+  taskId,
   onShow,
   onClose,
 }: {
@@ -28,6 +30,8 @@ export function DraftPane({
   shown: RequestDraftView;
   /** The AI is answering: nothing can be sent now. */
   busy: boolean;
+  /** The answer being written, to show when it draws the next version. */
+  taskId: string | null;
   onShow: (id: string) => void;
   onClose: () => void;
 }) {
@@ -43,6 +47,7 @@ export function DraftPane({
   /** The place clicked last; clicking it again goes back to its note. */
   const [focus, setFocus] = useState({ path: '', at: 0 });
   const [screen, setScreen] = useState('');
+  const drawing = useDrawing(taskId);
   const attach = useComposerFiles();
   const waiting = busy || send.isPending || confirm.isPending;
 
@@ -139,18 +144,26 @@ export function DraftPane({
           <X className="size-4" />
         </Button>
       </header>
-      <DraftFrame
-        key={shown.id}
-        draft={shown}
-        pointing={pointing && here && !waiting}
-        marks={marks}
-        onPick={pick}
-        screen={screen}
-        onScreen={setScreen}
-        view={view}
-        onView={setView}
-        className="flex-1 p-4"
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {drawing && (
+          <span
+            aria-hidden
+            className="page-progress absolute inset-x-0 top-0 h-0.5 overflow-hidden"
+          />
+        )}
+        <DraftFrame
+          key={shown.id}
+          draft={shown}
+          pointing={pointing && here && !waiting}
+          marks={marks}
+          onPick={pick}
+          screen={screen}
+          onScreen={setScreen}
+          view={view}
+          onView={setView}
+          className="flex-1 p-4"
+        />
+      </div>
       <footer className="border-t px-4 py-3">
         {places.length > 0 ? (
           <DraftChanges
@@ -211,7 +224,7 @@ export function DraftPane({
             {busy && (
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Loader2 className="size-3 animate-spin" />
-                The AI is working
+                {drawing ? 'Drawing the new version…' : 'The AI is working'}
               </span>
             )}
           </div>

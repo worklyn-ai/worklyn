@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockBeingWritten, hasLostDraft, readable } from './answer-text';
+import { blockBeingWritten, draftBeingDrawn, hasLostDraft, readable } from './answer-text';
 
 const END = '\n```';
 const DRAFT = '```worklyn-draft {"title":"Orders","device":"web"}\n<main>';
@@ -25,6 +25,22 @@ describe('an answer that is still being written', () => {
   it('knows a draft that was cut off from talk about one', () => {
     expect(hasLostDraft(`Hi\n${DRAFT}`)).toBe(true);
     expect(hasLostDraft('It starts with ```worklyn-draft')).toBe(false);
+  });
+
+  it('names what is being drawn, and how far it is', () => {
+    expect(draftBeingDrawn('Hello')).toBeNull();
+    expect(draftBeingDrawn('Hi\n```worklyn-draft {"title":"Or')).toMatchObject({
+      title: '',
+      length: 0,
+    });
+    expect(draftBeingDrawn(`Hi\n${DRAFT}`)).toEqual({
+      kit: false,
+      title: 'Orders',
+      device: 'web',
+      length: 6,
+    });
+    expect(draftBeingDrawn(`Hi\n${DRAFT}${END}\nDone`)).toBeNull();
+    expect(draftBeingDrawn('```worklyn-kit {"title":"Shop"}\n')).toMatchObject({ kit: true });
   });
 
   it('says what is being written', () => {

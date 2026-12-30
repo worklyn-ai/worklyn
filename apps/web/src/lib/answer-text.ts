@@ -21,3 +21,31 @@ export const hasLostDraft = (text: string): boolean => /^[ \t]*```worklyn-draft/
 export const blockBeingWritten = (text: string): string | null =>
   /```worklyn-(?!study)(\w+)(?:(?!\n[ \t]*```(?:\s|$))[\s\S])*$/i.exec(text)?.[1]?.toLowerCase() ??
   null;
+
+export interface BeingDrawn {
+  kit: boolean;
+  title: string;
+  device: string;
+  /** How much of the page is written, in letters. */
+  length: number;
+}
+
+/** The draft or UI kit being drawn right now (D266): its first line names it. */
+export function draftBeingDrawn(text: string): BeingDrawn | null {
+  const block = blockBeingWritten(text);
+  if (block !== 'draft' && block !== 'kit') return null;
+  const [, head = '', page = ''] =
+    /```worklyn-(?:draft|kit)([^\n]*)\n?((?:(?!```worklyn-)[\s\S])*)$/i.exec(text) ?? [];
+  let named: { title?: unknown; device?: unknown } = {};
+  try {
+    named = (JSON.parse(head) ?? {}) as typeof named;
+  } catch {
+    // Its first line isn't complete yet.
+  }
+  return {
+    kit: block === 'kit',
+    title: typeof named.title === 'string' ? named.title.slice(0, 120) : '',
+    device: typeof named.device === 'string' ? named.device : '',
+    length: page.length,
+  };
+}
