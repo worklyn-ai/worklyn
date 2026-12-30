@@ -5,15 +5,17 @@ import { DayInput } from '@/components/ui/day-input';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { formatDay } from '@/lib/due';
+import { EditLinks, RequestLinks } from './request-links';
 
 const label = 'mb-1.5 block text-xs text-muted-foreground';
 
-export const asText = ({ title, why, doneWhen, due, dueOn }: RequestText): RequestText => ({
+export const asText = ({ title, why, doneWhen, due, dueOn, links }: RequestText): RequestText => ({
   title,
   why,
   doneWhen,
   due,
   dueOn,
+  links,
 });
 
 /** As it is sent, or what is still missing. */
@@ -104,6 +106,10 @@ export function RequestFields({
         )}
       </div>
       <div>
+        <span className={label}>Links</span>
+        <EditLinks links={text.links} onLinks={(links) => onText({ ...text, links })} />
+      </div>
+      <div>
         <span className={label}>Wanted by</span>
         <div className="flex items-center gap-1">
           <DayInput
@@ -138,6 +144,12 @@ export function RequestFields({
           ))}
         </ul>
       </div>
+      {text.links.length > 0 && (
+        <div>
+          <span className={label}>Links</span>
+          <RequestLinks links={text.links} />
+        </div>
+      )}
       {(text.dueOn || text.due) && (
         <div>
           <span className={label}>Wanted by</span>

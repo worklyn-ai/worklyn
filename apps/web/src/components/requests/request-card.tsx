@@ -1,4 +1,4 @@
-import { ArrowRight, Layers, Paperclip } from 'lucide-react';
+import { ArrowRight, Layers, Link2, Paperclip } from 'lucide-react';
 import { Link } from 'react-router';
 import type { RequestSummary } from '@worklyn/shared';
 import { Dot } from '@/components/requests/request-list';
@@ -80,7 +80,7 @@ export function RequestCard({ r }: { r: RequestSummary }) {
             </span>
           )}
         </span>
-        {(badge || due || r.client || r.need || r.files > 0) && (
+        {(badge || due || r.client || r.need || r.files > 0 || r.links.length > 0) && (
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground empty:hidden">
             {badge && <RequestStatusBadge status={r.status} checking={r.checking} />}
             <ClientMark r={r} />
@@ -92,6 +92,16 @@ export function RequestCard({ r }: { r: RequestSummary }) {
               >
                 <Layers className="size-3.5" aria-hidden />
                 Part {r.need.part} of {r.need.of}
+              </span>
+            )}
+            {r.links.length > 0 && (
+              <span
+                className="inline-flex items-center gap-1 tabular-nums"
+                title={`${r.links.length} ${r.links.length === 1 ? 'link' : 'links'}`}
+              >
+                <Link2 className="size-3.5" aria-hidden />
+                {r.links.length}
+                <span className="sr-only">{r.links.length === 1 ? 'link' : 'links'}</span>
               </span>
             )}
             {r.files > 0 && (

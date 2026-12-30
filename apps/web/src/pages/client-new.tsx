@@ -16,7 +16,7 @@ import { useMe } from '@/lib/queries';
 import { useRequestProjects, useSendForm } from '@/lib/requests';
 import { cn } from '@/lib/utils';
 
-const EMPTY = { title: '', why: '', doneWhen: [''], due: null, dueOn: null };
+const EMPTY = { title: '', why: '', doneWhen: [''], due: null, dueOn: null, links: [] };
 const keptSchema = z.object({
   kind: requestKindSchema,
   project: z.string(),

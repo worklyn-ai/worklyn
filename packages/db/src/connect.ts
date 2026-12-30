@@ -70,6 +70,7 @@ import { m0066_request_assign } from './migrations/0066_request_assign.js';
 import { m0067_project_kits } from './migrations/0067_project_kits.js';
 import { m0068_faster_lists } from './migrations/0068_faster_lists.js';
 import { m0069_finished_means_it_works } from './migrations/0069_finished_means_it_works.js';
+import { m0070_request_links } from './migrations/0070_request_links.js';
 import { NodeSqliteDatabase } from './node-sqlite.js';
 import type { Database } from './schema.js';
 
@@ -161,6 +162,7 @@ const MIGRATIONS = {
   '0067_project_kits': m0067_project_kits,
   '0068_faster_lists': m0068_faster_lists,
   '0069_finished_means_it_works': m0069_finished_means_it_works,
+  '0070_request_links': m0070_request_links,
 };
 
 const provider: MigrationProvider = {

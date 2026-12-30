@@ -9,6 +9,7 @@ export * from './tasks.js';
 export * from './protocol.js';
 export * from './git.js';
 export * from './goals.js';
+export * from './links.js';
 export * from './requests.js';
 export * from './chat.js';
 export * from './memory.js';

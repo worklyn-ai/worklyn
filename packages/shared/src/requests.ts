@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linksSchema } from './links.js';
 
 /* ---------- Requests from people who don't build (D218) ---------- */
 
@@ -47,6 +48,8 @@ export const requestTextSchema = z.object({
   due: z.string().trim().max(80).nullable().default(null),
   /** The deadline as a date, when there is one (D220). */
   dueOn: daySchema.nullable().default(null),
+  /** Where more about it is: a ticket, a page, a design (D267). */
+  links: linksSchema.default([]),
 });
 export type RequestText = z.infer<typeof requestTextSchema>;
 
@@ -91,6 +94,7 @@ export const requestDraftSchema = requestTextSchema.extend({
   /** The number of the request from this chat it replaces, when there are several (D221). */
   changes: z.number().int().nullable().catch(null).default(null),
   dueOn: daySchema.nullable().catch(null).default(null),
+  links: linksSchema.catch([]).default([]),
   kind: requestKindSchema.catch('feature'),
   size: requestSizeSchema.catch('M'),
   /** Payments, personal data, access or legal: needs an approval, whatever its size. */
@@ -276,6 +280,7 @@ export const requestSummarySchema = z.object({
     .nullable(),
   /** How many files came with it. */
   files: z.number().int(),
+  links: z.array(z.string()),
   status: requestStatusSchema,
   size: requestSizeSchema,
   due: z.string().nullable(),

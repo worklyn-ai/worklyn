@@ -159,6 +159,8 @@ export interface RequestsTable {
   try_note: Generated<string>;
   /** JSON array of attachment ids. */
   attachments: Generated<string>;
+  /** JSON array of web addresses (D267); null: none. */
+  links: Generated<string | null>;
   conversation_id: string | null;
   created_by: string | null;
   /** Who handles it; before it is accepted, who it was given to (D253). */

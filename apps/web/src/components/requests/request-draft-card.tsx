@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { CheckCircle2, ExternalLink, Frame, Loader2, Send } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
-import type { ChatMessage, RequestDraftView, RequestText } from '@worklyn/shared';
+import {
+  joinLinks,
+  type ChatMessage,
+  type RequestDraftView,
+  type RequestText,
+} from '@worklyn/shared';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api';
 import { useSendRequest } from '@/lib/requests';
@@ -45,6 +50,7 @@ export function RequestDraftCard({
   latest,
   sentBefore,
   draftNote,
+  links,
 }: {
   conversationId: string;
   message: ChatMessage;
@@ -54,11 +60,15 @@ export function RequestDraftCard({
   sentBefore: boolean;
   /** The confirmed draft's name; '' when a draft waits to be confirmed; null without drafts. */
   draftNote: string | null;
+  /** What they pasted in the chat: it goes along, unless they take it out. */
+  links: string[];
 }) {
   const send = useSendRequest();
   const draft = message.proposal?.kind === 'request' ? message.proposal.request : null;
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState<RequestText | null>(draft && asText(draft));
+  const [text, setText] = useState<RequestText | null>(
+    draft && { ...asText(draft), links: joinLinks(draft.links, links) },
+  );
   if (!draft || !text) return null;
 
   const sent = message.proposalResult?.requestId;

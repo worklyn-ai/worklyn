@@ -40,6 +40,8 @@ import {
   type AiChoice,
   type ChatMessage,
   type ChatProposal,
+  joinLinks,
+  linksIn,
 } from '@worklyn/shared';
 import { AgentAvatar } from '@/components/agent-avatar';
 import { ProblemGuard } from '@/components/problem-guard';
@@ -93,6 +95,8 @@ export interface AskingCards {
   Split: typeof RequestSplitCard;
   Existing: typeof ExistingRequestCard;
 }
+
+const NO_LINKS: string[] = [];
 
 type WorkRole = Exclude<AgentRole, 'manager'>;
 const WORK_ROLES: WorkRole[] = ['backend', 'frontend', 'architect', 'qa'];
@@ -699,6 +703,7 @@ const MessageRow = memo(function MessageRow({
   newestDraft = false,
   sentBefore = false,
   draftNote = null,
+  links = NO_LINKS,
   onDraft,
   cards,
 }: {
@@ -713,6 +718,8 @@ const MessageRow = memo(function MessageRow({
   sentBefore?: boolean;
   /** The confirmed draft's name; '' when none of the chat's drafts is confirmed (D219). */
   draftNote?: string | null;
+  /** The web addresses the person pasted in this chat (D267). */
+  links?: string[];
   onDraft?: ((id: string) => void) | undefined;
   cards?: AskingCards | undefined;
   /** The request a developer talks through here (D220). */
@@ -836,6 +843,7 @@ const MessageRow = memo(function MessageRow({
                 latest={newestDraft}
                 sentBefore={sentBefore}
                 draftNote={draftNote}
+                links={links}
               />
             )
           ) : m.proposal.kind === 'split' ? (
@@ -845,6 +853,7 @@ const MessageRow = memo(function MessageRow({
                 message={m}
                 latest={newestDraft}
                 draftNote={draftNote}
+                links={links}
               />
             )
           ) : m.proposal.kind === 'existing' ? (
@@ -1067,6 +1076,9 @@ export function ChatPanel({
     : undefined;
   const sentBefore = asking && messages.some((m) => m.proposalResult?.requestId);
   const confirmed = messages.find((m) => m.draft?.confirmed)?.draft;
+  const links = asking
+    ? joinLinks(...messages.filter((m) => m.role === 'user').map((m) => linksIn(m.content)))
+    : NO_LINKS;
   const draftNote = confirmed
     ? `${confirmed.title}, version ${confirmed.version}`
     : messages.some((m) => m.draft)
@@ -1146,6 +1158,7 @@ export function ChatPanel({
                 newestDraft={m.id === newestDraft}
                 sentBefore={sentBefore}
                 draftNote={draftNote}
+                links={links}
                 onDraft={onDraft}
                 cards={cards}
                 onStop={stopRun}
