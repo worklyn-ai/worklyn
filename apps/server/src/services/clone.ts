@@ -18,6 +18,7 @@ import { HttpError } from '../http/errors.js';
 import type { LiveBus } from '../live/bus.js';
 import type { ServerRepos } from '../live/server-repos.js';
 import { audit, newId, nowIso, type Scope } from './context.js';
+import { foundProblems } from './goal-checks.js';
 import { similarNote } from './memory.js';
 import { notify } from './notifications.js';
 import { readTaskDiff } from './task-files.js';
@@ -423,6 +424,8 @@ export async function startCloneReview(
   if (!o || o.t.status !== 'review') return null;
   // It waits for a key only the person has: nothing to review yet.
   if (neededSecrets(o.task.latestExecution?.summary).length) return null;
+  // QA's findings or failing tests already say what is wrong (D261, D262): a person decides.
+  if (foundProblems(o.task) || o.task.latestExecution?.tests?.ok === false) return null;
   return startRun(
     o,
     'review',

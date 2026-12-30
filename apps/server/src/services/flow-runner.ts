@@ -14,6 +14,9 @@ import {
   type FlowPath,
   type FlowStep,
   type StepState,
+  reviewVerdict,
+  withoutVerdict,
+  type Verdict,
 } from '@worklyn/shared';
 import type { LiveBus } from '../live/bus.js';
 import { createConversation, sendMessage } from './chat.js';
@@ -78,17 +81,8 @@ export interface FlowDeps extends ServiceToolDeps {
   ) => Promise<void>;
 }
 
-const VERDICT = /VERDICT:\s*(APPROVE|CHANGES|REJECT)/gi;
-/** The reviewer's verdict: the last "VERDICT:" line; none counts as changes needed. */
-export function readVerdict(text: string): 'approve' | 'changes' | 'reject' {
-  const all = [...text.matchAll(VERDICT)];
-  const last = all.at(-1)?.[1]?.toLowerCase();
-  return last === 'approve' || last === 'reject' ? last : 'changes';
-}
-
-/** The review without its VERDICT line: that is for the flow, not for people. */
-export const withoutVerdict = (text: string) =>
-  text.replace(/^.*VERDICT:\s*(APPROVE|CHANGES|REJECT).*$/gim, '').trim();
+/** The reviewer's verdict in a flow: none counts as changes needed. */
+export const readVerdict = (text: string): Verdict => reviewVerdict(text) ?? 'changes';
 
 const runLink = (runId: string) => `/automations?run=${runId}`;
 const clip = (t: string, n = 4000) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);

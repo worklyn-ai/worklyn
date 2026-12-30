@@ -22,6 +22,8 @@ export interface CheckResult {
   reason: string | null;
   /** The last part of the output. */
   output: string;
+  /** Null when it was stopped or could not start. */
+  exitCode: number | null;
 }
 
 /**
@@ -41,6 +43,8 @@ export function runCheck(opts: {
   emit: (event: RuntimeEvent) => void;
   /** The project's secrets (D147), e.g. for a private package registry. */
   env?: Record<string, string>;
+  /** Part of a bigger run (D262): its result must not replace the agent's report. */
+  quiet?: boolean;
 }): Promise<CheckResult> {
   const started = Date.now();
   opts.emit({ type: 'log', level: 'info', text: `Running: ${opts.command}` });
@@ -90,7 +94,7 @@ export function runCheck(opts: {
 
     let settled = false;
     let stopped: 'timeout' | 'cancelled' | null = null;
-    const finish = (result: CheckResult) => {
+    const finish = (result: Omit<CheckResult, 'exitCode'>, exitCode: number | null = null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -100,7 +104,7 @@ export function runCheck(opts: {
       if (hidden) opts.emit({ type: 'log', level: 'info', text: `… ${hidden} more lines` });
       opts.signal.removeEventListener('abort', onAbort);
       const output = tail.trim();
-      if (result.status !== 'cancelled') {
+      if (result.status !== 'cancelled' && !opts.quiet) {
         opts.emit({
           type: 'done',
           ok: result.status === 'succeeded',
@@ -111,7 +115,7 @@ export function runCheck(opts: {
           tokensOut: null,
         });
       }
-      resolve({ ...result, output });
+      resolve({ ...result, output, exitCode });
     };
     const stop = (why: 'timeout' | 'cancelled') => {
       stopped = why;
@@ -159,6 +163,7 @@ export function runCheck(opts: {
               }`,
               output: '',
             },
+        code,
       );
     });
   });

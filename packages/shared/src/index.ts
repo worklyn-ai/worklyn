@@ -20,6 +20,7 @@ export * from './telegram.js';
 export * from './usage.js';
 export * from './setup.js';
 export * from './scripts.js';
+export * from './checks.js';
 export * from './share.js';
 export * from './clone.js';
 export * from './update.js';

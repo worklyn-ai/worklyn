@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MODEL_ID, type ProjectScripts, type RuntimeEvent } from '@worklyn/shared';
 import { agentEnv } from './agent-env.js';
+import { sameRun } from './results.js';
 import { claudeAbsolute } from './references.js';
 import {
   clip,
@@ -243,7 +244,7 @@ export async function runClaude(input: AgentRunInput): Promise<AgentRunResult> {
     ...(input.resumeSessionId ? ['--resume', input.resumeSessionId] : []),
   ];
 
-  let done: RuntimeEvent | null = null;
+  let done: Extract<RuntimeEvent, { type: 'done' }> | null = null;
   /** How Claude Code ended the run, e.g. "error_max_turns" (D130). */
   let stopKind: string | null = null;
   // Live text (D95): passed on at most every PARTIAL_MS, and once more when it settles.
@@ -268,11 +269,13 @@ export async function runClaude(input: AgentRunInput): Promise<AgentRunResult> {
         if (next !== null) return live.set(next);
       }
       for (const event of parseStreamLine(line, input.cwd)) {
-        if (event.type === 'done') {
-          done = event;
-          stopKind = resultSubtype(line);
+        if (event.type !== 'done') {
+          input.onEvent(event);
+          continue;
         }
-        input.onEvent(event);
+        done = sameRun(done, event);
+        stopKind = resultSubtype(line);
+        input.onEvent(done);
       }
     },
     answered: () => !!input.readOnly && done !== null,
@@ -436,7 +439,7 @@ ${names.length ? `These are set as environment variables: ${names.map((n) => `\`
     text += `
 ## This project's commands
 The team set these for this project (worklyn.json). Use them instead of guessing:
-${s.setup ? `- Set up: \`${s.setup}\` (${p.setupFailed ? `it FAILED in this checkout: ${p.setupFailed}. Fix that first` : 'already done in this folder'})\n` : ''}${s.test ? `- Test: \`${s.test}\` (run it to check your work before you finish)\n` : ''}${s.dev ? `- Run: \`${s.dev}\`${s.previewUrl ? ` (it serves ${s.previewUrl})` : ''}. Only start it briefly to check something, then stop it.\n` : ''}`;
+${s.setup ? `- Set up: \`${s.setup}\` (${p.setupFailed ? `it FAILED in this checkout: ${p.setupFailed}. Fix that first` : 'already done in this folder'})\n` : ''}${s.test ? `- Test: \`${s.test}\` (Worklyn runs it by itself when you finish and gives you the output if it fails: while you work, run only the tests for what you change)\n` : ''}${s.dev ? `- Run: \`${s.dev}\`${s.previewUrl ? ` (it serves ${s.previewUrl})` : ''}. Only start it briefly to check something, then stop it.\n` : ''}`;
   }
   if (p.changedLockfiles?.length) {
     text += `

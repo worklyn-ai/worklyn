@@ -182,6 +182,11 @@ export function ApprovalsPage() {
                           <kind.icon className="h-3 w-3" />
                           {kind.label}
                         </span>
+                        {a.problem && (
+                          <span className="rounded-full border border-destructive/40 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                            {a.problem === 'tests' ? 'Tests fail' : 'QA found problems'}
+                          </span>
+                        )}
                         {team && yours && (
                           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
                             Yours

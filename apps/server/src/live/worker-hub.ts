@@ -70,6 +70,8 @@ import {
   skillSessionNote,
 } from '../services/skill-sessions.js';
 import { automationDesignerInstructions } from '../services/automation-designer.js';
+import { isCheck, VERDICT_NOTE } from '../services/goal-checks.js';
+import { tokensOfGoal, tokensText } from '../services/goal-limit.js';
 import { handoffBlock } from '../services/handoff.js';
 import { memoryBlock, REMEMBER_INSTRUCTION } from '../services/memory.js';
 
@@ -208,6 +210,9 @@ const STUDY_TURNS = 90;
 const KIT_TURNS = 40;
 const CHAT_CHANGE_TURNS = 80;
 const PING_MS = 20_000;
+/** Waiting runs read at a time, and how many of them are looked at when every machine is busy. */
+const DISPATCH_MAX = 500;
+const DISPATCH_LOOK = 25;
 
 interface Connection {
   workerId: string;
@@ -1302,6 +1307,7 @@ export class WorkerHub {
               exit_reason: msg.reason,
               head_sha: msg.headSha,
               changes: JSON.stringify(msg.changes),
+              tests: msg.tests && JSON.stringify(msg.tests),
               agent_state: agentState,
             })
             .where('id', '=', e.id)
@@ -1435,6 +1441,8 @@ export class WorkerHub {
       .select([
         'goals.created_by as goal_creator',
         'goals.assignee_id as goal_assignee',
+        'goals.id as goal_id',
+        'goals.token_limit',
         'tasks.assignee_id',
         'executions.id',
         'executions.organization_id',
@@ -1455,9 +1463,11 @@ export class WorkerHub {
       // People's work first; automations' runs wait behind it (D110).
       .orderBy(sql`case when tasks.automation_id is null then 0 else 1 end`)
       .orderBy('executions.created_at')
-      .limit(25)
+      .limit(DISPATCH_MAX)
       .execute();
 
+    // What each goal with a limit used so far (D263).
+    const used = new Map<string, number>();
     const names = new Map<string, string>();
     const nameOf = async (userId: string) => {
       if (!names.has(userId)) {
@@ -1509,9 +1519,28 @@ export class WorkerHub {
     const opensProject = (userId: string | null, projectId: string) =>
       !userId || opens(limited.get(userId) ?? null, projectId);
 
-    for (const q of queued) {
+    for (const [i, q] of queued.entries()) {
+      // Runs that can't start must not hide newer ones that can: look on while a machine is free.
+      if (
+        i >= DISPATCH_LOOK &&
+        ![...this.conns.values()].some((c) => this.load(c) < c.maxConcurrency)
+      ) {
+        break;
+      }
       // Already being prepared for a machine (D133): it is on its way.
       if (this.preparing.has(q.id)) continue;
+      // The goal is at its token limit (D263): nothing new starts until someone gives it more.
+      if (q.goal_id && q.token_limit !== null && q.kind !== 'chat') {
+        if (!used.has(q.goal_id)) used.set(q.goal_id, await tokensOfGoal(this.db, q.goal_id));
+        const limit = Number(q.token_limit);
+        if (used.get(q.goal_id)! >= limit) {
+          await this.setWaitReason(
+            q,
+            `Paused: this goal used its ${tokensText(limit)} tokens. Give it more on the goal's page`,
+          );
+          continue;
+        }
+      }
       // Whose machines and AI account run it: the person it's assigned to (D183), else who asked.
       const assigned = q.assignee_id ?? q.goal_assignee ?? null;
       const requester = assigned ?? q.goal_creator ?? q.created_by;
@@ -1618,14 +1647,7 @@ export class WorkerHub {
             : `Waiting: the machines hit their ${name} usage limit (until ${at}). Continue it on your machine${choice.engine ? ' or pick another AI' : ''} to go on now.`;
         }
       }
-      if (waitReason !== q.wait_reason) {
-        await this.db
-          .updateTable('executions')
-          .set({ wait_reason: waitReason })
-          .where('id', '=', q.id)
-          .execute();
-        this.bus.publish(q.organization_id, { type: 'task.updated', taskId: q.task_id });
-      }
+      await this.setWaitReason(q, waitReason);
       // Prefer the requester's own machine (their AI account), then the least busy (D68).
       // An automation's run takes only an idle machine, one at a time (D110).
       // A machine's load counts runs being prepared for it too (D133).
@@ -1677,6 +1699,20 @@ export class WorkerHub {
       this.reserved.set(conn.workerId, (this.reserved.get(conn.workerId) ?? 0) + 1);
       void this.prepareAndAssign(q.id, conn, assignment, engine, model);
     }
+  }
+
+  /** Why a queued run waits, shown on its task; null = it can start. */
+  private async setWaitReason(
+    q: { id: string; organization_id: string; task_id: string; wait_reason: string | null },
+    reason: string | null,
+  ) {
+    if (reason === q.wait_reason) return;
+    await this.db
+      .updateTable('executions')
+      .set({ wait_reason: reason })
+      .where('id', '=', q.id)
+      .execute();
+    this.bus.publish(q.organization_id, { type: 'task.updated', taskId: q.task_id });
   }
 
   /**
@@ -2168,6 +2204,10 @@ export class WorkerHub {
       // Worklyn's own kickoff (D177) needs no harness.
       const skill = command && (row.harness_enabled === 1 || isBuiltinCommand(command));
       description += `\n\n${skill ? skillSessionNote(command) : QUESTION_NOTE}`;
+    }
+    // A check of the goal's work ends with a verdict (D261).
+    if (isCheck({ ...row, goalId: row.goal_id }) && Number(row.plan_only) !== 1) {
+      description += `\n\n${VERDICT_NOTE}`;
     }
     // What the tasks it waits for did, so it doesn't rediscover it (D106).
     if (row.kind === 'work' && row.goal_id) {

@@ -38,6 +38,7 @@ import { ReworkDialog } from '@/components/tasks/rework-dialog';
 import { DiffReview } from '@/components/tasks/diff-review';
 import { TaskStatusBadge } from '@/components/tasks/task-status';
 import { TryItCard } from '@/components/tasks/try-it-card';
+import { ChecksCard, reportOf } from '@/components/tasks/checks-card';
 import { SecretRequestCard } from '@/components/tasks/secret-request-card';
 import { TaskNotes } from '@/components/tasks/task-notes';
 import { AttemptsCard } from '@/components/tasks/attempts-card';
@@ -743,9 +744,11 @@ export function TaskDetailPage() {
                 <MessageSquareReply className="h-4 w-4" />
                 {/^(Your previous attempt|Continue this task\.)/.test(e.feedback)
                   ? `Carrying on in attempt ${e.attempt}`
-                  : e.feedback.startsWith('Your question: ')
-                    ? `Your answer for attempt ${e.attempt}`
-                    : `Your feedback for attempt ${e.attempt}`}
+                  : e.feedback.startsWith('You checked this work before')
+                    ? `Checked again in attempt ${e.attempt}`
+                    : e.feedback.startsWith('Your question: ')
+                      ? `Your answer for attempt ${e.attempt}`
+                      : `Your feedback for attempt ${e.attempt}`}
               </h2>
               <p className="mt-2 text-sm whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
                 {e.feedback}
@@ -756,7 +759,8 @@ export function TaskDetailPage() {
           {t.kind === 'work' && <CloneReviewCard task={t} />}
           <TryItCard task={t} events={events.data?.events ?? []} />
 
-          {e?.summary && <AgentSummary text={e.summary} plan={e.planOnly} />}
+          <ChecksCard task={t} />
+          {e?.summary && <AgentSummary text={reportOf(t)} plan={e.planOnly} />}
           <TaskNotes task={t} />
 
           <SpotlightCard className="min-w-0 p-5">

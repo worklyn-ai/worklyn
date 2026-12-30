@@ -21,6 +21,8 @@ import { audit, newId, nowIso, type Scope } from './context.js';
 import { assertWorkProject } from './work-projects.js';
 import { collectPeople } from './people.js';
 import { postGoalResult } from './chat-results.js';
+import { checkAgainNote } from './goal-checks.js';
+import { tokensOfGoal } from './goal-limit.js';
 import { getTask, loadTasks, newExecution } from './tasks.js';
 
 /** How many invalid Manager outputs are repaired automatically before asking the human. */
@@ -166,6 +168,8 @@ async function toDto(
     baseBranch: row.base_branch,
     pushPolicy: row.push_policy,
     autoMerge: row.auto_merge === 1,
+    tokenLimit: row.token_limit === null ? null : Number(row.token_limit),
+    tokensUsed: null,
     brief: row.brief,
     assigneeId: row.assignee_id,
     delivery: {
@@ -236,7 +240,7 @@ export async function pageGoals(
 export async function getGoal(scope: Scope, id: string): Promise<Goal> {
   const row = await goalQuery(scope).where('goals.id', '=', id).executeTakeFirst();
   if (!row) throw notFound('Goal');
-  return toDto(scope, row);
+  return { ...(await toDto(scope, row)), tokensUsed: await tokensOfGoal(scope.db, row.id) };
 }
 
 /* ---------- Creating & planning ---------- */
@@ -716,7 +720,15 @@ export async function insertGoalTask(
     now,
     attachments = [],
     syncBranch,
-  }: { ready: boolean; now: string; attachments?: string[]; syncBranch?: string },
+    fixes,
+  }: {
+    ready: boolean;
+    now: string;
+    attachments?: string[];
+    syncBranch?: string;
+    /** The check whose findings it repairs (D261): Worklyn may add it, so it is for its person. */
+    fixes?: { taskId: string; createdBy: string | null };
+  },
 ): Promise<string> {
   const id = newId();
   // Named after who runs the goal's work now (D213), as its machines are picked (D183). Files
@@ -751,12 +763,13 @@ export async function insertGoalTask(
       status: ready ? 'ready' : 'pending',
       branch,
       attachments: files.length ? JSON.stringify(files) : null,
-      created_by: scope.actor.id,
+      created_by: scope.actor.id ?? fixes?.createdBy ?? null,
       created_at: now,
       updated_at: now,
       goal_id: goal.id,
       kind: 'work',
       task_key: t.key,
+      ...(fixes && { fixes_task_id: fixes.taskId }),
       depends_on: JSON.stringify(t.dependsOn),
       acceptance_criteria: JSON.stringify(t.acceptanceCriteria),
       flow_task_id: null,
@@ -778,7 +791,44 @@ export async function insertGoalTask(
  * After a task merges into the goal branch: start tasks whose dependencies are all merged,
  * and complete the goal when every task is merged.
  */
+/**
+ * The run of a task that waited for others: its first, or the next one of a check whose findings
+ * were repaired (D261), with those repairs in its branch.
+ */
+export async function queueWaiting(
+  trx: Transaction<Database>,
+  orgId: string,
+  taskId: string,
+  goalBranch: string,
+): Promise<void> {
+  const last = await trx
+    .selectFrom('executions')
+    .select(['attempt', 'summary', 'status'])
+    .where('task_id', '=', taskId)
+    .orderBy('attempt', 'desc')
+    .executeTakeFirst();
+  // Two tasks that finish at once both see it waiting: one run is enough.
+  if (last && ['queued', 'leased', 'running'].includes(last.status)) return;
+  await trx
+    .insertInto('executions')
+    .values(
+      last
+        ? newExecution(orgId, taskId, last.attempt + 1, {
+            feedback: checkAgainNote(last.summary),
+            syncBranch: goalBranch,
+          })
+        : newExecution(orgId, taskId, 1),
+    )
+    .execute();
+}
+
 export async function advanceGoal(scope: Scope, fx: GoalEffects, goalId: string) {
+  const goal = await scope.db
+    .selectFrom('goals')
+    .select('branch')
+    .where('id', '=', goalId)
+    .executeTakeFirst();
+  if (!goal) return;
   const tasks = await scope.db
     .selectFrom('tasks')
     .select(['id', 'task_key', 'status', 'depends_on'])
@@ -797,10 +847,7 @@ export async function advanceGoal(scope: Scope, fx: GoalEffects, goalId: string)
           .set({ status: 'ready', updated_at: now })
           .where('id', '=', t.id)
           .execute();
-        await trx
-          .insertInto('executions')
-          .values(newExecution(scope.orgId, t.id, 1))
-          .execute();
+        await queueWaiting(trx, scope.orgId, t.id, goal.branch);
       });
     }
   }

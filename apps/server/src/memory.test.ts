@@ -528,6 +528,7 @@ describe('project memory with agents (D70)', () => {
       brief: expect.stringContaining('Key files: CLAUDE.md'),
       scripts: { setup: 'npm install', test: 'npm test' },
       scriptsError: null,
+      suggested: null,
       error: null,
     });
     // The commands only run once an owner approves them (D144).

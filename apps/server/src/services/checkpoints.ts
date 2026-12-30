@@ -125,6 +125,7 @@ export async function restoreAttempt(
         engine: target.engine,
         model: target.model,
         plan_only: 0,
+        tests: target.tests,
       })
       .execute();
     await trx

@@ -171,6 +171,10 @@ export const goalSchema = z.object({
   pushPolicy: z.enum(['never', 'ask', 'auto']),
   /** Finished tasks merge into the goal branch by themselves; review once at the end (D85). */
   autoMerge: z.boolean(),
+  /** Where it stops and asks (D263); null = no limit. */
+  tokenLimit: z.number().nullable(),
+  /** What its runs used so far; null in lists. */
+  tokensUsed: z.number().nullable(),
   /** What was decided before it started, usually in chat (D183); every task reads it. */
   brief: z.string(),
   /** The teammate whose machine and AI account run its tasks (D183); null = who started it. */
@@ -227,7 +231,11 @@ export const goalTaskUpdateSchema = planTaskSchema
   });
 export type GoalTaskUpdate = z.input<typeof goalTaskUpdateSchema>;
 
-export const goalUpdateSchema = z.object({ autoMerge: z.boolean() });
+export const goalUpdateSchema = z.object({
+  autoMerge: z.boolean().optional(),
+  /** Tokens it may use before it stops and asks (D263); null = no limit. */
+  tokenLimit: z.number().int().min(100_000).max(2_000_000_000).nullable().optional(),
+});
 export type GoalUpdate = z.input<typeof goalUpdateSchema>;
 
 export const regeneratePlanSchema = z.object({ feedback: z.string().trim().max(4000).default('') });
@@ -259,5 +267,7 @@ export const approvalSchema = z.object({
   /** Whose work it is: who asked for the goal or task (D135). */
   askedBy: z.string().nullable(),
   since: z.string(),
+  /** Why it waits although the work is done: QA found problems, or the tests fail (D261, D262). */
+  problem: z.enum(['findings', 'tests']).nullable(),
 });
 export type Approval = z.infer<typeof approvalSchema>;

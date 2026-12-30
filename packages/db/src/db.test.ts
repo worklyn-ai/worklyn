@@ -97,6 +97,7 @@ describe.each(configs)('database (%s)', (name, config) => {
       '0066_request_assign',
       '0067_project_kits',
       '0068_faster_lists',
+      '0069_finished_means_it_works',
     ]);
     expect(await migrateToLatest(handle.db)).toEqual([]);
 

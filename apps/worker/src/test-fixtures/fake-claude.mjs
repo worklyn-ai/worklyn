@@ -73,6 +73,20 @@ if (resumeAt >= 0) {
     process.exit(1);
   }
   out({ type: 'system', subtype: 'init', session_id: id, model: 'fake-model' });
+  // The project's tests failed (D262): FAKE_REPAIRS=1 repairs what they look for.
+  if (prompt.includes("## The project's tests fail")) {
+    if (process.env.FAKE_REPAIRS) writeFileSync(join(process.cwd(), 'repaired.txt'), 'yes\n');
+    out({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      result: process.env.FAKE_REPAIRS ? 'Added the missing file.' : 'Nothing I can do.',
+      num_turns: 2,
+      total_cost_usd: 0.001,
+      usage: { input_tokens: 5, output_tokens: 5 },
+    });
+    process.exit(0);
+  }
   out({
     type: 'result',
     subtype: 'success',
@@ -455,6 +469,24 @@ if (prompt.includes('Plan this goal')) {
   process.exit(0);
 }
 
+// A check of a goal's work (D261): FAKE_VERDICT the first time, FAKE_VERDICT_AGAIN after repairs.
+if (prompt.includes('## End with your verdict')) {
+  const again = prompt.includes('You checked this work before');
+  const verdict = again
+    ? (process.env.FAKE_VERDICT_AGAIN ?? 'APPROVE')
+    : (process.env.FAKE_VERDICT ?? 'APPROVE');
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: `Checked${again ? ' again' : ''}. hello.txt greets nobody by name.\n\n**VERDICT:** ${verdict}`,
+    num_turns: 1,
+    total_cost_usd: 0.001,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  });
+  process.exit(0);
+}
+
 const file = join(process.cwd(), 'hello.txt');
 out({
   type: 'assistant',
@@ -497,3 +529,15 @@ out({
   total_cost_usd: 0.0123,
   usage: { input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 42 },
 });
+// Something left in the background ended: a second, short report (D262).
+if (process.env.FAKE_LATE_NOTICE) {
+  out({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'Done.',
+    num_turns: 1,
+    total_cost_usd: 0.02,
+    usage: { input_tokens: 7, output_tokens: 1 },
+  });
+}
